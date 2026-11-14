@@ -102,7 +102,7 @@ Quy ước mã quyền: `resource.action` (chữ thường, ngăn cách bởi d�
 ---
 
 ### 3.4. Danh sách 7 Người dùng mẫu (`users` & `user_roles`)
-*Tất cả tài khoản đều có mật khẩu mặc định là `P@ssword123!`, được băm bảo mật bằng `Microsoft.AspNetCore.Identity.PasswordHasher<User>` (PBKDF2).*
+*Tất cả tài khoản đều có mật khẩu mặc định là `Password123!`, được băm bảo mật chuẩn hóa duy nhất bằng `BCrypt` (Work Factor = 11).*
 
 | Username | Họ và tên | Email | Phòng ban | Vai trò | ID người dùng |
 | :--- | :--- | :--- | :---: | :---: | :--- |
@@ -158,7 +158,7 @@ dotnet test tests/IntegrationTests/Qtkd.IntegrationTests.csproj --filter "DataSe
 - **TC-02 (Vai trò):** Kiểm tra có đủ 4 vai trò `ADMIN`, `DIRECTOR`, `MANAGER`, `STAFF`.
 - **TC-03 (Quyền hạn):** Kiểm tra danh mục có đủ 21 permissions nghiệp vụ và ma trận gán quyền `RolePermissions`.
 - **TC-04 (Người dùng):** Kiểm tra đủ 7 tài khoản mẫu liên kết đúng phòng ban và vai trò.
-- **TC-05 (Bảo mật mật khẩu):** Dùng `hasher.VerifyHashedPassword` xác minh chuỗi mật khẩu `P@ssword123!` khớp với hash của `admin`.
+- **TC-05 (Bảo mật mật khẩu):** Dùng `BCrypt.Net.BCrypt.EnhancedVerify` xác minh chuỗi mật khẩu `Password123!` khớp với hash của `admin`.
 - **TC-06 (Tính Idempotent):** Gọi `SeedAsync` liên tiếp 2 lần, xác nhận số lượng bản ghi không tăng gấp đôi và không ném ngoại lệ trùng khóa.
 - **TC-07 (Khách hàng & Workflow):** Kiểm tra 2 khách hàng mẫu và quy trình duyệt `CONTRACT_APPROVAL` gồm đúng 2 bước.
 
@@ -218,4 +218,4 @@ Truy cập qua pgAdmin (`http://localhost:5050`) hoặc chạy câu lệnh `psql
    ```
 2. Mở trình duyệt vào Swagger: [http://localhost:5210/swagger](http://localhost:5210/swagger).
 3. Kiểm tra endpoint hệ thống: [http://localhost:5210/api/v1/system/status](http://localhost:5210/api/v1/system/status).
-4. Khi Dũng hoàn thành API đăng nhập ở TASK-18, có thể dùng ngay các cặp tài khoản trên với mật khẩu `P@ssword123!` để nhận token JWT và phân quyền.
+4. Khi hoàn thành API đăng nhập ở TASK-18, có thể dùng ngay các cặp tài khoản trên với mật khẩu `Password123!` để nhận token JWT và phân quyền.

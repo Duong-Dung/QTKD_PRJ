@@ -49,7 +49,7 @@ public static class QtkdDataSeeder
         public static readonly Guid WorkflowStepGiamDocApprove = Guid.Parse("019318a0-0902-7000-8000-000000000902");
     }
 
-    public const string DefaultPassword = "P@ssword123!";
+    public const string DefaultPassword = "Password123!";
 
     /// <summary>
     /// Thực hiện seed toàn bộ dữ liệu mẫu một cách Idempotent.
@@ -221,7 +221,7 @@ public static class QtkdDataSeeder
     private static async Task SeedUsersAsync(QtkdDbContext context)
     {
         var existingUsernames = await context.Users.Select(u => u.Username.ToLower()).ToListAsync();
-        var hasher = new PasswordHasher<User>();
+        var defaultBcryptHash = BCrypt.Net.BCrypt.EnhancedHashPassword(DefaultPassword, 11);
         var rolesMap = await context.Roles.ToDictionaryAsync(r => r.Code, r => r.Id);
         var deptsMap = await context.Departments.ToDictionaryAsync(d => d.Code, d => d.Id);
 
@@ -324,7 +324,7 @@ public static class QtkdDataSeeder
             {
                 user.DepartmentId = deptId;
             }
-            user.PasswordHash = hasher.HashPassword(user, DefaultPassword);
+            user.PasswordHash = defaultBcryptHash;
             await context.Users.AddAsync(user);
 
             if (rolesMap.TryGetValue(roleCode, out var roleId))
@@ -339,6 +339,36 @@ public static class QtkdDataSeeder
         }
 
         await context.SaveChangesAsync();
+
+        // Đồng bộ chuẩn hóa duy nhất BCrypt và mật khẩu DefaultPassword cho toàn bộ người dùng hiện có
+        var allUsers = await context.Users.ToListAsync();
+        var usersToUpdate = false;
+        foreach (var u in allUsers)
+        {
+            var needsUpdate = false;
+            try
+            {
+                if (!BCrypt.Net.BCrypt.EnhancedVerify(DefaultPassword, u.PasswordHash))
+                {
+                    needsUpdate = true;
+                }
+            }
+            catch
+            {
+                needsUpdate = true;
+            }
+
+            if (needsUpdate)
+            {
+                u.PasswordHash = defaultBcryptHash;
+                usersToUpdate = true;
+            }
+        }
+
+        if (usersToUpdate)
+        {
+            await context.SaveChangesAsync();
+        }
     }
 
     // =========================================================================

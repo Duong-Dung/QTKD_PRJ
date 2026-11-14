@@ -56,14 +56,12 @@ public class DataSeederTests
 
         Assert.True(users.Count >= 7);
 
-        var hasher = new PasswordHasher<User>();
         var admin = users.FirstOrDefault(u => u.Username == "admin");
         Assert.NotNull(admin);
         Assert.Equal("admin@qtkd.com", admin.Email);
         Assert.Equal("QT", admin.Department?.Code);
-        Assert.Equal(
-            PasswordVerificationResult.Success,
-            hasher.VerifyHashedPassword(admin, admin.PasswordHash, QtkdDataSeeder.DefaultPassword));
+        Assert.True(BCrypt.Net.BCrypt.EnhancedVerify(QtkdDataSeeder.DefaultPassword, admin.PasswordHash));
+        Assert.False(BCrypt.Net.BCrypt.EnhancedVerify("WrongPassword", admin.PasswordHash));
 
         var giamdoc = users.FirstOrDefault(u => u.Username == "giamdoc");
         Assert.NotNull(giamdoc);
