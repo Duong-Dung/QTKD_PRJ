@@ -354,4 +354,114 @@ public class UserManagementUnitTests
         Assert.NotNull(result);
         Assert.IsType<OkObjectResult>(result);
     }
+
+    [Fact]
+    public async Task RemoveRole_ShouldRemoveWhenMultipleRolesExist_AndThrowWhenRemovingLastRole()
+    {
+        // Arrange
+        using var context = CreateInMemoryContext();
+        await SeedRolesAndDepartmentsAsync(context);
+        var userService = new UserService(context, _passwordHasher, NullLogger<UserService>.Instance);
+        var adminId = Guid.NewGuid();
+
+        var created = await userService.CreateUserAsync(new CreateUserRequest
+        {
+            Username = "multi_role_user",
+            FullName = "Multi Role User",
+            Email = "multi@company.com",
+            DepartmentId = Guid.Parse("11111111-1111-1111-1111-111111111111"),
+            RoleCodes = new List<string> { "SALES_STAFF", "SALES_MANAGER" }
+        }, adminId);
+
+        // Act 1: Remove SALES_STAFF -> succeeds
+        var afterRemove = await userService.RemoveRoleAsync(created.Id, "SALES_STAFF", adminId);
+        Assert.Single(afterRemove.Roles);
+        Assert.Contains("SALES_MANAGER", afterRemove.Roles);
+
+        // Act 2: Attempt to remove the last remaining role -> throws ValidationAppException
+        await Assert.ThrowsAsync<ValidationAppException>(() =>
+            userService.RemoveRoleAsync(created.Id, "SALES_MANAGER", adminId));
+    }
+
+    [Fact]
+    public async Task RemoveRole_SoleAdminSelfDemotion_ShouldThrowConflictException()
+    {
+        // Arrange
+        using var context = CreateInMemoryContext();
+        await SeedRolesAndDepartmentsAsync(context);
+        var userService = new UserService(context, _passwordHasher, NullLogger<UserService>.Instance);
+
+        var createdAdmin = await userService.CreateUserAsync(new CreateUserRequest
+        {
+            Username = "sole_admin",
+            FullName = "Sole Admin",
+            Email = "soleadmin@company.com",
+            DepartmentId = Guid.Parse("22222222-2222-2222-2222-222222222222"),
+            RoleCodes = new List<string> { "ADMIN", "SALES_MANAGER" }
+        }, Guid.NewGuid());
+
+        // Act & Assert: Sole admin tries to remove ADMIN role from themselves
+        await Assert.ThrowsAsync<ConflictException>(() =>
+            userService.RemoveRoleAsync(createdAdmin.Id, "ADMIN", createdAdmin.Id));
+    }
+
+    [Fact]
+    public async Task UpdateUserStatus_UnlockUser_ShouldReactivateAccount()
+    {
+        // Arrange
+        using var context = CreateInMemoryContext();
+        await SeedRolesAndDepartmentsAsync(context);
+        var userService = new UserService(context, _passwordHasher, NullLogger<UserService>.Instance);
+        var adminId = Guid.NewGuid();
+
+        var created = await userService.CreateUserAsync(new CreateUserRequest
+        {
+            Username = "lock_unlock_user",
+            FullName = "Lock Unlock User",
+            Email = "lockunlock@company.com",
+            DepartmentId = Guid.Parse("11111111-1111-1111-1111-111111111111"),
+            RoleCodes = new List<string> { "SALES_STAFF" }
+        }, adminId);
+
+        var locked = await userService.UpdateUserStatusAsync(created.Id, new UpdateUserStatusRequest { IsActive = false }, adminId);
+        Assert.False(locked.IsActive);
+
+        // Act
+        var unlocked = await userService.UpdateUserStatusAsync(created.Id, new UpdateUserStatusRequest { IsActive = true }, adminId);
+
+        // Assert
+        Assert.True(unlocked.IsActive);
+    }
+
+    [Fact]
+    public async Task UsersController_MutatingEndpoints_WithoutUserManagePermission_ShouldThrowForbiddenException()
+    {
+        // Arrange
+        using var context = CreateInMemoryContext();
+        var userService = new UserService(context, _passwordHasher, NullLogger<UserService>.Instance);
+        var controller = new UsersController(userService);
+
+        // Manager who can view users, but does NOT have users.manage / user.manage / ADMIN
+        var claims = new List<Claim>
+        {
+            new(ClaimTypes.NameIdentifier, Guid.NewGuid().ToString()),
+            new(ClaimTypes.Name, "sales_manager"),
+            new(ClaimTypes.Role, "MANAGER"),
+            new("permission", "users.view")
+        };
+        controller.ControllerContext = new ControllerContext
+        {
+            HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity(claims, "TestAuth")) }
+        };
+
+        var targetId = Guid.NewGuid();
+
+        // Act & Assert: Can view list, but all mutating endpoints throw ForbiddenException (403)
+        await Assert.ThrowsAsync<ForbiddenException>(() => controller.Create(new CreateUserRequest(), CancellationToken.None));
+        await Assert.ThrowsAsync<ForbiddenException>(() => controller.UpdateStatus(targetId, new UpdateUserStatusRequest(), CancellationToken.None));
+        await Assert.ThrowsAsync<ForbiddenException>(() => controller.ChangeDepartment(targetId, new ChangeDepartmentRequest(), CancellationToken.None));
+        await Assert.ThrowsAsync<ForbiddenException>(() => controller.UpdateRoles(targetId, new UpdateUserRolesRequest(), CancellationToken.None));
+        await Assert.ThrowsAsync<ForbiddenException>(() => controller.AssignRole(targetId, new AssignRoleRequest(), CancellationToken.None));
+        await Assert.ThrowsAsync<ForbiddenException>(() => controller.RemoveRole(targetId, "SALES_STAFF", CancellationToken.None));
+    }
 }
