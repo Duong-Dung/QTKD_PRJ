@@ -69,20 +69,6 @@ public class AuthController : ControllerBase
     }
 
     /// <summary>
-    /// Lấy danh sách toàn bộ người dùng trong hệ thống (Dành cho ADMIN và MANAGER) (TASK-19)
-    /// </summary>
-    [HttpGet("users")]
-    [Authorize(Roles = "ADMIN,MANAGER")]
-    [ProducesResponseType(typeof(IReadOnlyList<UserDto>), StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-    [ProducesResponseType(StatusCodes.Status403Forbidden)]
-    public async Task<IActionResult> GetUsers(CancellationToken ct)
-    {
-        var users = await _authService.GetUsersAsync(ct);
-        return Ok(users);
-    }
-
-    /// <summary>
     /// Lấy danh mục các vai trò và quyền hạn trong hệ thống (TASK-19)
     /// </summary>
     [HttpGet("roles")]

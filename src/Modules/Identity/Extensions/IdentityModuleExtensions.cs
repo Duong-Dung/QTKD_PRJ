@@ -35,10 +35,11 @@ public static class IdentityModuleExtensions
 
         var signingKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(secretKey));
 
-        // 3. Đăng ký các dịch vụ cốt lõi (TASK-18)
+        // 3. Đăng ký các dịch vụ cốt lõi (TASK-18 / TASK-37)
         services.AddScoped<IPasswordHasher, PasswordHasher>();
         services.AddScoped<IJwtTokenService, JwtTokenService>();
         services.AddScoped<IAuthService, AuthService>();
+        services.AddScoped<IUserService, UserService>();
         services.AddScoped<IdentityDbSeeder>();
 
         // 4. Cấu hình Xác thực JWT Bearer (TASK-18)
