@@ -108,7 +108,7 @@ Tại thư mục gốc dự án `QTKD_PRJ`, chạy một trong các lệnh sau:
 
   # Cách 2: Dùng lệnh docker compose trực tiếp
   docker compose up -d postgres rabbitmq pgadmin
-  # (hoặc docker-compose up -d postgres rabbitmq pgadmin)
+  # (Lưu ý: Chỉ bật 3 service hạ tầng, KHÔNG bật container api để dành port 5210 cho dotnet run ngoài máy)
   ```
 - **Trên macOS / Linux**:
   ```bash

@@ -1,4 +1,4 @@
-import { Contract, Customer } from '../types/contract';
+import type { Contract, Customer } from '../types/contract';
 
 export const INITIAL_CUSTOMERS: Customer[] = [
   {
@@ -48,7 +48,7 @@ export const INITIAL_CUSTOMERS: Customer[] = [
     code: 'KH-007',
     name: 'Công ty CP Vận tải Quốc tế Á Châu',
     taxCode: '0109988776',
-    status: 'Suspended', // Khách hàng ngưng hoạt động -> không hiển thị trong dropdown tạo hợp đồng
+    status: 'Suspended',
   }
 ];
 

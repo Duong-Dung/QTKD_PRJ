@@ -45,18 +45,20 @@ public class IdentityAuthUnitTests
     public void PasswordHasher_ShouldHashAndVerifyPasswordCorrectly()
     {
         // Arrange
-        const string rawPassword = "StrongPassword@2026";
+        const string rawPassword = "Password123!";
 
         // Act
         var hash = _passwordHasher.HashPassword(rawPassword);
         var isValid = _passwordHasher.VerifyPassword(rawPassword, hash);
-        var isInvalid = _passwordHasher.VerifyPassword("WrongPassword", hash);
+        var isInvalid = _passwordHasher.VerifyPassword("P@ssword123!", hash);
+        var isWrong = _passwordHasher.VerifyPassword("WrongPassword", hash);
 
         // Assert
         Assert.NotNull(hash);
         Assert.StartsWith("$2", hash); // BCrypt prefix
         Assert.True(isValid);
-        Assert.False(isInvalid);
+        Assert.False(isInvalid); // Must reject legacy P@ssword123!
+        Assert.False(isWrong);
     }
 
     [Fact]
