@@ -11,6 +11,9 @@ public class WorkflowStepInstanceConfiguration : IEntityTypeConfiguration<Workfl
     {
         builder.ToTable("workflow_step_instances", table =>
         {
+            table.HasCheckConstraint(
+                "ck_workflow_step_instances_step_order",
+                "step_order >= 1");
             table.HasStatusCheck<WorkflowStepInstance, WorkflowStepStatus>("ck_workflow_step_instances_status");
             table.HasCheckConstraint(
                 "ck_workflow_step_instances_comment_required",
@@ -30,6 +33,8 @@ public class WorkflowStepInstanceConfiguration : IEntityTypeConfiguration<Workfl
         builder.HasIndex(x => x.InstanceId).HasDatabaseName("ix_workflow_step_instances_instance_id");
         builder.HasIndex(x => x.StepDefinitionId).HasDatabaseName("ix_workflow_step_instances_step_definition_id");
         builder.HasIndex(x => x.AssigneeUserId).HasDatabaseName("ix_workflow_step_instances_assignee_user_id");
+        builder.HasIndex(x => new { x.AssigneeUserId, x.Status })
+            .HasDatabaseName("ix_workflow_step_instances_assignee_user_id_status");
         builder.HasIndex(x => x.ActedByUserId).HasDatabaseName("ix_workflow_step_instances_acted_by_user_id");
         builder.HasIndex(x => new { x.InstanceId, x.StepOrder })
             .IsUnique()

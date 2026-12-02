@@ -802,6 +802,9 @@ namespace Qtkd.Api.Migrations
                     b.HasKey("Id")
                         .HasName("pk_idempotency_records");
 
+                    b.HasIndex("ExpiresAt")
+                        .HasDatabaseName("ix_idempotency_records_expires_at");
+
                     b.HasIndex("UserId")
                         .HasDatabaseName("ix_idempotency_records_user_id");
 
@@ -882,6 +885,8 @@ namespace Qtkd.Api.Migrations
                     b.ToTable("workflow_definitions", "public", t =>
                         {
                             t.HasCheckConstraint("ck_workflow_definitions_entity_type", "entity_type IN ('Contract', 'Addendum', 'PriceList', 'PaymentStatement')");
+
+                            t.HasCheckConstraint("ck_workflow_definitions_version", "version >= 1");
                         });
                 });
 
@@ -944,6 +949,8 @@ namespace Qtkd.Api.Migrations
                     b.ToTable("workflow_history", "public", t =>
                         {
                             t.HasCheckConstraint("ck_workflow_history_action", "action IN ('Submit', 'Approve', 'Reject', 'RequestRevision', 'Cancel')");
+
+                            t.HasCheckConstraint("ck_workflow_history_comment_required", "action NOT IN ('Reject', 'RequestRevision') OR (comment IS NOT NULL AND length(btrim(comment)) > 0)");
                         });
                 });
 
@@ -1021,13 +1028,18 @@ namespace Qtkd.Api.Migrations
                     b.HasIndex("StartedByUserId")
                         .HasDatabaseName("ix_workflow_instances_started_by_user_id");
 
-                    b.HasIndex("EntityType", "EntityId")
+                    b.HasIndex(new[] { "EntityType", "EntityId" }, "ix_workflow_instances_entity_type_entity_id")
+                        .HasDatabaseName("ix_workflow_instances_entity_type_entity_id");
+
+                    b.HasIndex(new[] { "EntityType", "EntityId" }, "uq_workflow_instances_entity_running")
                         .IsUnique()
                         .HasDatabaseName("uq_workflow_instances_entity_running")
                         .HasFilter("status = 'Running'");
 
                     b.ToTable("workflow_instances", "public", t =>
                         {
+                            t.HasCheckConstraint("ck_workflow_instances_current_step_order", "current_step_order >= 1");
+
                             t.HasCheckConstraint("ck_workflow_instances_entity_type", "entity_type IN ('Contract', 'Addendum', 'PriceList', 'PaymentStatement')");
 
                             t.HasCheckConstraint("ck_workflow_instances_status", "status IN ('Running', 'Approved', 'Rejected', 'RevisionRequested', 'Cancelled')");
@@ -1122,7 +1134,7 @@ namespace Qtkd.Api.Migrations
 
                     b.ToTable("workflow_step_definitions", "public", t =>
                         {
-                            t.HasCheckConstraint("ck_workflow_step_definitions_assignee_by_type", "(assignee_type = 'User'\n    AND assignee_user_id IS NOT NULL\n    AND assignee_role_id IS NULL\n    AND assignee_department_id IS NULL)\nOR\n(assignee_type = 'RoleInDepartment'\n    AND assignee_user_id IS NULL\n    AND assignee_role_id IS NOT NULL\n    AND assignee_department_id IS NOT NULL)");
+                            t.HasCheckConstraint("ck_workflow_step_definitions_assignee_by_type", "(assignee_type = 'User'\r\n    AND assignee_user_id IS NOT NULL\r\n    AND assignee_role_id IS NULL\r\n    AND assignee_department_id IS NULL)\r\nOR\r\n(assignee_type = 'RoleInDepartment'\r\n    AND assignee_user_id IS NULL\r\n    AND assignee_role_id IS NOT NULL\r\n    AND assignee_department_id IS NOT NULL)");
 
                             t.HasCheckConstraint("ck_workflow_step_definitions_assignee_type", "assignee_type IN ('User', 'RoleInDepartment')");
 
@@ -1213,6 +1225,9 @@ namespace Qtkd.Api.Migrations
                     b.HasIndex("StepDefinitionId")
                         .HasDatabaseName("ix_workflow_step_instances_step_definition_id");
 
+                    b.HasIndex("AssigneeUserId", "Status")
+                        .HasDatabaseName("ix_workflow_step_instances_assignee_user_id_status");
+
                     b.HasIndex("InstanceId", "StepOrder")
                         .IsUnique()
                         .HasDatabaseName("uq_workflow_step_instances_instance_step_order");
@@ -1222,6 +1237,8 @@ namespace Qtkd.Api.Migrations
                             t.HasCheckConstraint("ck_workflow_step_instances_comment_required", "status NOT IN ('Rejected', 'RevisionRequested') OR (comment IS NOT NULL AND length(btrim(comment)) > 0)");
 
                             t.HasCheckConstraint("ck_workflow_step_instances_status", "status IN ('Waiting', 'Pending', 'Approved', 'Rejected', 'RevisionRequested')");
+
+                            t.HasCheckConstraint("ck_workflow_step_instances_step_order", "step_order >= 1");
                         });
                 });
 

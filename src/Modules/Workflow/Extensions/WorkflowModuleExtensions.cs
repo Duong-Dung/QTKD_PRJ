@@ -13,7 +13,7 @@ public static class WorkflowModuleExtensions
             ?? PostgresDbContextOptions.FallbackConnectionString;
 
         services.AddDbContext<WorkflowDbContext>(options =>
-            PostgresDbContextOptions.Configure(options, connectionString));
+            PostgresDbContextOptions.Configure(options, connectionString, "public"));
 
         return services;
     }
