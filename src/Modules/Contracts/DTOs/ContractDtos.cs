@@ -101,3 +101,101 @@ public class GetContractsQuery
     public int PageIndex { get; set; } = 1;
     public int PageSize { get; set; } = 10;
 }
+
+/// <summary>
+/// DTO yêu cầu cập nhật hợp đồng khi đang ở Draft hoặc RevisionRequested (TASK-61 - CTR-01).
+/// </summary>
+public class UpdateContractRequest
+{
+    public string Title { get; set; } = string.Empty;
+    public DateOnly EffectiveFrom { get; set; }
+    public DateOnly EffectiveTo { get; set; }
+    public decimal ContractValue { get; set; }
+    public string Currency { get; set; } = "VND";
+    public string? PaymentTerms { get; set; }
+    public string? ServiceTerms { get; set; }
+    public Guid? OwnerUserId { get; set; }
+}
+
+/// <summary>
+/// DTO gửi trình duyệt hợp đồng / phụ lục (TASK-47).
+/// </summary>
+public class SubmitContractRequest
+{
+    public string? Comment { get; set; }
+    public Guid? ActorUserId { get; set; }
+}
+
+/// <summary>
+/// Kết quả gửi trình duyệt hợp đồng kèm thông tin phiên Workflow (TASK-47).
+/// </summary>
+public class ContractSubmitResultDto
+{
+    public ContractDto Contract { get; set; } = null!;
+    public Guid WorkflowInstanceId { get; set; }
+    public int CurrentStepOrder { get; set; }
+    public Guid CurrentAssigneeUserId { get; set; }
+    public bool IsIdempotentReplay { get; set; }
+}
+
+/// <summary>
+/// DTO tạo phụ lục hợp đồng (TASK-64 - CTR-07).
+/// </summary>
+public class CreateAddendumRequest
+{
+    public AddendumChangeType ChangeType { get; set; }
+    public string? Description { get; set; }
+    public DateOnly EffectiveFrom { get; set; }
+    public DateOnly? NewEffectiveTo { get; set; }
+    public string? NewPaymentTerms { get; set; }
+    public Guid? OwnerUserId { get; set; }
+}
+
+/// <summary>
+/// DTO cập nhật phụ lục hợp đồng khi ở trạng thái Draft hoặc RevisionRequested (TASK-64).
+/// </summary>
+public class UpdateAddendumRequest
+{
+    public AddendumChangeType ChangeType { get; set; }
+    public string? Description { get; set; }
+    public DateOnly EffectiveFrom { get; set; }
+    public DateOnly? NewEffectiveTo { get; set; }
+    public string? NewPaymentTerms { get; set; }
+}
+
+/// <summary>
+/// DTO phản hồi thông tin phụ lục hợp đồng (TASK-64).
+/// </summary>
+public class ContractAddendumDto
+{
+    public Guid Id { get; set; }
+    public string Code { get; set; } = string.Empty;
+    public Guid ContractId { get; set; }
+    public Guid OwnerUserId { get; set; }
+    public AddendumChangeType ChangeType { get; set; }
+    public string ChangeTypeName => ChangeType.ToString();
+    public string? Description { get; set; }
+    public DateOnly EffectiveFrom { get; set; }
+    public DateOnly? NewEffectiveTo { get; set; }
+    public string? NewPaymentTerms { get; set; }
+    public ContractStatus Status { get; set; }
+    public string StatusName => Status.ToString();
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset? UpdatedAt { get; set; }
+}
+
+/// <summary>
+/// Điều khoản hiệu lực tổng hợp của hợp đồng sau khi áp dụng các phụ lục nối tiếp (TASK-66).
+/// </summary>
+public class EffectiveContractTermsDto
+{
+    public Guid ContractId { get; set; }
+    public string ContractCode { get; set; } = string.Empty;
+    public DateOnly EffectiveFrom { get; set; }
+    public DateOnly EffectiveTo { get; set; }
+    public string? PaymentTerms { get; set; }
+    public string? ServiceTerms { get; set; }
+    public IReadOnlyList<string> PriceChangeNotes { get; set; } = [];
+    public IReadOnlyList<string> AppliedAddendumCodes { get; set; } = [];
+    public IReadOnlyList<ContractAddendumDto> AppliedAddenda { get; set; } = [];
+}
