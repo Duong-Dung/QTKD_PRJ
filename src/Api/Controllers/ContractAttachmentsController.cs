@@ -39,7 +39,6 @@ public sealed class ContractAttachmentsController : ControllerBase
     public async Task<IActionResult> Upload(Guid contractId, [FromForm] UploadContractAttachmentRequest request,
         CancellationToken cancellationToken)
     {
-        // JWT claim convention must be confirmed with the Identity module before integration.
         var userIdString = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue("sub");
         if (!Guid.TryParse(userIdString, out var actorId))
             return Forbid();
@@ -53,6 +52,107 @@ public sealed class ContractAttachmentsController : ControllerBase
         if (contract.Status is not (ContractStatus.Draft or ContractStatus.RevisionRequested))
             return Conflict(new { message = "Chỉ được đính kèm tệp khi hợp đồng ở Draft hoặc RevisionRequested (CTR-01)." });
 
+        return await SaveAttachmentAsync(contractId, addendumId: null, actorId, request, cancellationToken);
+    }
+
+    /// <summary>Upload a PDF, JPEG or PNG scan file for a Draft/RevisionRequested addendum.</summary>
+    [HttpPost("/api/v1/contracts/{contractId:guid}/addenda/{addendumId:guid}/attachments")]
+    [Consumes("multipart/form-data")]
+    [RequestSizeLimit(MaxFileBytes + 1024 * 1024)]
+    [ProducesResponseType(typeof(AttachmentResponse), StatusCodes.Status201Created)]
+    public async Task<IActionResult> UploadForAddendum(
+        Guid contractId,
+        Guid addendumId,
+        [FromForm] UploadContractAttachmentRequest request,
+        CancellationToken cancellationToken)
+    {
+        var userIdString = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue("sub");
+        if (!Guid.TryParse(userIdString, out var actorId))
+            return Forbid();
+
+        var contract = await _db.Contracts.AsNoTracking()
+            .Where(x => x.Id == contractId)
+            .Select(x => new { x.Id, x.Status, x.OwnerUserId })
+            .FirstOrDefaultAsync(cancellationToken);
+        if (contract is null) return NotFound(new { message = "Không tìm thấy hợp đồng." });
+
+        var addendum = await _db.ContractAddenda.AsNoTracking()
+            .Where(a => a.Id == addendumId && a.ContractId == contractId)
+            .Select(a => new { a.Id, a.Status, a.OwnerUserId })
+            .FirstOrDefaultAsync(cancellationToken);
+        if (addendum is null) return NotFound(new { message = "Không tìm thấy phụ lục hợp đồng." });
+
+        var isElevated = User.IsInRole("ADMIN") || User.IsInRole("MANAGER");
+        if (!isElevated && contract.OwnerUserId != actorId && addendum.OwnerUserId != actorId)
+            return Forbid();
+
+        if (contract.Status is not (ContractStatus.Approved or ContractStatus.Active))
+            return Conflict(new { message = "Chỉ được đính kèm tệp phụ lục khi hợp đồng đã Approved hoặc Active (CTR-07)." });
+
+        if (addendum.Status is not (ContractStatus.Draft or ContractStatus.RevisionRequested))
+            return Conflict(new { message = "Chỉ được đính kèm tệp khi phụ lục ở Draft hoặc RevisionRequested (CTR-01)." });
+
+        return await SaveAttachmentAsync(contractId, addendumId, actorId, request, cancellationToken);
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> List(Guid contractId, CancellationToken cancellationToken)
+    {
+        var userIdString = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue("sub");
+        if (!Guid.TryParse(userIdString, out var actorId)) return Forbid();
+        var contract = await _db.Contracts.AsNoTracking()
+            .Where(x => x.Id == contractId)
+            .Select(x => new { x.OwnerUserId })
+            .FirstOrDefaultAsync(cancellationToken);
+        if (contract is null) return NotFound();
+        if (contract.OwnerUserId != actorId) return Forbid();
+        var files = await _db.ContractAttachments.AsNoTracking()
+            .Where(x => x.ContractId == contractId && x.AddendumId == null)
+            .OrderByDescending(x => x.CreatedAt)
+            .Select(x => new AttachmentResponse(x.Id, x.ContractId, x.FileName,
+                x.ContentType, x.SizeBytes, x.Checksum, x.IsMainDocument, x.CreatedAt))
+            .ToListAsync(cancellationToken);
+        return Ok(files);
+    }
+
+    [HttpGet("/api/v1/contracts/{contractId:guid}/addenda/{addendumId:guid}/attachments")]
+    public async Task<IActionResult> ListForAddendum(Guid contractId, Guid addendumId, CancellationToken cancellationToken)
+    {
+        var userIdString = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue("sub");
+        if (!Guid.TryParse(userIdString, out var actorId)) return Forbid();
+
+        var contract = await _db.Contracts.AsNoTracking()
+            .Where(x => x.Id == contractId)
+            .Select(x => new { x.OwnerUserId })
+            .FirstOrDefaultAsync(cancellationToken);
+        if (contract is null) return NotFound();
+
+        var addendum = await _db.ContractAddenda.AsNoTracking()
+            .Where(a => a.Id == addendumId && a.ContractId == contractId)
+            .Select(a => new { a.Id, a.OwnerUserId })
+            .FirstOrDefaultAsync(cancellationToken);
+        if (addendum is null) return NotFound();
+
+        var isElevated = User.IsInRole("ADMIN") || User.IsInRole("MANAGER");
+        if (!isElevated && contract.OwnerUserId != actorId && addendum.OwnerUserId != actorId)
+            return Forbid();
+
+        var files = await _db.ContractAttachments.AsNoTracking()
+            .Where(x => x.ContractId == contractId && x.AddendumId == addendumId)
+            .OrderByDescending(x => x.CreatedAt)
+            .Select(x => new AttachmentResponse(x.Id, x.ContractId, x.FileName,
+                x.ContentType, x.SizeBytes, x.Checksum, x.IsMainDocument, x.CreatedAt))
+            .ToListAsync(cancellationToken);
+        return Ok(files);
+    }
+
+    private async Task<IActionResult> SaveAttachmentAsync(
+        Guid contractId,
+        Guid? addendumId,
+        Guid actorId,
+        UploadContractAttachmentRequest request,
+        CancellationToken cancellationToken)
+    {
         var file = request.File;
         if (file is null || file.Length == 0)
             return BadRequest(new { message = "Tệp không được để trống." });
@@ -91,19 +191,23 @@ public sealed class ContractAttachmentsController : ControllerBase
         else return BadRequest(new { message = "Không thể đọc lại nội dung tệp." });
 
         if (request.IsMainDocument && await _db.ContractAttachments.AsNoTracking()
-            .AnyAsync(x => x.ContractId == contractId && x.IsMainDocument, cancellationToken))
-            return Conflict(new { message = "Hợp đồng đã có tệp chính. Cần thống nhất quy tắc thay thế tệp." });
+            .AnyAsync(x => x.ContractId == contractId && x.AddendumId == addendumId && x.IsMainDocument, cancellationToken))
+            return Conflict(new { message = "Hồ sơ đã có tệp chính. Cần thống nhất quy tắc thay thế tệp." });
 
         var root = _configuration["Attachments:StorageRoot"];
         if (string.IsNullOrWhiteSpace(root))
             return Problem("Chưa cấu hình Attachments:StorageRoot.", statusCode: 503);
         var absoluteRoot = Path.GetFullPath(root);
-        var folder = Path.Combine(absoluteRoot, "contracts", contractId.ToString("N"));
+        var folder = addendumId.HasValue
+            ? Path.Combine(absoluteRoot, "contracts", contractId.ToString("N"), "addenda", addendumId.Value.ToString("N"))
+            : Path.Combine(absoluteRoot, "contracts", contractId.ToString("N"));
         Directory.CreateDirectory(folder);
         var attachmentId = Guid.CreateVersion7();
         var storedName = attachmentId.ToString("N") + extension;
         var absolutePath = Path.Combine(folder, storedName);
-        var relativePath = $"contracts/{contractId:N}/{storedName}";
+        var relativePath = addendumId.HasValue
+            ? $"contracts/{contractId:N}/addenda/{addendumId.Value:N}/{storedName}"
+            : $"contracts/{contractId:N}/{storedName}";
 
         try
         {
@@ -122,7 +226,7 @@ public sealed class ContractAttachmentsController : ControllerBase
 
             var attachment = new ContractAttachment
             {
-                Id = attachmentId, ContractId = contractId, AddendumId = null,
+                Id = attachmentId, ContractId = contractId, AddendumId = addendumId,
                 FileName = safeFileName, ContentType = expectedContentType,
                 SizeBytes = file.Length, StoragePath = relativePath,
                 Checksum = checksum, IsMainDocument = request.IsMainDocument,
@@ -143,26 +247,6 @@ public sealed class ContractAttachmentsController : ControllerBase
             DeleteQuietly(absolutePath);
             throw;
         }
-    }
-
-    [HttpGet]
-    public async Task<IActionResult> List(Guid contractId, CancellationToken cancellationToken)
-    {
-        var userIdString = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue("sub");
-        if (!Guid.TryParse(userIdString, out var actorId)) return Forbid();
-        var contract = await _db.Contracts.AsNoTracking()
-            .Where(x => x.Id == contractId)
-            .Select(x => new { x.OwnerUserId })
-            .FirstOrDefaultAsync(cancellationToken);
-        if (contract is null) return NotFound();
-        if (contract.OwnerUserId != actorId) return Forbid();
-        var files = await _db.ContractAttachments.AsNoTracking()
-            .Where(x => x.ContractId == contractId)
-            .OrderByDescending(x => x.CreatedAt)
-            .Select(x => new AttachmentResponse(x.Id, x.ContractId, x.FileName,
-                x.ContentType, x.SizeBytes, x.Checksum, x.IsMainDocument, x.CreatedAt))
-            .ToListAsync(cancellationToken);
-        return Ok(files);
     }
 
     private static AttachmentResponse ToResponse(ContractAttachment item) =>
