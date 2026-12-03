@@ -177,11 +177,11 @@ public class CustomerUnitTests
     [InlineData("")]
     [InlineData(" ")]
     [InlineData(null)]
-    public void CreateCustomerValidator_WithEmptyCode_ShouldFail(string? code)
+    public void CreateCustomerValidator_WithEmptyCode_ShouldPass(string? code)
     {
         var req = new CreateCustomerRequest
         {
-            Code = code!,
+            Code = code,
             Name = "Công ty TNHH ABC",
             TaxCode = "0101234567",
             Address = "Hà Nội",
@@ -189,8 +189,8 @@ public class CustomerUnitTests
         };
 
         var result = _createValidator.Validate(req);
-        Assert.False(result.IsValid);
-        Assert.Contains(result.Errors, e => e.PropertyName == nameof(CreateCustomerRequest.Code));
+        Assert.True(result.IsValid);
+        Assert.DoesNotContain(result.Errors, e => e.PropertyName == nameof(CreateCustomerRequest.Code));
     }
 
     [Theory]
@@ -386,6 +386,46 @@ public class CustomerUnitTests
         var entityInDb = await dbContext.Customers.FirstOrDefaultAsync(c => c.Id == created.Id);
         Assert.NotNull(entityInDb);
         Assert.Equal("CUST-100", entityInDb.Code);
+    }
+
+    [Fact]
+    public async Task CustomerService_CreateAsync_WhenCodeEmpty_GeneratesKhYearSequence()
+    {
+        using var dbContext = CreateInMemoryDbContext();
+        dbContext.Customers.Add(new Customer
+        {
+            Id = Guid.NewGuid(),
+            Code = $"KH-{DateTime.UtcNow.Year}-0001",
+            Name = "Khách hàng đã có",
+            TaxCode = "0311111111",
+            Address = "Hải Phòng",
+            RepresentativeName = "Nguyễn Văn B"
+        });
+        await dbContext.SaveChangesAsync();
+
+        var service = new CustomerService(dbContext, _createValidator, _updateValidator);
+        var req = new CreateCustomerRequest
+        {
+            Name = "Công ty Cổ phần Vận tải Biển Nam Triệu",
+            TaxCode = "0200987654",
+            Address = "Bến Bính, Minh Đức, Thủy Nguyên, Hải Phòng",
+            RepresentativeName = "Phạm Văn E"
+        };
+
+        var created = await service.CreateAsync(req);
+
+        Assert.Equal($"KH-{DateTime.UtcNow.Year}-0002", created.Code);
+    }
+
+    [Fact]
+    public async Task CustomerCodeGenerator_WhenNoCustomersExist_GeneratesFirstSequence0001()
+    {
+        using var dbContext = CreateInMemoryDbContext();
+        var generator = new CustomerCodeGenerator(dbContext);
+
+        var code = await generator.GenerateCodeAsync();
+
+        Assert.Equal($"KH-{DateTime.UtcNow.Year}-0001", code);
     }
 
     [Fact]

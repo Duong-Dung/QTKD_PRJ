@@ -41,7 +41,7 @@ export function StandaloneContractApp() {
     if (view === 'create') {
       const newContract: Contract = {
         id: `c-${Date.now()}`,
-        code: data.code || `HĐ-2026-${String(contracts.length + 1).padStart(3, '0')}`,
+        code: data.code || `HD-2026-${String(contracts.length + 1).padStart(4, '0')}`,
         title: data.title || '',
         customerId: data.customerId || '',
         customerName: data.customerName || '',

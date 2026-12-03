@@ -29,6 +29,7 @@ import {
   Save,
   ArrowRight,
   Loader2,
+  Lock,
 } from 'lucide-react';
 import type { Contract, Customer, Attachment, ContractStatus } from '../types/contract';
 import { ApiError } from '../services/api';
@@ -43,6 +44,7 @@ export interface SubmitErrorState {
 interface ContractFormProps {
   mode: 'create' | 'detail' | 'edit';
   contract?: Contract | null;
+  initialCustomerId?: string;
   customers: Customer[];
   onBack: () => void;
   onSave: (
@@ -67,6 +69,7 @@ interface ContractFormProps {
 export const ContractForm: React.FC<ContractFormProps> = ({
   mode,
   contract,
+  initialCustomerId,
   customers,
   onBack,
   onSave,
@@ -86,13 +89,10 @@ export const ContractForm: React.FC<ContractFormProps> = ({
   const [currentStep, setCurrentStep] = useState<1 | 2 | 3>(1);
 
   // Form Fields
-  const [code, setCode] = useState(
-    contract?.code ||
-      (mode === 'create' ? `HĐ-${new Date().getFullYear()}-${Math.floor(100 + Math.random() * 900)}` : '')
-  );
+  const [code, setCode] = useState(contract?.code || '');
   const [title, setTitle] = useState(contract?.title || '');
   const [contractType, setContractType] = useState(contract?.contractType || 'Dịch vụ cảng');
-  const [selectedCustomerId, setSelectedCustomerId] = useState(contract?.customerId || '');
+  const [selectedCustomerId, setSelectedCustomerId] = useState(contract?.customerId || initialCustomerId || '');
   const [effectiveFrom, setEffectiveFrom] = useState(contract?.effectiveFrom ? contract.effectiveFrom.split('T')[0] : '');
   const [effectiveTo, setEffectiveTo] = useState(contract?.effectiveTo ? contract.effectiveTo.split('T')[0] : '');
   const [contractValue, setContractValue] = useState<number>(contract?.contractValue || 0);
@@ -157,6 +157,12 @@ export const ContractForm: React.FC<ContractFormProps> = ({
       if (contract.attachments) setAttachments(contract.attachments);
     }
   }, [contract]);
+
+  useEffect(() => {
+    if (mode === 'create' && initialCustomerId) {
+      setSelectedCustomerId(initialCustomerId);
+    }
+  }, [mode, initialCustomerId]);
 
   useEffect(() => {
     setSubmitError(null);
@@ -345,7 +351,7 @@ export const ContractForm: React.FC<ContractFormProps> = ({
     setGeneralError(null);
     setSubmitError(null);
     const payload: Partial<Contract> = {
-      code,
+      code: mode === 'create' ? undefined : code,
       title,
       contractType,
       customerId: selectedCustomerId,
@@ -391,7 +397,7 @@ export const ContractForm: React.FC<ContractFormProps> = ({
         await onSubmitContract(contract.id, submitComment.trim() || undefined, idemKey);
       } else {
         const payload: Partial<Contract> = {
-          code,
+          code: mode === 'create' ? undefined : code,
           title,
           contractType,
           customerId: selectedCustomerId,
@@ -511,7 +517,7 @@ export const ContractForm: React.FC<ContractFormProps> = ({
 
   const renderSubmitConfirmModal = () => {
     if (!showSubmitConfirmModal) return null;
-    const displayCode = contract?.code || code;
+    const displayCode = contract?.code || code || '[Hệ thống tự sinh khi lưu]';
     const displayCustomerName = selectedCustomer?.name || contract?.customerName || 'Chưa chọn';
     const displayValue = contract && !isEditing ? contract.contractValue : contractValue;
     const displayCurrency = contract && !isEditing ? contract.currency : currency;
@@ -1542,63 +1548,65 @@ export const ContractForm: React.FC<ContractFormProps> = ({
         {/* STEP 1: Thông tin chung */}
         {currentStep === 1 && (
           <div className="space-y-6">
-            <div className="border-b border-[#E5E7EB] pb-3">
-              <h2 className="text-sm font-bold text-[#1E3A8A] uppercase tracking-wider">
-                Bước 1 – Thông tin hợp đồng &amp; Pháp nhân đối tác
-              </h2>
-              <p className="text-xs text-[#4B5563] mt-0.5">
-                Cập nhật thông tin cơ bản của hồ sơ. Khách hàng phải ở trạng thái Đang hoạt động để ký kết.
-              </p>
+            <div className="border-b border-[#E5E7EB] pb-3 flex items-start justify-between gap-3 flex-wrap">
+              <div>
+                <h2 className="text-sm font-bold text-[#1E3A8A] uppercase tracking-wider">
+                  Bước 1 – Thông tin hợp đồng &amp; Pháp nhân đối tác
+                </h2>
+                <p className="text-xs text-[#4B5563] mt-0.5">
+                  Cập nhật thông tin cơ bản của hồ sơ. Khách hàng phải ở trạng thái Đang hoạt động để ký kết.
+                </p>
+              </div>
+
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-[#EFF6FF] border border-[#DBEAFE] px-3 py-1 text-[11px] font-medium text-[#1E3A8A]">
+                <Lock className="w-3 h-3" />
+                {code ? (
+                  <span>
+                    Mã HĐ: <strong className="font-mono">{code}</strong>
+                  </span>
+                ) : (
+                  <span>Hệ thống tự cấp mã (HD-YYYY-XXXX)</span>
+                )}
+              </span>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
-              {/* Số hợp đồng */}
-              <div>
-                <label className="block text-xs font-semibold text-[#4B5563] mb-1.5">
-                  Số hợp đồng (Mã HĐ) <span className="text-[#DC2626]">*</span>
-                </label>
-                <input
-                  type="text"
-                  value={code}
-                  onChange={(e) => setCode(e.target.value)}
-                  placeholder="VD: HĐ-2026-0007"
-                  className="w-full px-3 py-2 border border-[#E5E7EB] rounded-lg text-xs font-mono font-medium text-[#111827] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
-                />
+            <div className="space-y-5">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-5">
+                {/* Tên hợp đồng */}
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-semibold text-[#4B5563] mb-1.5">
+                    Tên hợp đồng <span className="text-[#DC2626]">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    value={title}
+                    onChange={(e) => setTitle(e.target.value)}
+                    placeholder="Nhập tên hợp đồng (ví dụ: Hợp đồng dịch vụ logistics tổng hợp - Cty Nam Á 2026)"
+                    className="w-full px-3 py-2 border border-[#E5E7EB] rounded-lg text-xs text-[#111827] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
+                  />
+                </div>
+
+                {/* Loại hợp đồng */}
+                <div>
+                  <label className="block text-xs font-semibold text-[#4B5563] mb-1.5">
+                    Loại hợp đồng <span className="text-[#DC2626]">*</span>
+                  </label>
+                  <select
+                    value={contractType}
+                    onChange={(e) => setContractType(e.target.value)}
+                    className="w-full px-3 py-2 border border-[#E5E7EB] bg-white rounded-lg text-xs font-medium text-[#111827] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
+                  >
+                    <option value="Dịch vụ cảng">Dịch vụ cảng biển</option>
+                    <option value="Vận chuyển hàng hóa">Vận chuyển hàng hóa</option>
+                    <option value="Kho bãi & lưu kho">Kho bãi &amp; lưu kho bãi</option>
+                    <option value="Dịch vụ logistics tích hợp">Dịch vụ logistics tích hợp trọn gói</option>
+                  </select>
+                </div>
               </div>
 
-              {/* Loại hợp đồng */}
-              <div>
-                <label className="block text-xs font-semibold text-[#4B5563] mb-1.5">
-                  Loại hợp đồng <span className="text-[#DC2626]">*</span>
-                </label>
-                <select
-                  value={contractType}
-                  onChange={(e) => setContractType(e.target.value)}
-                  className="w-full px-3 py-2 border border-[#E5E7EB] bg-white rounded-lg text-xs font-medium text-[#111827] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
-                >
-                  <option value="Dịch vụ cảng">Dịch vụ cảng biển</option>
-                  <option value="Vận chuyển hàng hóa">Vận chuyển hàng hóa</option>
-                  <option value="Kho bãi & lưu kho">Kho bãi &amp; lưu kho bãi</option>
-                  <option value="Dịch vụ logistics tích hợp">Dịch vụ logistics tích hợp trọn gói</option>
-                </select>
-              </div>
-
-              {/* Tên hợp đồng */}
-              <div className="sm:col-span-2">
-                <label className="block text-xs font-semibold text-[#4B5563] mb-1.5">
-                  Tên hợp đồng <span className="text-[#DC2626]">*</span>
-                </label>
-                <input
-                  type="text"
-                  value={title}
-                  onChange={(e) => setTitle(e.target.value)}
-                  placeholder="Nhập tên hợp đồng (ví dụ: Hợp đồng dịch vụ logistics tổng hợp - Cty Nam Á 2026)"
-                  className="w-full px-3 py-2 border border-[#E5E7EB] rounded-lg text-xs text-[#111827] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
-                />
-              </div>
-
-              {/* Khách hàng Dropdown with Search */}
-              <div className="sm:col-span-2 relative">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+                {/* Khách hàng Dropdown with Search */}
+                <div className="sm:col-span-2 relative">
                 <label className="block text-xs font-semibold text-[#4B5563] mb-1.5">
                   Khách hàng đối tác <span className="text-[#DC2626]">*</span>
                 </label>
@@ -1718,6 +1726,7 @@ export const ContractForm: React.FC<ContractFormProps> = ({
                   <option value="VND">VND (Việt Nam Đồng)</option>
                   <option value="USD">USD (Đô la Mỹ)</option>
                 </select>
+              </div>
               </div>
             </div>
 
@@ -1962,7 +1971,9 @@ export const ContractForm: React.FC<ContractFormProps> = ({
                 </div>
                 <div>
                   <span className="text-[#9CA3AF]">Mã HĐ: </span>
-                  <strong className="font-mono text-[#111827]">{code}</strong>
+                  <strong className="font-mono text-[#111827]">
+                    {code || '[Hệ thống tự sinh khi lưu]'}
+                  </strong>
                 </div>
                 <div>
                   <span className="text-[#9CA3AF]">Thời hạn hiệu lực: </span>

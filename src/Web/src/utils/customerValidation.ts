@@ -61,13 +61,9 @@ export function validateCustomerForm(
   const contactEmail = values.contactEmail.trim();
   const suspendedReason = values.suspendedReason.trim();
 
-  if (mode === 'create') {
-    if (!code) {
-      errors.code = 'Mã khách hàng không được để trống.';
-    } else if (!CUSTOMER_CODE_REGEX.test(code)) {
-      errors.code =
-        'Mã khách hàng chỉ được chứa từ 3 đến 20 ký tự chữ cái, số, gạch ngang (-) hoặc gạch dưới (_).';
-    }
+  if (mode === 'create' && code && !CUSTOMER_CODE_REGEX.test(code)) {
+    errors.code =
+      'Mã khách hàng chỉ được chứa từ 3 đến 20 ký tự chữ cái, số, gạch ngang (-) hoặc gạch dưới (_).';
   }
 
   if (!name) {
@@ -173,18 +169,29 @@ export function mapProblemDetailsToErrors(problem: ProblemDetails): {
   };
 }
 
-export function suggestNextCustomerCode(existingCodes: string[]): string {
+export function suggestNextCustomerCode(existingCodes: string[], year = new Date().getFullYear()): string {
+  const yearPrefix = `KH-${year}-`;
   let maxNumber = 0;
 
-  for (const code of existingCodes) {
-    const match = /^KH[-_]?(\d+)$/i.exec(code.trim());
-    if (match) {
-      const parsed = Number.parseInt(match[1], 10);
+  for (const raw of existingCodes) {
+    const code = raw.trim();
+    const yearMatch = new RegExp(`^KH-${year}-(\\d+)$`, 'i').exec(code);
+    if (yearMatch) {
+      const parsed = Number.parseInt(yearMatch[1], 10);
+      if (Number.isFinite(parsed) && parsed > maxNumber) {
+        maxNumber = parsed;
+      }
+      continue;
+    }
+
+    const legacyMatch = /^KH[-_]?(\d+)$/i.exec(code);
+    if (legacyMatch && !code.includes(`-${year}-`)) {
+      const parsed = Number.parseInt(legacyMatch[1], 10);
       if (Number.isFinite(parsed) && parsed > maxNumber) {
         maxNumber = parsed;
       }
     }
   }
 
-  return `KH-${String(maxNumber + 1).padStart(3, '0')}`;
+  return `${yearPrefix}${String(maxNumber + 1).padStart(4, '0')}`;
 }

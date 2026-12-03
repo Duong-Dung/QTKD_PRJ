@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
 import { ContractList } from '../components/ContractList';
 import { ContractForm } from '../components/ContractForm';
@@ -15,11 +16,14 @@ import { CheckCircle2, X } from 'lucide-react';
 
 export default function ContractsPage() {
   const { user } = useAuth();
+  const location = useLocation();
+  const navigate = useNavigate();
   const [contracts, setContracts] = useState<Contract[]>(INITIAL_CONTRACTS);
   const [customers, setCustomers] = useState<Customer[]>(INITIAL_CUSTOMERS);
   const [isLoading, setIsLoading] = useState(false);
   const [viewMode, setViewMode] = useState<'list' | 'create' | 'detail' | 'edit'>('list');
   const [selectedContract, setSelectedContract] = useState<Contract | null>(null);
+  const [preselectedCustomerId, setPreselectedCustomerId] = useState<string | undefined>(undefined);
   const [toastMessage, setToastMessage] = useState<{ title: string; desc: string } | null>(null);
 
   // Tự động tắt Toast sau 4 giây (theo Figma Section 2.5)
@@ -78,8 +82,44 @@ export default function ContractsPage() {
     void loadCustomers();
   }, [loadContracts, loadCustomers]);
 
+  useEffect(() => {
+    const navState = location.state as {
+      action?: 'create' | 'detail';
+      customerId?: string;
+      contractId?: string;
+    } | null;
+
+    if (!navState?.action) return;
+
+    if (navState.action === 'create') {
+      setSelectedContract(null);
+      setPreselectedCustomerId(navState.customerId);
+      setViewMode('create');
+    } else if (navState.action === 'detail' && navState.contractId) {
+      const targetId = navState.contractId;
+      contractService
+        .getContractById(targetId)
+        .then((freshContract) => {
+          setSelectedContract(freshContract);
+          setPreselectedCustomerId(undefined);
+          setViewMode('detail');
+        })
+        .catch(() => {
+          const fallback = contracts.find((c) => c.id === targetId);
+          if (fallback) {
+            setSelectedContract(fallback);
+            setPreselectedCustomerId(undefined);
+            setViewMode('detail');
+          }
+        });
+    }
+
+    navigate(location.pathname, { replace: true, state: null });
+  }, [location.state, location.pathname, navigate, contracts]);
+
   const handleOpenCreate = () => {
     setSelectedContract(null);
+    setPreselectedCustomerId(undefined);
     setViewMode('create');
   };
 
@@ -110,6 +150,7 @@ export default function ContractsPage() {
   const handleBack = () => {
     setViewMode('list');
     setSelectedContract(null);
+    setPreselectedCustomerId(undefined);
   };
 
   // 5. Lưu hợp đồng thực tế vào Database qua API (TASK-27, TASK-28, TASK-47, TASK-48)
@@ -420,6 +461,7 @@ export default function ContractsPage() {
         <ContractForm
           mode={viewMode}
           contract={selectedContract}
+          initialCustomerId={preselectedCustomerId}
           customers={customers}
           onBack={handleBack}
           onSave={handleSave}

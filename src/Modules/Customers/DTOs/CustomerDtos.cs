@@ -8,7 +8,10 @@ namespace Qtkd.Modules.Customers.DTOs;
 /// </summary>
 public class CreateCustomerRequest
 {
-    public string Code { get; set; } = string.Empty;
+    /// <summary>
+    /// Mã khách hàng (tùy chọn). Để trống thì hệ thống tự cấp theo KH-{YYYY}-{NNNN}.
+    /// </summary>
+    public string? Code { get; set; }
     public string Name { get; set; } = string.Empty;
     public string TaxCode { get; set; } = string.Empty;
     public string Address { get; set; } = string.Empty;

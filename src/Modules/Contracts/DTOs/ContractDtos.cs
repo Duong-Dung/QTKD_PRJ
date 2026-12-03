@@ -8,7 +8,8 @@ namespace Qtkd.Modules.Contracts.DTOs;
 public class CreateContractRequest
 {
     /// <summary>
-    /// Mã hợp đồng (Tùy chọn. Nếu để trống hệ thống tự sinh theo quy tắc cấu hình HD-{YYYY}-{NNNN})
+    /// Mã hợp đồng (Tùy chọn. Nếu để trống hệ thống tự sinh theo quy tắc HD-{YYYY}-{NNNN}).
+    /// Giao diện không cho người dùng nhập mã; client nên để trống để hệ thống cấp mã.
     /// </summary>
     public string? Code { get; set; }
 
