@@ -34,6 +34,7 @@ public static class QtkdDataSeeder
         public static readonly Guid UserAdmin = Guid.Parse("019318a0-0100-7000-8000-000000000100");
         public static readonly Guid UserGiamDoc = Guid.Parse("019318a0-0200-7000-8000-000000000200");
         public static readonly Guid UserTpKinhDoanh = Guid.Parse("019318a0-0300-7000-8000-000000000300");
+        public static readonly Guid UserTpKinhDoanh2 = Guid.Parse("019318a0-0301-7000-8000-000000000301");
         public static readonly Guid UserNvKinhDoanh = Guid.Parse("019318a0-0400-7000-8000-000000000400");
         public static readonly Guid UserTpPhapChe = Guid.Parse("019318a0-0500-7000-8000-000000000500");
         public static readonly Guid UserTpKetoan = Guid.Parse("019318a0-0600-7000-8000-000000000600");
@@ -43,8 +44,9 @@ public static class QtkdDataSeeder
         public static readonly Guid CustomerBienDong = Guid.Parse("019318a0-0800-7000-8000-000000000800");
         public static readonly Guid CustomerNamA = Guid.Parse("019318a0-0801-7000-8000-000000000801");
 
-        // Workflow mẫu (Sample Workflow)
+        // Workflow mẫu (Sample Workflow - TASK-42: Kinh doanh (quản lý) -> Pháp chế -> Ban Giám đốc)
         public static readonly Guid WorkflowContractApproval = Guid.Parse("019318a0-0900-7000-8000-000000000900");
+        public static readonly Guid WorkflowStepKinhDoanhReview = Guid.Parse("019318a0-0903-7000-8000-000000000903");
         public static readonly Guid WorkflowStepPhapCheReview = Guid.Parse("019318a0-0901-7000-8000-000000000901");
         public static readonly Guid WorkflowStepGiamDocApprove = Guid.Parse("019318a0-0902-7000-8000-000000000902");
     }
@@ -266,6 +268,18 @@ public static class QtkdDataSeeder
             (
                 new User
                 {
+                    Id = Ids.UserTpKinhDoanh2,
+                    Username = "tp_kinhdoanh_2",
+                    FullName = "Đặng Quản Lý Kinh Doanh 2",
+                    Email = "manager2.kd@qtkd.com",
+                    Phone = "0903000008",
+                    IsActive = true
+                },
+                "MANAGER", "KD"
+            ),
+            (
+                new User
+                {
                     Id = Ids.UserNvKinhDoanh,
                     Username = "nv_kinhdoanh",
                     FullName = "Phạm Nhân Viên KD",
@@ -419,60 +433,105 @@ public static class QtkdDataSeeder
     }
 
     // =========================================================================
-    // 7. Seed Quy trình phê duyệt mẫu (Workflow Definition & Steps)
+    // 7. Seed Quy trình phê duyệt mẫu cho Hợp đồng (TASK-14 & TASK-42)
+    //    Luồng chuẩn: Kinh doanh (quản lý) -> Pháp chế -> Ban Giám đốc
     // =========================================================================
     private static async Task SeedWorkflowDefinitionsAsync(QtkdDbContext context)
     {
-        var exists = await context.WorkflowDefinitions
-            .AnyAsync(w => w.Code == "CONTRACT_APPROVAL" && w.Version == 1);
-
-        if (exists)
-        {
-            return;
-        }
-
         var rolesMap = await context.Roles.ToDictionaryAsync(r => r.Code, r => r.Id);
         var deptsMap = await context.Departments.ToDictionaryAsync(d => d.Code, d => d.Id);
 
         var managerRoleId = rolesMap.TryGetValue("MANAGER", out var mId) ? mId : (Guid?)null;
         var directorRoleId = rolesMap.TryGetValue("DIRECTOR", out var dId) ? dId : (Guid?)null;
+        var kinhDoanhDeptId = deptsMap.TryGetValue("KD", out var kdId) ? kdId : (Guid?)null;
         var phapCheDeptId = deptsMap.TryGetValue("PC", out var pcId) ? pcId : (Guid?)null;
         var banGiamDocDeptId = deptsMap.TryGetValue("BGD", out var bgdId) ? bgdId : (Guid?)null;
 
-        var workflow = new WorkflowDefinition
-        {
-            Id = Ids.WorkflowContractApproval,
-            Code = "CONTRACT_APPROVAL",
-            EntityType = WorkflowEntityType.Contract,
-            Name = "Quy trình phê duyệt hợp đồng dịch vụ logistics",
-            Version = 1,
-            IsActive = true,
-            Steps = new List<WorkflowStepDefinition>
-            {
-                new()
-                {
-                    Id = Ids.WorkflowStepPhapCheReview,
-                    StepOrder = 1,
-                    Name = "Pháp chế rà soát hồ sơ & pháp lý",
-                    AssigneeType = AssigneeType.RoleInDepartment,
-                    AssigneeRoleId = managerRoleId,
-                    AssigneeDepartmentId = phapCheDeptId,
-                    OnReject = OnRejectAction.RevisionRequested
-                },
-                new()
-                {
-                    Id = Ids.WorkflowStepGiamDocApprove,
-                    StepOrder = 2,
-                    Name = "Ban Giám đốc phê duyệt hợp đồng",
-                    AssigneeType = AssigneeType.RoleInDepartment,
-                    AssigneeRoleId = directorRoleId,
-                    AssigneeDepartmentId = banGiamDocDeptId,
-                    OnReject = OnRejectAction.Rejected
-                }
-            }
-        };
+        var existingWorkflow = await context.WorkflowDefinitions
+            .Include(w => w.Steps)
+            .FirstOrDefaultAsync(w => w.Code == "CONTRACT_APPROVAL" && w.Version == 1);
 
-        await context.WorkflowDefinitions.AddAsync(workflow);
-        await context.SaveChangesAsync();
+        if (existingWorkflow is null)
+        {
+            var workflow = new WorkflowDefinition
+            {
+                Id = Ids.WorkflowContractApproval,
+                Code = "CONTRACT_APPROVAL",
+                EntityType = WorkflowEntityType.Contract,
+                Name = "Quy trình phê duyệt hợp đồng dịch vụ logistics",
+                Version = 1,
+                IsActive = true,
+                Steps = new List<WorkflowStepDefinition>
+                {
+                    new()
+                    {
+                        Id = Ids.WorkflowStepKinhDoanhReview,
+                        StepOrder = 1,
+                        Name = "Quản lý Kinh doanh rà soát & duyệt cấp phòng",
+                        AssigneeType = AssigneeType.RoleInDepartment,
+                        AssigneeRoleId = managerRoleId,
+                        AssigneeDepartmentId = kinhDoanhDeptId,
+                        OnReject = OnRejectAction.RevisionRequested
+                    },
+                    new()
+                    {
+                        Id = Ids.WorkflowStepPhapCheReview,
+                        StepOrder = 2,
+                        Name = "Pháp chế rà soát hồ sơ & pháp lý",
+                        AssigneeType = AssigneeType.RoleInDepartment,
+                        AssigneeRoleId = managerRoleId,
+                        AssigneeDepartmentId = phapCheDeptId,
+                        OnReject = OnRejectAction.RevisionRequested
+                    },
+                    new()
+                    {
+                        Id = Ids.WorkflowStepGiamDocApprove,
+                        StepOrder = 3,
+                        Name = "Ban Giám đốc phê duyệt hợp đồng",
+                        AssigneeType = AssigneeType.RoleInDepartment,
+                        AssigneeRoleId = directorRoleId,
+                        AssigneeDepartmentId = banGiamDocDeptId,
+                        OnReject = OnRejectAction.Rejected
+                    }
+                }
+            };
+
+            await context.WorkflowDefinitions.AddAsync(workflow);
+            await context.SaveChangesAsync();
+            return;
+        }
+
+        // Nâng cấp idempotent nếu DB đã có bản 2 bước từ Sprint 1 -> chuyển sang đủ 3 bước chuẩn Sprint 2
+        // Thực hiện dịch StepOrder theo thứ tự giảm dần để không vi phạm uq_workflow_step_definitions_definition_id_step_order
+        var giamDocStep = existingWorkflow.Steps.FirstOrDefault(s => s.Id == Ids.WorkflowStepGiamDocApprove);
+        if (giamDocStep is not null && giamDocStep.StepOrder != 3)
+        {
+            giamDocStep.StepOrder = 3;
+            await context.SaveChangesAsync();
+        }
+
+        var phapCheStep = existingWorkflow.Steps.FirstOrDefault(s => s.Id == Ids.WorkflowStepPhapCheReview);
+        if (phapCheStep is not null && phapCheStep.StepOrder != 2)
+        {
+            phapCheStep.StepOrder = 2;
+            await context.SaveChangesAsync();
+        }
+
+        var kinhDoanhStep = existingWorkflow.Steps.FirstOrDefault(s => s.Id == Ids.WorkflowStepKinhDoanhReview);
+        if (kinhDoanhStep is null)
+        {
+            await context.WorkflowStepDefinitions.AddAsync(new WorkflowStepDefinition
+            {
+                Id = Ids.WorkflowStepKinhDoanhReview,
+                DefinitionId = existingWorkflow.Id,
+                StepOrder = 1,
+                Name = "Quản lý Kinh doanh rà soát & duyệt cấp phòng",
+                AssigneeType = AssigneeType.RoleInDepartment,
+                AssigneeRoleId = managerRoleId,
+                AssigneeDepartmentId = kinhDoanhDeptId,
+                OnReject = OnRejectAction.RevisionRequested
+            });
+            await context.SaveChangesAsync();
+        }
     }
 }
