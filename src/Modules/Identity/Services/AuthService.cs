@@ -266,6 +266,8 @@ public class AuthService : IAuthService
             FullName = user.FullName,
             Email = user.Email,
             Phone = user.Phone,
+            IsActive = user.IsActive,
+            CreatedAt = user.CreatedAt,
             LastLoginAt = user.LastLoginAt,
             Department = user.Department == null ? null : new DepartmentDto
             {
