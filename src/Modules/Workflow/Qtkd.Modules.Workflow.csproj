@@ -2,6 +2,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\BuildingBlocks\Qtkd.BuildingBlocks.csproj" />
+    <ProjectReference Include="..\Identity\Qtkd.Modules.Identity.csproj" />
   </ItemGroup>
 
   <PropertyGroup>

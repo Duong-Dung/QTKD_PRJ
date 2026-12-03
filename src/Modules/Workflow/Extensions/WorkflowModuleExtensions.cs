@@ -19,6 +19,10 @@ public static class WorkflowModuleExtensions
 
         services.AddScoped<IWorkflowSubmissionClient, WorkflowSubmissionService>();
         services.AddScoped<IWorkflowTimelineService, WorkflowTimelineService>();
+        services.AddScoped<WorkflowConfigurationService>();
+        services.AddAuthorization(options => options.AddPolicy("WorkflowConfigure", policy =>
+            policy.RequireAuthenticatedUser().RequireAssertion(context =>
+                context.User.IsInRole("ADMIN") || context.User.HasClaim("permission", "workflow.configure"))));
 
         return services;
     }

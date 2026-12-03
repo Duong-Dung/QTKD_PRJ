@@ -1,7 +1,9 @@
 using Qtkd.BuildingBlocks.Common;
+using System.Text.Json.Serialization;
 
 namespace Qtkd.Modules.Workflow.Entities;
 
+[JsonConverter(typeof(JsonStringEnumConverter<WorkflowEntityType>))]
 public enum WorkflowEntityType
 {
     Contract,
@@ -10,12 +12,14 @@ public enum WorkflowEntityType
     PaymentStatement
 }
 
+[JsonConverter(typeof(JsonStringEnumConverter<AssigneeType>))]
 public enum AssigneeType
 {
     User,
     RoleInDepartment
 }
 
+[JsonConverter(typeof(JsonStringEnumConverter<OnRejectAction>))]
 public enum OnRejectAction
 {
     Rejected,
