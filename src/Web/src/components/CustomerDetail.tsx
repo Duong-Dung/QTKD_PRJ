@@ -5,14 +5,12 @@ import {
   Building2,
   CheckCircle2,
   Clock,
-  CreditCard,
   Edit3,
   FileText,
   Mail,
   MapPin,
   PauseCircle,
   Phone,
-  Receipt,
   RefreshCw,
   User,
   Plus,
@@ -32,14 +30,12 @@ interface CustomerDetailProps {
   onToggleStatus: (customer: CustomerDto) => void;
 }
 
-type DetailTab = 'overview' | 'contracts' | 'pricing' | 'payments' | 'history';
+type DetailTab = 'overview' | 'contracts' | 'history';
 
 const DETAIL_TABS: { id: DetailTab; label: string }[] = [
   { id: 'overview', label: 'Thông tin chung' },
-  { id: 'contracts', label: 'Hợp đồng' },
-  { id: 'pricing', label: 'Bảng giá' },
-  { id: 'payments', label: 'Bảng thanh toán' },
-  { id: 'history', label: 'Lịch sử' },
+  { id: 'contracts', label: 'Hợp đồng liên kết' },
+  { id: 'history', label: 'Lịch sử hoạt động' },
 ];
 
 function formatDateTime(value: string | null | undefined): string {
@@ -80,6 +76,7 @@ export const CustomerDetail: React.FC<CustomerDetailProps> = ({
   // Contracts associated with this customer (Figma Section 3.3.3)
   const [customerContracts, setCustomerContracts] = useState<Contract[]>([]);
   const [isLoadingContracts, setIsLoadingContracts] = useState(false);
+  const [contractsError, setContractsError] = useState<string | null>(null);
 
   useEffect(() => {
     setCustomer(initialCustomer);
@@ -110,31 +107,35 @@ export const CustomerDetail: React.FC<CustomerDetailProps> = ({
 
   // Load contracts when switching to contracts tab or when customer changes
   useEffect(() => {
-    if (activeTab === 'contracts') {
-      setIsLoadingContracts(true);
-      contractService
-        .getContracts({ customerId: initialCustomer.id, pageSize: 50 })
-        .then((res) => {
-          if (res.items && res.items.length > 0) {
-            setCustomerContracts(res.items);
-          } else {
-            // Also attempt search by customer code or name if customerId didn't match
-            return contractService.getContracts({ searchTerm: initialCustomer.code, pageSize: 50 });
-          }
-        })
-        .then((fallbackRes) => {
-          if (fallbackRes?.items) {
-            setCustomerContracts(fallbackRes.items);
-          }
-        })
-        .catch((err) => {
-          console.warn('Không thể nạp danh sách hợp đồng theo khách hàng:', err);
-        })
-        .finally(() => {
+    if (activeTab !== 'contracts') return;
+    let cancelled = false;
+    setIsLoadingContracts(true);
+    setContractsError(null);
+
+    contractService
+      .getContracts({ customerId: initialCustomer.id, pageSize: 50 })
+      .then((res) => {
+        if (!cancelled) {
+          setCustomerContracts(res.items ?? []);
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setContractsError(
+            err instanceof Error ? err.message : 'Không thể nạp danh sách hợp đồng theo khách hàng.'
+          );
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
           setIsLoadingContracts(false);
-        });
-    }
-  }, [activeTab, initialCustomer.id, initialCustomer.code]);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTab, initialCustomer.id]);
 
   const status = normalizeCustomerStatus(customer.status, customer.statusName);
   const isSuspended = status === 'Suspended';
@@ -349,7 +350,7 @@ export const CustomerDetail: React.FC<CustomerDetailProps> = ({
           {/* Tab: Hợp đồng (Figma Section 3.3.3 & Yêu cầu 4.1) */}
           {activeTab === 'contracts' && (
             <div className="space-y-4">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-3 flex-wrap">
                 <div>
                   <h3 className="text-sm font-bold text-[#111827]">
                     Hợp đồng đã ký kết &amp; đang xử lý
@@ -361,13 +362,29 @@ export const CustomerDetail: React.FC<CustomerDetailProps> = ({
 
                 <button
                   type="button"
-                  onClick={() => navigate('/contracts')}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#2563EB] hover:bg-blue-700 text-xs font-semibold text-white shadow-sm transition-colors"
+                  disabled={isSuspended}
+                  title={
+                    isSuspended
+                      ? 'Khách hàng đang tạm ngưng, không thể tạo hợp đồng mới.'
+                      : 'Tạo hợp đồng mới cho khách hàng này'
+                  }
+                  onClick={() =>
+                    navigate('/contracts', {
+                      state: { action: 'create', customerId: customer.id },
+                    })
+                  }
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#2563EB] hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed text-xs font-semibold text-white shadow-sm transition-colors"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   <span>Tạo hợp đồng mới</span>
                 </button>
               </div>
+
+              {contractsError && (
+                <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-2.5 text-xs text-[#DC2626]">
+                  {contractsError}
+                </div>
+              )}
 
               {isLoadingContracts ? (
                 <div className="py-8 text-center text-xs text-[#9CA3AF]">
@@ -408,7 +425,11 @@ export const CustomerDetail: React.FC<CustomerDetailProps> = ({
                           <td className="py-2.5 px-3 text-right whitespace-nowrap">
                             <button
                               type="button"
-                              onClick={() => navigate('/contracts')}
+                              onClick={() =>
+                                navigate('/contracts', {
+                                  state: { action: 'detail', contractId: c.id },
+                                })
+                              }
                               className="inline-flex items-center gap-1 text-xs font-semibold text-[#2563EB] hover:underline"
                             >
                               <span>Chi tiết</span>
@@ -427,40 +448,26 @@ export const CustomerDetail: React.FC<CustomerDetailProps> = ({
                     Chưa có hợp đồng nào với khách hàng này
                   </p>
                   <p className="text-xs text-[#4B5563] max-w-sm mx-auto">
-                    Bạn có thể khởi tạo hợp đồng dịch vụ logistics mới ngay bây giờ.
+                    {isSuspended
+                      ? 'Khách hàng đang ở trạng thái Tạm ngưng, vui lòng kích hoạt lại trước khi tạo hợp đồng mới.'
+                      : 'Bạn có thể khởi tạo hợp đồng dịch vụ logistics mới ngay bây giờ.'}
                   </p>
-                  <button
-                    type="button"
-                    onClick={() => navigate('/contracts')}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#2563EB] text-white text-xs font-semibold hover:bg-blue-700 transition-colors mt-2"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>Tạo hợp đồng ngay</span>
-                  </button>
+                  {!isSuspended && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        navigate('/contracts', {
+                          state: { action: 'create', customerId: customer.id },
+                        })
+                      }
+                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#2563EB] text-white text-xs font-semibold hover:bg-blue-700 transition-colors mt-2"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Tạo hợp đồng ngay</span>
+                    </button>
+                  )}
                 </div>
               )}
-            </div>
-          )}
-
-          {/* Tab: Bảng giá */}
-          {activeTab === 'pricing' && (
-            <div className="py-10 text-center space-y-2">
-              <Receipt className="w-8 h-8 text-[#9CA3AF] mx-auto" />
-              <p className="text-sm font-semibold text-[#111827]">Bảng giá áp dụng</p>
-              <p className="text-xs text-[#4B5563] max-w-md mx-auto">
-                Phân hệ Bảng giá theo khách hàng sẽ được tích hợp ở Sprint tiếp theo.
-              </p>
-            </div>
-          )}
-
-          {/* Tab: Bảng thanh toán */}
-          {activeTab === 'payments' && (
-            <div className="py-10 text-center space-y-2">
-              <CreditCard className="w-8 h-8 text-[#9CA3AF] mx-auto" />
-              <p className="text-sm font-semibold text-[#111827]">Bảng thanh toán</p>
-              <p className="text-xs text-[#4B5563] max-w-md mx-auto">
-                Phân hệ Bảng thanh toán và đối soát công nợ sẽ được tích hợp ở Sprint tiếp theo.
-              </p>
             </div>
           )}
 

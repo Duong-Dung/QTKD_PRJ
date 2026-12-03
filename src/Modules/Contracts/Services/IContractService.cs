@@ -17,4 +17,34 @@ public interface IContractService
     /// Tra cứu chi tiết hợp đồng theo ID
     /// </summary>
     Task<ContractDto> GetByIdAsync(Guid id, CancellationToken ct = default);
+
+    /// <summary>
+    /// Cập nhật thông tin hợp đồng theo quy tắc trạng thái (TASK-61 - CTR-01, CTR-04, CTR-07)
+    /// </summary>
+    Task<ContractDto> UpdateAsync(
+        Guid id,
+        UpdateContractRequest request,
+        Guid? actorUserId = null,
+        CancellationToken ct = default,
+        bool enforceOwnership = false);
+
+    /// <summary>
+    /// Xóa hợp đồng nháp theo quy tắc trạng thái (TASK-61 - CTR-01, CTR-06)
+    /// </summary>
+    Task DeleteAsync(
+        Guid id,
+        Guid? actorUserId = null,
+        CancellationToken ct = default,
+        bool enforceOwnership = false);
+
+    /// <summary>
+    /// Gửi trình duyệt hợp đồng sau khi kiểm tra điều kiện CTR-02 và gọi Workflow (TASK-47 - CTR-02, CTR-03)
+    /// </summary>
+    Task<ContractSubmitResultDto> SubmitAsync(
+        Guid id,
+        SubmitContractRequest? request = null,
+        Guid? actorUserId = null,
+        string? idempotencyKey = null,
+        CancellationToken ct = default,
+        bool enforceOwnership = false);
 }

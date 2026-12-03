@@ -49,6 +49,29 @@ export interface CreateContractPayload {
   ownerUserId?: string;
 }
 
+export interface UpdateContractPayload {
+  title: string;
+  effectiveFrom: string;
+  effectiveTo: string;
+  contractValue: number;
+  currency?: string;
+  paymentTerms?: string;
+  serviceTerms?: string;
+  ownerUserId?: string;
+}
+
+export interface SubmitContractPayload {
+  comment?: string;
+}
+
+export interface ContractSubmitResultDto {
+  contract: BackendContractDto;
+  workflowInstanceId: string;
+  currentStepOrder: number;
+  currentAssigneeUserId: string;
+  isIdempotentReplay: boolean;
+}
+
 export interface GetContractsFilter {
   keyword?: string;
   searchTerm?: string;
@@ -58,28 +81,50 @@ export interface GetContractsFilter {
   pageSize?: number;
 }
 
+const VALID_CONTRACT_STATUSES: readonly ContractStatus[] = [
+  'Draft',
+  'Submitted',
+  'UnderReview',
+  'PendingApproval',
+  'RevisionRequested',
+  'Approved',
+  'Active',
+  'Rejected',
+  'Cancelled',
+  'Expired',
+  'Superseded',
+];
+
 const STATUS_MAP: Record<number, ContractStatus> = {
   0: 'Draft',
-  1: 'Draft',
-  2: 'Approved',
+  1: 'Submitted',
+  2: 'UnderReview',
   3: 'Approved',
-  4: 'Draft',
-  5: 'Draft',
-  6: 'RevisionRequested',
-  7: 'PendingApproval',
+  4: 'Active',
+  5: 'Expired',
+  6: 'Rejected',
+  7: 'RevisionRequested',
+  8: 'Cancelled',
 };
 
 export function parseContractStatus(status: number | string | undefined, statusName?: string): ContractStatus {
-  if (statusName && ['Draft', 'PendingApproval', 'Approved', 'RevisionRequested'].includes(statusName)) {
+  if (statusName && (VALID_CONTRACT_STATUSES as readonly string[]).includes(statusName)) {
     return statusName as ContractStatus;
   }
   if (typeof status === 'number') {
-    return STATUS_MAP[status] || 'Draft';
+    return STATUS_MAP[status] ?? 'Draft';
   }
-  if (typeof status === 'string' && ['Draft', 'PendingApproval', 'Approved', 'RevisionRequested'].includes(status)) {
+  if (typeof status === 'string' && (VALID_CONTRACT_STATUSES as readonly string[]).includes(status)) {
     return status as ContractStatus;
   }
   return 'Draft';
+}
+
+export function generateIdempotencyKey(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `idem-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`;
 }
 
 export function mapBackendDtoToContract(dto: BackendContractDto, attachments: Attachment[] = []): Contract {
@@ -155,6 +200,30 @@ export const contractService = {
     return apiRequest<BackendContractDto>('/api/v1/contracts', {
       method: 'POST',
       body: JSON.stringify(payload),
+    });
+  },
+
+  async updateContract(id: string, payload: UpdateContractPayload): Promise<BackendContractDto> {
+    return apiRequest<BackendContractDto>(`/api/v1/contracts/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async submitContract(
+    id: string,
+    payload: SubmitContractPayload = {},
+    idempotencyKey: string = generateIdempotencyKey(),
+  ): Promise<ContractSubmitResultDto> {
+    const trimmedComment = payload.comment?.trim();
+    return apiRequest<ContractSubmitResultDto>(`/api/v1/contracts/${id}/submit`, {
+      method: 'POST',
+      headers: {
+        'Idempotency-Key': idempotencyKey,
+      },
+      body: JSON.stringify({
+        comment: trimmedComment ? trimmedComment : undefined,
+      }),
     });
   },
 

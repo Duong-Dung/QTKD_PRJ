@@ -71,3 +71,19 @@ public class ValidationAppException : AppException
         };
     }
 }
+
+public class UnprocessableEntityException : AppException
+{
+    public IReadOnlyList<string> Reasons { get; }
+    public IDictionary<string, string[]> Errors { get; }
+
+    public UnprocessableEntityException(
+        string message,
+        IEnumerable<string>? reasons = null,
+        IDictionary<string, string[]>? errors = null)
+        : base(message, HttpStatusCode.UnprocessableEntity, "Không thể xử lý yêu cầu nghiệp vụ")
+    {
+        Reasons = reasons?.Where(r => !string.IsNullOrWhiteSpace(r)).ToArray() ?? [];
+        Errors = errors ?? new Dictionary<string, string[]>();
+    }
+}

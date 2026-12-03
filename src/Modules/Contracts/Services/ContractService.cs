@@ -1,10 +1,15 @@
 using FluentValidation;
+using FluentValidation.Results;
 using Microsoft.EntityFrameworkCore;
-using Qtkd.BuildingBlocks.Exceptions;
 using Qtkd.BuildingBlocks.Common;
+using Qtkd.BuildingBlocks.Events;
+using Qtkd.BuildingBlocks.Exceptions;
+using Qtkd.BuildingBlocks.Workflow;
+using Qtkd.Modules.Contracts.Domain;
 using Qtkd.Modules.Contracts.DTOs;
 using Qtkd.Modules.Contracts.Entities;
 using Qtkd.Modules.Contracts.Persistence;
+using Qtkd.Modules.Contracts.Validators;
 using Qtkd.Modules.Customers.DTOs;
 using Qtkd.Modules.Customers.Entities;
 using Qtkd.Modules.Customers.Services;
@@ -17,49 +22,38 @@ public class ContractService : IContractService
     private readonly ICustomerService _customerService;
     private readonly IContractCodeGenerator _codeGenerator;
     private readonly IValidator<CreateContractRequest> _createValidator;
+    private readonly IValidator<UpdateContractRequest> _updateValidator;
+    private readonly IWorkflowSubmissionClient? _workflowSubmissionClient;
+    private readonly IDomainEventPublisher _eventPublisher;
+    private readonly IUserDirectoryLookup? _userDirectoryLookup;
 
     public ContractService(
         ContractsDbContext dbContext,
         ICustomerService customerService,
         IContractCodeGenerator codeGenerator,
-        IValidator<CreateContractRequest> createValidator)
+        IValidator<CreateContractRequest> createValidator,
+        IValidator<UpdateContractRequest>? updateValidator = null,
+        IWorkflowSubmissionClient? workflowSubmissionClient = null,
+        IDomainEventPublisher? eventPublisher = null,
+        IUserDirectoryLookup? userDirectoryLookup = null)
     {
         _dbContext = dbContext;
         _customerService = customerService;
         _codeGenerator = codeGenerator;
         _createValidator = createValidator;
+        _updateValidator = updateValidator ?? new UpdateContractValidator();
+        _workflowSubmissionClient = workflowSubmissionClient;
+        _eventPublisher = eventPublisher ?? NoOpDomainEventPublisher.Instance;
+        _userDirectoryLookup = userDirectoryLookup;
     }
 
     public async Task<ContractDto> CreateDraftAsync(CreateContractRequest request, CancellationToken ct = default)
     {
-        // 1. Kiểm tra tính hợp lệ của dữ liệu đầu vào qua FluentValidation
         var validationResult = await _createValidator.ValidateAsync(request, ct);
-        if (!validationResult.IsValid)
-        {
-            var errors = validationResult.Errors
-                .GroupBy(e => e.PropertyName)
-                .ToDictionary(g => g.Key, g => g.Select(e => e.ErrorMessage).ToArray());
-            throw new ValidationAppException(errors, "Dữ liệu tạo hợp đồng nháp không hợp lệ.");
-        }
+        ThrowIfValidationFailed(validationResult, "Dữ liệu tạo hợp đồng nháp không hợp lệ.");
 
-        // 2. Kiểm tra khách hàng tồn tại và đang ở trạng thái kích hoạt (Active)
-        CustomerDto customer;
-        try
-        {
-            customer = await _customerService.GetByIdAsync(request.CustomerId, ct);
-        }
-        catch (NotFoundException)
-        {
-            throw new NotFoundException($"Khách hàng với ID '{request.CustomerId}' không tồn tại trong hệ thống.");
-        }
+        var customer = await GetRequiredActiveCustomerAsync(request.CustomerId, ct);
 
-        if (customer.Status != CustomerStatus.Active)
-        {
-            throw new ConflictException(
-                $"Khách hàng '{customer.Name}' ({customer.Code}) đang trong trạng thái tạm ngưng (Suspended), không thể tạo hợp đồng mới.");
-        }
-
-        // 3. Xử lý mã hợp đồng (sinh tự động theo quy tắc cấu hình HD-{YYYY}-{NNNN} nếu để trống)
         string code;
         if (string.IsNullOrWhiteSpace(request.Code))
         {
@@ -76,7 +70,8 @@ public class ContractService : IContractService
             }
         }
 
-        // 4. Khởi tạo thực thể Contract ở trạng thái Draft
+        var ownerUserId = await ResolveActorOrOwnerAsync(request.OwnerUserId, null, ct);
+
         var contract = new Contract
         {
             Id = Guid.CreateVersion7(),
@@ -90,7 +85,7 @@ public class ContractService : IContractService
             PaymentTerms = request.PaymentTerms?.Trim(),
             ServiceTerms = request.ServiceTerms?.Trim(),
             Status = ContractStatus.Draft,
-            OwnerUserId = request.OwnerUserId ?? Guid.Empty,
+            OwnerUserId = ownerUserId,
             CreatedAt = DateTimeOffset.UtcNow
         };
 
@@ -110,7 +105,7 @@ public class ContractService : IContractService
         if (query.EffectiveFrom.HasValue && query.EffectiveTo.HasValue &&
             query.EffectiveFrom.Value > query.EffectiveTo.Value)
             throw new ValidationAppException(nameof(query.EffectiveTo), "EffectiveTo phải lớn hơn hoặc bằng EffectiveFrom.");
-        if (!Enum.IsDefined(query.Status.GetValueOrDefault()) && query.Status.HasValue)
+        if (query.Status.HasValue && !Enum.IsDefined(query.Status.Value))
             throw new ValidationAppException(nameof(query.Status), "Trạng thái hợp đồng không hợp lệ.");
 
         var contracts = _dbContext.Contracts.AsNoTracking().AsQueryable();
@@ -138,16 +133,13 @@ public class ContractService : IContractService
             .Take(query.PageSize)
             .ToListAsync(ct);
 
-        // Dùng CustomerService sẵn có, không truy cập trực tiếp bảng của module khác.
-        // Tối ưu hóa: cache theo CustomerId trong cùng một request để tránh gọi lặp.
         var customerCache = new Dictionary<Guid, CustomerDto?>();
         var result = new List<ContractDto>(items.Count);
         foreach (var contract in items)
         {
             if (!customerCache.TryGetValue(contract.CustomerId, out var customer))
             {
-                try { customer = await _customerService.GetByIdAsync(contract.CustomerId, ct); }
-                catch (NotFoundException) { customer = null; }
+                customer = await TryGetCustomerAsync(contract.CustomerId, ct);
                 customerCache[contract.CustomerId] = customer;
             }
             result.Add(MapToDto(contract, customer));
@@ -166,20 +158,344 @@ public class ContractService : IContractService
             throw new NotFoundException("Hợp đồng", id);
         }
 
-        CustomerDto? customer = null;
-        try
-        {
-            customer = await _customerService.GetByIdAsync(contract.CustomerId, ct);
-        }
-        catch (NotFoundException)
-        {
-            // Bỏ qua nếu khách hàng không tìm thấy
-        }
-
+        var customer = await TryGetCustomerAsync(contract.CustomerId, ct);
         return MapToDto(contract, customer);
     }
 
-    private static ContractDto MapToDto(Contract c, CustomerDto? customer = null)
+    public async Task<ContractDto> UpdateAsync(
+        Guid id,
+        UpdateContractRequest request,
+        Guid? actorUserId = null,
+        CancellationToken ct = default,
+        bool enforceOwnership = false)
+    {
+        var contract = await _dbContext.Contracts
+            .FirstOrDefaultAsync(c => c.Id == id, ct)
+            ?? throw new NotFoundException("Hợp đồng", id);
+
+        EnsureActorCanAccess(contract, actorUserId, enforceOwnership);
+        ContractStateMachine.EnsureCanEdit(contract.Status);
+
+        var validationResult = await _updateValidator.ValidateAsync(request, ct);
+        ThrowIfValidationFailed(validationResult, "Dữ liệu cập nhật hợp đồng không hợp lệ.");
+
+        if (request.OwnerUserId.HasValue && request.OwnerUserId.Value != Guid.Empty)
+        {
+            contract.OwnerUserId = await ResolveActorOrOwnerAsync(request.OwnerUserId.Value, contract.OwnerUserId, ct);
+        }
+
+        contract.Title = request.Title.Trim();
+        contract.EffectiveFrom = request.EffectiveFrom;
+        contract.EffectiveTo = request.EffectiveTo;
+        contract.ContractValue = request.ContractValue;
+        contract.Currency = string.IsNullOrWhiteSpace(request.Currency) ? "VND" : request.Currency.Trim().ToUpperInvariant();
+        contract.PaymentTerms = request.PaymentTerms?.Trim();
+        contract.ServiceTerms = request.ServiceTerms?.Trim();
+        contract.UpdatedBy = actorUserId;
+
+        try
+        {
+            await _dbContext.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            throw new ConflictException("Hợp đồng đã được cập nhật bởi phiên khác. Vui lòng tải lại và thử lại.");
+        }
+
+        var customer = await TryGetCustomerAsync(contract.CustomerId, ct);
+        return MapToDto(contract, customer);
+    }
+
+    public async Task DeleteAsync(
+        Guid id,
+        Guid? actorUserId = null,
+        CancellationToken ct = default,
+        bool enforceOwnership = false)
+    {
+        var contract = await _dbContext.Contracts
+            .Include(c => c.Attachments)
+            .Include(c => c.Addenda)
+            .FirstOrDefaultAsync(c => c.Id == id, ct)
+            ?? throw new NotFoundException("Hợp đồng", id);
+
+        EnsureActorCanAccess(contract, actorUserId, enforceOwnership);
+        ContractStateMachine.EnsureCanDelete(contract.Status);
+
+        if (contract.Addenda.Count > 0)
+        {
+            throw new ConflictException("Không thể xóa hợp đồng đã phát sinh phụ lục.");
+        }
+
+        var hasRevisions = await _dbContext.Contracts
+            .AsNoTracking()
+            .AnyAsync(c => c.RevisionOfContractId == id, ct);
+        if (hasRevisions)
+        {
+            throw new ConflictException("Không thể xóa hợp đồng đang được tham chiếu bởi phiên bản chỉnh sửa khác.");
+        }
+
+        if (contract.Attachments.Count > 0)
+        {
+            _dbContext.ContractAttachments.RemoveRange(contract.Attachments);
+        }
+
+        _dbContext.Contracts.Remove(contract);
+
+        try
+        {
+            await _dbContext.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            throw new ConflictException("Hợp đồng đã bị thay đổi bởi phiên khác. Vui lòng tải lại và thử lại.");
+        }
+    }
+
+    public async Task<ContractSubmitResultDto> SubmitAsync(
+        Guid id,
+        SubmitContractRequest? request = null,
+        Guid? actorUserId = null,
+        string? idempotencyKey = null,
+        CancellationToken ct = default,
+        bool enforceOwnership = false)
+    {
+        var normalizedKey = NormalizeIdempotencyKey(idempotencyKey);
+        var normalizedComment = NormalizeComment(request?.Comment);
+
+        var contract = await _dbContext.Contracts
+            .FirstOrDefaultAsync(c => c.Id == id, ct)
+            ?? throw new NotFoundException("Hợp đồng", id);
+
+        EnsureActorCanAccess(contract, actorUserId, enforceOwnership);
+
+        var effectiveActorId = await ResolveActorOrOwnerAsync(actorUserId ?? request?.ActorUserId, contract.OwnerUserId, ct);
+
+        if (contract.Status == ContractStatus.UnderReview
+            && normalizedKey != null
+            && _workflowSubmissionClient != null)
+        {
+            var replay = await _workflowSubmissionClient.FindByIdempotencyKeyAsync(
+                effectiveActorId, normalizedKey, "Contract", contract.Id, ct);
+            if (replay != null)
+            {
+                var replayCustomer = await TryGetCustomerAsync(contract.CustomerId, ct);
+                return new ContractSubmitResultDto
+                {
+                    Contract = MapToDto(contract, replayCustomer),
+                    WorkflowInstanceId = replay.WorkflowInstanceId,
+                    CurrentStepOrder = replay.CurrentStepOrder,
+                    CurrentAssigneeUserId = replay.CurrentAssigneeUserId,
+                    IsIdempotentReplay = true
+                };
+            }
+        }
+
+        ContractStateMachine.EnsureCanSubmit(contract.Status);
+
+        // Kiểm tra đầy đủ điều kiện CTR-02 trước khi chuyển trạng thái
+        var missingConditions = new List<string>();
+        var customer = await TryGetCustomerAsync(contract.CustomerId, ct);
+        if (customer == null)
+        {
+            missingConditions.Add("Khách hàng liên kết với hợp đồng không tồn tại (CTR-02).");
+        }
+        else if (customer.Status != CustomerStatus.Active)
+        {
+            missingConditions.Add(
+                $"Khách hàng '{customer.Name}' ({customer.Code}) đang ở trạng thái {customer.Status}, phải ở trạng thái Active mới được gửi duyệt (CTR-02).");
+        }
+
+        if (contract.EffectiveFrom == default || contract.EffectiveTo == default || contract.EffectiveTo <= contract.EffectiveFrom)
+        {
+            missingConditions.Add("Thời gian hiệu lực hợp đồng không hợp lệ: EffectiveTo phải lớn hơn EffectiveFrom (CTR-02).");
+        }
+
+        var hasAttachment = await _dbContext.ContractAttachments
+            .AsNoTracking()
+            .AnyAsync(a => a.ContractId == contract.Id && a.AddendumId == null, ct);
+        if (!hasAttachment)
+        {
+            missingConditions.Add("Hợp đồng phải có ít nhất một tệp đính kèm bắt buộc trước khi gửi duyệt (CTR-02).");
+        }
+
+        if (missingConditions.Count > 0)
+        {
+            throw new UnprocessableEntityException(
+                "Hợp đồng chưa đáp ứng đủ điều kiện gửi phê duyệt (CTR-02).",
+                missingConditions);
+        }
+
+        if (_workflowSubmissionClient == null)
+        {
+            throw new UnprocessableEntityException(
+                "Dịch vụ Workflow chưa được cấu hình để tiếp nhận trình duyệt hợp đồng.",
+                ["Thiếu IWorkflowSubmissionClient trong container DI."]);
+        }
+
+        var previousStatus = contract.Status;
+        ContractStateMachine.Transition(contract, ContractStatus.Submitted);
+        ContractStateMachine.Transition(contract, ContractStatus.UnderReview);
+        contract.CancelledReason = null;
+        contract.CancelledAt = null;
+        contract.UpdatedBy = effectiveActorId == Guid.Empty ? null : effectiveActorId;
+
+        var wfResult = await _workflowSubmissionClient.SubmitAsync(
+            new WorkflowSubmissionRequest("Contract", contract.Id, effectiveActorId, normalizedKey, normalizedComment),
+            ct);
+
+        try
+        {
+            await _dbContext.SaveChangesAsync(ct);
+        }
+        catch (Exception ex)
+        {
+            if (!wfResult.IsIdempotentReplay)
+            {
+                await _workflowSubmissionClient.RollbackSubmissionAsync(
+                    wfResult.WorkflowInstanceId, effectiveActorId, normalizedKey, CancellationToken.None);
+            }
+
+            if (ex is DbUpdateConcurrencyException)
+            {
+                throw new ConflictException("Hợp đồng đã bị thay đổi bởi phiên khác trong lúc gửi duyệt. Vui lòng thử lại.");
+            }
+
+            throw;
+        }
+
+        await _eventPublisher.PublishAsync(
+            new ContractStatusChangedEvent(
+                contract.Id,
+                contract.Code,
+                previousStatus.ToString(),
+                contract.Status.ToString(),
+                effectiveActorId == Guid.Empty ? null : effectiveActorId,
+                normalizedComment,
+                DateTimeOffset.UtcNow),
+            ct);
+
+        return new ContractSubmitResultDto
+        {
+            Contract = MapToDto(contract, customer),
+            WorkflowInstanceId = wfResult.WorkflowInstanceId,
+            CurrentStepOrder = wfResult.CurrentStepOrder,
+            CurrentAssigneeUserId = wfResult.CurrentAssigneeUserId,
+            IsIdempotentReplay = wfResult.IsIdempotentReplay
+        };
+    }
+
+    private static void EnsureActorCanAccess(Contract contract, Guid? actorUserId, bool enforceOwnership)
+    {
+        if (!enforceOwnership)
+        {
+            return;
+        }
+
+        if (!actorUserId.HasValue || actorUserId.Value == Guid.Empty || contract.OwnerUserId != actorUserId.Value)
+        {
+            throw new ForbiddenException("Bạn không có quyền thao tác trên hợp đồng không thuộc quyền phụ trách của mình.");
+        }
+    }
+
+    private static string? NormalizeIdempotencyKey(string? idempotencyKey)
+    {
+        if (string.IsNullOrWhiteSpace(idempotencyKey))
+        {
+            return null;
+        }
+
+        var trimmed = idempotencyKey.Trim();
+        if (trimmed.Length > 100)
+        {
+            throw new ValidationAppException("Idempotency-Key", "Idempotency-Key không được vượt quá 100 ký tự.");
+        }
+
+        return trimmed;
+    }
+
+    private static string? NormalizeComment(string? comment)
+    {
+        if (string.IsNullOrWhiteSpace(comment))
+        {
+            return null;
+        }
+
+        var trimmed = comment.Trim();
+        if (trimmed.Length > 1000)
+        {
+            throw new ValidationAppException(nameof(SubmitContractRequest.Comment), "Ghi chú trình duyệt không được vượt quá 1000 ký tự.");
+        }
+
+        return trimmed;
+    }
+
+    private async Task<CustomerDto> GetRequiredActiveCustomerAsync(Guid customerId, CancellationToken ct)
+    {
+        CustomerDto customer;
+        try
+        {
+            customer = await _customerService.GetByIdAsync(customerId, ct);
+        }
+        catch (NotFoundException)
+        {
+            throw new NotFoundException($"Khách hàng với ID '{customerId}' không tồn tại trong hệ thống.");
+        }
+
+        if (customer.Status != CustomerStatus.Active)
+        {
+            throw new ConflictException(
+                $"Khách hàng '{customer.Name}' ({customer.Code}) đang trong trạng thái tạm ngưng (Suspended), không thể tạo hợp đồng mới.");
+        }
+
+        return customer;
+    }
+
+    private async Task<CustomerDto?> TryGetCustomerAsync(Guid customerId, CancellationToken ct)
+    {
+        try
+        {
+            return await _customerService.GetByIdAsync(customerId, ct);
+        }
+        catch (NotFoundException)
+        {
+            return null;
+        }
+    }
+
+    private async Task<Guid> ResolveActorOrOwnerAsync(Guid? preferredUserId, Guid? fallbackOwnerId, CancellationToken ct)
+    {
+        var candidate = preferredUserId is { } p && p != Guid.Empty
+            ? p
+            : fallbackOwnerId is { } f && f != Guid.Empty
+                ? f
+                : (Guid?)null;
+
+        if (_userDirectoryLookup != null)
+        {
+            var resolved = await _userDirectoryLookup.ResolveValidActorOrDefaultAsync(candidate, ct);
+            if (resolved.HasValue)
+            {
+                return resolved.Value;
+            }
+        }
+
+        return candidate ?? Guid.Empty;
+    }
+
+    private static void ThrowIfValidationFailed(ValidationResult validationResult, string message)
+    {
+        if (validationResult.IsValid)
+        {
+            return;
+        }
+
+        var errors = validationResult.Errors
+            .GroupBy(e => e.PropertyName)
+            .ToDictionary(g => g.Key, g => g.Select(e => e.ErrorMessage).ToArray());
+        throw new ValidationAppException(errors, message);
+    }
+
+    internal static ContractDto MapToDto(Contract c, CustomerDto? customer = null)
     {
         return new ContractDto
         {

@@ -9,7 +9,6 @@ import {
   Lock,
   RotateCcw,
   Save,
-  Sparkles,
   UserCheck,
 } from 'lucide-react';
 import {
@@ -22,11 +21,9 @@ import {
 } from '../types/customer';
 import { ApiError, customerService } from '../services/customerService';
 import {
-  CUSTOMER_CODE_REGEX,
   TAX_CODE_REGEX,
   createEmptyCustomerFormValues,
   customerDtoToFormValues,
-  suggestNextCustomerCode,
   validateCustomerForm,
 } from '../utils/customerValidation';
 import { StatusBadge } from './StatusBadge';
@@ -96,7 +93,6 @@ function getInputClassName(hasError: boolean, disabled = false, extra = ''): str
 export const CustomerForm: React.FC<CustomerFormProps> = ({
   mode,
   initialCustomer = null,
-  existingCodes = [],
   onCancel,
   onSuccess,
 }) => {
@@ -130,7 +126,6 @@ export const CustomerForm: React.FC<CustomerFormProps> = ({
   );
 
   const checklist = useMemo(() => {
-    const codeValid = mode === 'edit' || CUSTOMER_CODE_REGEX.test(values.code.trim());
     const nameValid = values.name.trim().length > 0 && values.name.trim().length <= 200;
     const taxCodeValid = TAX_CODE_REGEX.test(values.taxCode.trim());
     const addressValid = values.address.trim().length > 0 && values.address.trim().length <= 500;
@@ -138,7 +133,7 @@ export const CustomerForm: React.FC<CustomerFormProps> = ({
       values.representativeName.trim().length > 0 && values.representativeName.trim().length <= 150;
 
     return [
-      { label: 'Mã khách hàng hợp lệ (3–20 ký tự)', ok: codeValid },
+      { label: 'Mã khách hàng do hệ thống tự cấp khi lưu', ok: true },
       { label: 'Tên doanh nghiệp đầy đủ', ok: nameValid },
       { label: 'Mã số thuế chuẩn 10 hoặc 13 số', ok: taxCodeValid },
       { label: 'Địa chỉ trụ sở chính', ok: addressValid },
@@ -177,12 +172,6 @@ export const CustomerForm: React.FC<CustomerFormProps> = ({
     }));
     setFieldErrors((prev) => ({ ...prev, suspendedReason: undefined }));
     setGeneralError(null);
-  };
-
-  const handleSuggestCode = () => {
-    if (mode !== 'create' || isSubmitting) return;
-    const suggested = suggestNextCustomerCode(existingCodes);
-    handleFieldChange('code', suggested);
   };
 
   const handleReset = () => {
@@ -236,7 +225,6 @@ export const CustomerForm: React.FC<CustomerFormProps> = ({
 
       if (mode === 'create') {
         const created = await customerService.createCustomer({
-          code: values.code.trim(),
           name: values.name.trim(),
           taxCode: values.taxCode.trim(),
           address: values.address.trim(),
@@ -345,101 +333,36 @@ export const CustomerForm: React.FC<CustomerFormProps> = ({
           <div className="lg:col-span-8 space-y-6">
             {/* Section 1: Thông tin doanh nghiệp */}
             <section className="bg-white rounded-xl border border-[#E5E7EB] shadow-sm overflow-hidden">
-              <div className="px-6 py-4 border-b border-[#E5E7EB] flex items-center gap-2.5 bg-slate-50/70">
-                <div className="w-8 h-8 rounded-lg bg-[#DBEAFE] text-[#1E3A8A] flex items-center justify-center">
-                  <Building2 className="w-4 h-4" />
+              <div className="px-6 py-4 border-b border-[#E5E7EB] flex items-center justify-between gap-3 flex-wrap bg-slate-50/70">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-8 h-8 rounded-lg bg-[#DBEAFE] text-[#1E3A8A] flex items-center justify-center shrink-0">
+                    <Building2 className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <h2 className="text-base font-semibold text-[#111827]">
+                      01. Thông tin định danh &amp; Doanh nghiệp
+                    </h2>
+                    <p className="text-xs text-[#4B5563]">
+                      {mode === 'create'
+                        ? 'Mã khách hàng được hệ thống tự cấp (KH-YYYY-XXXX); mã số thuế là duy nhất'
+                        : 'Mã số thuế là duy nhất trên toàn hệ thống'}
+                    </p>
+                  </div>
                 </div>
-                <div>
-                  <h2 className="text-base font-semibold text-[#111827]">
-                    01. Thông tin định danh &amp; Doanh nghiệp
-                  </h2>
-                  <p className="text-xs text-[#4B5563]">
-                    Mã khách hàng và mã số thuế là duy nhất trên toàn hệ thống
-                  </p>
-                </div>
+
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-[#EFF6FF] border border-[#DBEAFE] px-3 py-1 text-xs font-medium text-[#1E3A8A]">
+                  <Lock className="w-3.5 h-3.5" />
+                  {mode === 'create' ? (
+                    <span>Hệ thống tự cấp mã (KH-YYYY-XXXX)</span>
+                  ) : (
+                    <span>
+                      Mã KH: <strong className="font-mono">{values.code}</strong>
+                    </span>
+                  )}
+                </span>
               </div>
 
-              <div className="p-6 grid grid-cols-1 md:grid-cols-2 gap-5">
-                <FormField
-                  label="Mã khách hàng"
-                  htmlFor="customer-code"
-                  required
-                  error={fieldErrors.code}
-                  hint={
-                    mode === 'edit'
-                      ? 'Mã khách hàng không thể thay đổi sau khi khởi tạo.'
-                      : '3–20 ký tự gồm chữ, số, dấu gạch ngang (-) hoặc gạch dưới (_).'
-                  }
-                  rightAction={
-                    mode === 'create' ? (
-                      <button
-                        type="button"
-                        onClick={handleSuggestCode}
-                        disabled={isSubmitting}
-                        className="inline-flex items-center gap-1 text-xs font-medium text-[#2563EB] hover:text-[#1E3A8A] transition-colors disabled:opacity-50"
-                      >
-                        <Sparkles className="w-3.5 h-3.5" />
-                        <span>Gợi ý mã</span>
-                      </button>
-                    ) : (
-                      <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[#9CA3AF]">
-                        <Lock className="w-3 h-3" />
-                        <span>Cố định</span>
-                      </span>
-                    )
-                  }
-                >
-                  <input
-                    id="customer-code"
-                    name="code"
-                    type="text"
-                    value={values.code}
-                    onChange={(e) => handleFieldChange('code', e.target.value)}
-                    onBlur={() => handleFieldBlur('code')}
-                    disabled={mode === 'edit' || isSubmitting}
-                    maxLength={20}
-                    placeholder="VD: KH-001"
-                    aria-invalid={Boolean(fieldErrors.code)}
-                    aria-describedby={
-                      fieldErrors.code ? 'customer-code-error' : 'customer-code-hint'
-                    }
-                    className={getInputClassName(
-                      Boolean(fieldErrors.code),
-                      mode === 'edit' || isSubmitting,
-                      'font-mono tracking-wide'
-                    )}
-                  />
-                </FormField>
-
-                <FormField
-                  label="Mã số thuế"
-                  htmlFor="customer-taxCode"
-                  required
-                  error={fieldErrors.taxCode}
-                  hint="10 chữ số hoặc 13 chữ số có dấu gạch ngang (VD: 0312345678-001)."
-                >
-                  <input
-                    id="customer-taxCode"
-                    name="taxCode"
-                    type="text"
-                    value={values.taxCode}
-                    onChange={(e) => handleFieldChange('taxCode', e.target.value)}
-                    onBlur={() => handleFieldBlur('taxCode')}
-                    disabled={isSubmitting}
-                    maxLength={14}
-                    placeholder="VD: 0101234567 hoặc 0101234567-001"
-                    aria-invalid={Boolean(fieldErrors.taxCode)}
-                    aria-describedby={
-                      fieldErrors.taxCode ? 'customer-taxCode-error' : 'customer-taxCode-hint'
-                    }
-                    className={getInputClassName(
-                      Boolean(fieldErrors.taxCode),
-                      isSubmitting,
-                      'font-mono tracking-wide'
-                    )}
-                  />
-                </FormField>
-
+              <div className="p-6 grid grid-cols-1 md:grid-cols-3 gap-5">
                 <div className="md:col-span-2">
                   <FormField
                     label="Tên khách hàng / Doanh nghiệp"
@@ -469,7 +392,36 @@ export const CustomerForm: React.FC<CustomerFormProps> = ({
                   </FormField>
                 </div>
 
-                <div className="md:col-span-2">
+                <FormField
+                  label="Mã số thuế"
+                  htmlFor="customer-taxCode"
+                  required
+                  error={fieldErrors.taxCode}
+                  hint="10 hoặc 13 số (VD: 0312345678-001)."
+                >
+                  <input
+                    id="customer-taxCode"
+                    name="taxCode"
+                    type="text"
+                    value={values.taxCode}
+                    onChange={(e) => handleFieldChange('taxCode', e.target.value)}
+                    onBlur={() => handleFieldBlur('taxCode')}
+                    disabled={isSubmitting}
+                    maxLength={14}
+                    placeholder="VD: 0101234567"
+                    aria-invalid={Boolean(fieldErrors.taxCode)}
+                    aria-describedby={
+                      fieldErrors.taxCode ? 'customer-taxCode-error' : 'customer-taxCode-hint'
+                    }
+                    className={getInputClassName(
+                      Boolean(fieldErrors.taxCode),
+                      isSubmitting,
+                      'font-mono tracking-wide'
+                    )}
+                  />
+                </FormField>
+
+                <div className="md:col-span-3">
                   <FormField
                     label="Địa chỉ trụ sở"
                     htmlFor="customer-address"

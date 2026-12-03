@@ -6,6 +6,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.IdentityModel.Tokens;
 using Qtkd.BuildingBlocks.Persistence;
+using Qtkd.BuildingBlocks.Workflow;
 using Qtkd.Modules.Identity.Configuration;
 using Qtkd.Modules.Identity.Constants;
 using Qtkd.Modules.Identity.Persistence;
@@ -40,6 +41,7 @@ public static class IdentityModuleExtensions
         services.AddScoped<IJwtTokenService, JwtTokenService>();
         services.AddScoped<IAuthService, AuthService>();
         services.AddScoped<IUserService, UserService>();
+        services.AddScoped<IUserDirectoryLookup, UserDirectoryLookup>();
         services.AddScoped<IdentityDbSeeder>();
 
         // 4. Cấu hình Xác thực JWT Bearer (TASK-18)

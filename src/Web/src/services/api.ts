@@ -20,6 +20,8 @@ export class ApiError extends Error {
   constructor(
     message: string,
     public readonly status: number,
+    public readonly missingConditions: string[] = [],
+    public readonly errors?: Record<string, string[]>,
   ) {
     super(message);
     this.name = "ApiError";
@@ -65,7 +67,11 @@ async function readError(response: Response) {
     problem.title ||
     `Yêu cầu không thành công (${response.status}).`;
 
-  return new ApiError(message, response.status);
+  const missingConditions = Array.isArray(problem.missingConditions)
+    ? problem.missingConditions.filter((item): item is string => typeof item === "string" && item.trim().length > 0)
+    : [];
+
+  return new ApiError(message, response.status, missingConditions, problem.errors);
 }
 
 async function requestRefresh() {

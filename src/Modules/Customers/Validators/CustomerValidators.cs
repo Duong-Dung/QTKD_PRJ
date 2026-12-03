@@ -37,8 +37,8 @@ public class CreateCustomerValidator : AbstractValidator<CreateCustomerRequest>
     public CreateCustomerValidator()
     {
         RuleFor(x => x.Code)
-            .NotEmpty().WithMessage("Mã khách hàng không được để trống.")
             .Must(CustomerValidationRules.IsValidCustomerCode)
+            .When(x => !string.IsNullOrWhiteSpace(x.Code))
             .WithMessage("Mã khách hàng chỉ được chứa từ 3 đến 20 ký tự chữ cái, số, gạch ngang (-) hoặc gạch dưới (_).");
 
         RuleFor(x => x.Name)

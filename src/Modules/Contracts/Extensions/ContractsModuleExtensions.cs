@@ -1,7 +1,10 @@
 using FluentValidation;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Qtkd.BuildingBlocks.Events;
 using Qtkd.BuildingBlocks.Persistence;
+using Qtkd.BuildingBlocks.Workflow;
 using Qtkd.Modules.Contracts.Persistence;
 using Qtkd.Modules.Contracts.Services;
 using Qtkd.Modules.Contracts.Validators;
@@ -18,12 +21,15 @@ public static class ContractsModuleExtensions
         services.AddDbContext<ContractsDbContext>(options =>
             PostgresDbContextOptions.Configure(options, connectionString));
 
-        // Đăng ký FluentValidation
+        // Đăng ký FluentValidation & Domain Event Publisher
         services.AddValidatorsFromAssemblyContaining<CreateContractValidator>();
+        services.TryAddScoped<IDomainEventPublisher, InProcessDomainEventPublisher>();
 
         // Đăng ký Service nghiệp vụ
         services.AddScoped<IContractCodeGenerator, ContractCodeGenerator>();
         services.AddScoped<IContractService, ContractService>();
+        services.AddScoped<IAddendumService, AddendumService>();
+        services.AddScoped<IContractStatusSyncService, ContractStatusSyncService>();
 
         return services;
     }
