@@ -4,7 +4,11 @@ import { ContractList } from '../components/ContractList';
 import { ContractForm } from '../components/ContractForm';
 import type { Contract, Customer } from '../types/contract';
 import { INITIAL_CONTRACTS, INITIAL_CUSTOMERS } from '../data/mockData';
-import { contractService } from '../services/contractService';
+import {
+  contractService,
+  generateIdempotencyKey,
+  mapBackendDtoToContract,
+} from '../services/contractService';
 import { customerService } from '../services/customerService';
 import { ApiError } from '../services/api';
 import { CheckCircle2, X } from 'lucide-react';
@@ -108,18 +112,19 @@ export default function ContractsPage() {
     setSelectedContract(null);
   };
 
-  // 5. Lưu hợp đồng thực tế vào Database qua API (TASK-27 & TASK-28)
+  // 5. Lưu hợp đồng thực tế vào Database qua API (TASK-27, TASK-28, TASK-47, TASK-48)
   const handleSave = async (
     contractData: Partial<Contract>,
-    action: 'save_draft' | 'submit_approval'
+    action: 'save_draft' | 'submit_approval',
+    submitOptions?: { comment?: string; idempotencyKey?: string }
   ) => {
     const isSubmit = action === 'submit_approval';
-    const nextStatus = isSubmit ? 'UnderReview' : 'Draft';
 
     if (viewMode === 'create') {
+      setIsLoading(true);
+      let createdContractId: string | null = null;
       try {
-        setIsLoading(true);
-        // Gọi API tạo hợp đồng nháp thực tế trên PostgreSQL (TASK-27)
+        // 5.1. Tạo hợp đồng nháp thực tế trên PostgreSQL (TASK-27)
         const createdDto = await contractService.createContract({
           code: contractData.code || undefined,
           customerId: contractData.customerId!,
@@ -132,111 +137,177 @@ export default function ContractsPage() {
           serviceTerms: contractData.serviceTerms,
           ownerUserId: user?.id,
         });
+        createdContractId = createdDto.id;
 
-        // Nếu có tệp đính kèm mới tải lên, gọi API upload tệp thực tế (TASK-28)
-        if (createdDto.id && contractData.attachments && contractData.attachments.length > 0) {
+        // 5.2. Upload tệp đính kèm mới nếu có (TASK-28)
+        if (createdContractId && contractData.attachments && contractData.attachments.length > 0) {
           for (const att of contractData.attachments) {
             if (att.rawFile) {
-              try {
-                await contractService.uploadAttachment(createdDto.id, att.rawFile, att.isMainDocument);
-              } catch (uploadErr) {
-                console.error('Không thể tải lên tệp:', att.fileName, uploadErr);
-              }
+              await contractService.uploadAttachment(createdContractId, att.rawFile, att.isMainDocument);
             }
           }
         }
 
-        // Tải lại danh sách hợp đồng thực tế từ database
+        // 5.3. Nếu người dùng chọn Gửi trình duyệt ngay từ Wizard -> gọi API submit thật (TASK-47/48)
+        if (isSubmit && createdContractId) {
+          const idemKey = submitOptions?.idempotencyKey || generateIdempotencyKey();
+          const submitRes = await contractService.submitContract(
+            createdContractId,
+            { comment: submitOptions?.comment },
+            idemKey
+          );
+          await loadContracts();
+          const fresh = await contractService.getContractById(createdContractId);
+          setSelectedContract(fresh);
+          setViewMode('detail');
+          setToastMessage({
+            title: submitRes.isIdempotentReplay ? 'Yêu cầu đã được xử lý trước đó' : 'Gửi trình duyệt thành công!',
+            desc: `Hợp đồng ${fresh.code} đã chuyển sang bước ${submitRes.currentStepOrder} của quy trình duyệt.`,
+          });
+          return;
+        }
+
         await loadContracts();
-
         setToastMessage({
-          title: isSubmit ? 'Gửi trình duyệt thành công!' : 'Tạo hợp đồng thành công!',
-          desc: `Hợp đồng ${createdDto.code} đã được lưu vào cơ sở dữ liệu (Trạng thái: ${
-            isSubmit ? 'Đang rà soát (Under Review)' : 'Bản nháp'
-          }).`,
+          title: 'Tạo hợp đồng thành công!',
+          desc: `Hợp đồng ${createdDto.code} đã được lưu ở trạng thái Bản nháp (Draft).`,
         });
+        setViewMode('list');
+        setSelectedContract(null);
       } catch (err) {
-        console.error('Lỗi khi gọi API tạo hợp đồng:', err);
-        const errorMsg =
-          err instanceof ApiError || err instanceof Error ? err.message : 'Có lỗi xảy ra.';
-
-        // Fallback lưu tạm bộ nhớ nếu API gặp sự cố
-        const newContract: Contract = {
-          id: `c-${Date.now()}`,
-          code: contractData.code || `HĐ-2026-${String(contracts.length + 1).padStart(3, '0')}`,
-          title: contractData.title || '',
-          contractType: contractData.contractType || 'Dịch vụ cảng',
-          customerId: contractData.customerId || '',
-          customerName: contractData.customerName || '',
-          customerTaxCode: contractData.customerTaxCode || '',
-          effectiveFrom: contractData.effectiveFrom || '',
-          effectiveTo: contractData.effectiveTo || '',
-          contractValue: contractData.contractValue || 0,
-          currency: contractData.currency || 'VND',
-          paymentTerms: contractData.paymentTerms || '',
-          serviceTerms: contractData.serviceTerms || '',
-          status: nextStatus,
-          ownerName: user?.fullName || 'Chuyên viên Kinh doanh',
-          currentAssignee: isSubmit ? 'Pháp chế – Lê C' : '—',
-          attachments: contractData.attachments || [],
-          createdAt: new Date().toISOString().replace('T', ' ').substring(0, 16),
-          updatedAt: new Date().toISOString().replace('T', ' ').substring(0, 16),
-        };
-
-        setContracts((prev) => [newContract, ...prev]);
-        setToastMessage({
-          title: isSubmit ? 'Gửi trình duyệt thành công!' : 'Đã lưu bản nháp!',
-          desc: `Hồ sơ ${newContract.code} đã được khởi tạo (${errorMsg}).`,
-        });
-      } finally {
-        setIsLoading(false);
-      }
-    } else if ((viewMode === 'detail' || viewMode === 'edit') && selectedContract) {
-      try {
-        setIsLoading(true);
-        // Upload tệp đính kèm mới nếu có (TASK-28)
-        if (selectedContract.id && contractData.attachments && contractData.attachments.length > 0) {
-          for (const att of contractData.attachments) {
-            if (att.rawFile) {
-              try {
-                await contractService.uploadAttachment(selectedContract.id, att.rawFile, att.isMainDocument);
-              } catch (uploadErr) {
-                console.error('Không thể tải lên tệp:', att.fileName, uploadErr);
-              }
-            }
+        // Nếu đã tạo được hợp đồng nháp nhưng bước Submit trả về lỗi (ví dụ 422 thiếu điều kiện)
+        // thì chuyển sang màn hình Chi tiết hợp đồng vừa lưu để hiển thị danh sách điều kiện thiếu.
+        if (createdContractId) {
+          try {
+            const savedDraft = await contractService.getContractById(createdContractId);
+            setSelectedContract(savedDraft);
+            setViewMode('detail');
+            await loadContracts();
+          } catch {
+            // Bỏ qua nếu không nạp lại được
           }
         }
-      } catch (err) {
-        console.error('Lỗi khi tải tệp đính kèm:', err);
+        throw err;
       } finally {
         setIsLoading(false);
       }
-
-      const updatedContract: Contract = {
-        ...selectedContract,
-        ...contractData,
-        status: isSubmit ? 'UnderReview' : selectedContract.status,
-        currentAssignee: isSubmit ? 'Pháp chế – Lê C' : selectedContract.currentAssignee,
-        updatedAt: new Date().toISOString().replace('T', ' ').substring(0, 16),
-      };
-
-      setContracts((prev) =>
-        prev.map((c) => (c.id === selectedContract.id ? updatedContract : c))
-      );
-
-      // Tải lại danh sách hợp đồng thực tế từ backend
-      void loadContracts();
-
-      setToastMessage({
-        title: isSubmit ? 'Gửi duyệt thành công!' : 'Cập nhật thành công!',
-        desc: isSubmit
-          ? `Hợp đồng ${updatedContract.code} đã được chuyển sang Ban Pháp chế rà soát.`
-          : `Thông tin hợp đồng ${updatedContract.code} đã được cập nhật thành công.`,
-      });
+      return;
     }
 
-    setViewMode('list');
-    setSelectedContract(null);
+    if ((viewMode === 'detail' || viewMode === 'edit') && selectedContract) {
+      setIsLoading(true);
+      try {
+        // 5.4. Cập nhật hợp đồng trên PostgreSQL (TASK-61)
+        const updatedDto = await contractService.updateContract(selectedContract.id, {
+          title: contractData.title ?? selectedContract.title,
+          effectiveFrom: contractData.effectiveFrom ?? selectedContract.effectiveFrom,
+          effectiveTo: contractData.effectiveTo ?? selectedContract.effectiveTo,
+          contractValue: contractData.contractValue ?? selectedContract.contractValue,
+          currency: contractData.currency ?? selectedContract.currency,
+          paymentTerms: contractData.paymentTerms ?? selectedContract.paymentTerms,
+          serviceTerms: contractData.serviceTerms ?? selectedContract.serviceTerms,
+          ownerUserId: user?.id ?? selectedContract.ownerId,
+        });
+
+        // Upload tệp đính kèm mới nếu có (TASK-28)
+        if (contractData.attachments && contractData.attachments.length > 0) {
+          for (const att of contractData.attachments) {
+            if (att.rawFile) {
+              await contractService.uploadAttachment(selectedContract.id, att.rawFile, att.isMainDocument);
+            }
+          }
+        }
+
+        if (isSubmit) {
+          const idemKey = submitOptions?.idempotencyKey || generateIdempotencyKey();
+          const submitRes = await contractService.submitContract(
+            selectedContract.id,
+            { comment: submitOptions?.comment },
+            idemKey
+          );
+          const fresh = await contractService.getContractById(selectedContract.id);
+          setSelectedContract(fresh);
+          setContracts((prev) => prev.map((c) => (c.id === fresh.id ? fresh : c)));
+          await loadContracts();
+          setViewMode('detail');
+          setToastMessage({
+            title: submitRes.isIdempotentReplay ? 'Yêu cầu đã được xử lý trước đó' : 'Gửi trình duyệt thành công!',
+            desc: `Hợp đồng ${fresh.code} đã chuyển sang bước ${submitRes.currentStepOrder} của quy trình duyệt.`,
+          });
+          return;
+        }
+
+        const fresh = await contractService.getContractById(selectedContract.id);
+        setSelectedContract(fresh);
+        setContracts((prev) => prev.map((c) => (c.id === fresh.id ? fresh : c)));
+        await loadContracts();
+        setToastMessage({
+          title: 'Cập nhật thành công!',
+          desc: `Thông tin hợp đồng ${updatedDto.code} đã được cập nhật thành công.`,
+        });
+        setViewMode('detail');
+      } finally {
+        setIsLoading(false);
+      }
+    }
+  };
+
+  // 6. Gửi trình duyệt trực tiếp từ màn hình Chi tiết hợp đồng (TASK-48)
+  const handleSubmitContract = async (
+    contractId: string,
+    comment: string | undefined,
+    idempotencyKey: string
+  ) => {
+    const submitRes = await contractService.submitContract(
+      contractId,
+      { comment },
+      idempotencyKey
+    );
+
+    let freshContract: Contract;
+    try {
+      freshContract = await contractService.getContractById(contractId);
+    } catch {
+      freshContract = mapBackendDtoToContract(
+        submitRes.contract,
+        selectedContract?.attachments ?? []
+      );
+    }
+
+    setSelectedContract(freshContract);
+    setContracts((prev) =>
+      prev.some((c) => c.id === freshContract.id)
+        ? prev.map((c) => (c.id === freshContract.id ? freshContract : c))
+        : [freshContract, ...prev]
+    );
+
+    void loadContracts();
+
+    setToastMessage({
+      title: submitRes.isIdempotentReplay
+        ? 'Hợp đồng đã được gửi duyệt trước đó'
+        : 'Gửi trình duyệt thành công!',
+      desc: submitRes.isIdempotentReplay
+        ? `Yêu cầu trùng Idempotency-Key cho hợp đồng ${freshContract.code} đã trả về kết quả đã xử lý (Bước ${submitRes.currentStepOrder}).`
+        : `Hợp đồng ${freshContract.code} đã được chuyển sang trạng thái Đang rà soát (Bước ${submitRes.currentStepOrder}).`,
+    });
+  };
+
+  // 7. Upload tệp đính kèm trực tiếp từ màn hình Chi tiết hợp đồng (TASK-28 / TASK-48)
+  const handleUploadAttachmentsInDetail = async (
+    contractId: string,
+    files: { rawFile: File; isMainDocument: boolean }[]
+  ) => {
+    for (const item of files) {
+      await contractService.uploadAttachment(contractId, item.rawFile, item.isMainDocument);
+    }
+    const fresh = await contractService.getContractById(contractId);
+    setSelectedContract(fresh);
+    setContracts((prev) => prev.map((c) => (c.id === fresh.id ? fresh : c)));
+    setToastMessage({
+      title: 'Tải lên tệp thành công',
+      desc: `Đã lưu ${files.length} tệp đính kèm vào hồ sơ hợp đồng ${fresh.code}.`,
+    });
   };
 
   // Phê duyệt hợp đồng (APR-01)
@@ -352,6 +423,8 @@ export default function ContractsPage() {
           customers={customers}
           onBack={handleBack}
           onSave={handleSave}
+          onSubmitContract={handleSubmitContract}
+          onUploadAttachments={handleUploadAttachmentsInDetail}
           onApprove={handleApprove}
           onReject={handleReject}
           onRequestRevision={handleRequestRevision}

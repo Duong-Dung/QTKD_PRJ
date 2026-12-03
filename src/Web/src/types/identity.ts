@@ -56,5 +56,6 @@ export interface ApiProblem {
   title?: string;
   detail?: string;
   status?: number;
+  missingConditions?: string[];
   errors?: Record<string, string[]>;
 }

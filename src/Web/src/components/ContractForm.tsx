@@ -28,16 +28,37 @@ import {
   ExternalLink,
   Save,
   ArrowRight,
+  Loader2,
 } from 'lucide-react';
 import type { Contract, Customer, Attachment, ContractStatus } from '../types/contract';
+import { ApiError } from '../services/api';
+import { generateIdempotencyKey } from '../services/contractService';
 import { StatusBadge } from './StatusBadge';
+
+export interface SubmitErrorState {
+  message: string;
+  missingConditions: string[];
+}
 
 interface ContractFormProps {
   mode: 'create' | 'detail' | 'edit';
   contract?: Contract | null;
   customers: Customer[];
   onBack: () => void;
-  onSave: (contractData: Partial<Contract>, action: 'save_draft' | 'submit_approval') => void;
+  onSave: (
+    contractData: Partial<Contract>,
+    action: 'save_draft' | 'submit_approval',
+    submitOptions?: { comment?: string; idempotencyKey?: string }
+  ) => Promise<void> | void;
+  onSubmitContract?: (
+    contractId: string,
+    comment: string | undefined,
+    idempotencyKey: string
+  ) => Promise<void>;
+  onUploadAttachments?: (
+    contractId: string,
+    files: { rawFile: File; isMainDocument: boolean }[]
+  ) => Promise<void>;
   onApprove?: (contractId: string) => void;
   onReject?: (contractId: string, reason: string) => void;
   onRequestRevision?: (contractId: string, reason: string) => void;
@@ -49,6 +70,8 @@ export const ContractForm: React.FC<ContractFormProps> = ({
   customers,
   onBack,
   onSave,
+  onSubmitContract,
+  onUploadAttachments,
   onApprove,
   onReject,
   onRequestRevision,
@@ -96,20 +119,25 @@ export const ContractForm: React.FC<ContractFormProps> = ({
   const [step2Error, setStep2Error] = useState<string | null>(null);
   const [generalError, setGeneralError] = useState<string | null>(null);
 
-  // Modals
+  // Modals & Submit state (TASK-48)
   const [showSubmitConfirmModal, setShowSubmitConfirmModal] = useState(false);
+  const [submitComment, setSubmitComment] = useState('');
+  const [submitError, setSubmitError] = useState<SubmitErrorState | null>(null);
   const [showReasonModal, setShowReasonModal] = useState<{
     type: 'reject' | 'revision';
     title: string;
   } | null>(null);
   const [reasonText, setReasonText] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isUploadingFiles, setIsUploadingFiles] = useState(false);
 
   // Detail Tab state
   const [detailTab, setDetailTab] = useState<'info' | 'workflow' | 'annexes' | 'files' | 'history'>('info');
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const detailFileInputRef = useRef<HTMLInputElement>(null);
+  const submitIdempotencyKeyRef = useRef<string | null>(null);
+  const isSubmittingRef = useRef(false);
 
   // Đồng bộ hóa khi contract prop thay đổi từ ngoài vào
   useEffect(() => {
@@ -129,6 +157,13 @@ export const ContractForm: React.FC<ContractFormProps> = ({
       if (contract.attachments) setAttachments(contract.attachments);
     }
   }, [contract]);
+
+  useEffect(() => {
+    setSubmitError(null);
+    setShowSubmitConfirmModal(false);
+    setSubmitComment('');
+    submitIdempotencyKeyRef.current = null;
+  }, [contract?.id]);
 
   // Kiểm tra khách hàng có đang hoạt động (hỗ trợ cả 'Active', 1, và statusName)
   const isCustomerActive = (c?: Customer | null) => {
@@ -168,14 +203,41 @@ export const ContractForm: React.FC<ContractFormProps> = ({
     return new Intl.NumberFormat('vi-VN').format(val) + (cur === 'VND' ? ' đ' : ` ${cur}`);
   };
 
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     if (!e.target.files || e.target.files.length === 0) return;
-    const newFiles: Attachment[] = Array.from(e.target.files).map((file, idx) => ({
+    const pickedFiles = Array.from(e.target.files);
+    const hasExistingMain = attachments.some((a) => a.isMainDocument);
+
+    if (mode === 'detail' && !isEditing && contract && onUploadAttachments) {
+      setIsUploadingFiles(true);
+      setSubmitError(null);
+      try {
+        await onUploadAttachments(
+          contract.id,
+          pickedFiles.map((file, idx) => ({
+            rawFile: file,
+            isMainDocument: !hasExistingMain && idx === 0,
+          }))
+        );
+      } catch (err) {
+        setSubmitError({
+          message: err instanceof Error ? err.message : 'Không thể tải tệp đính kèm lên máy chủ.',
+          missingConditions: err instanceof ApiError ? err.missingConditions : [],
+        });
+      } finally {
+        setIsUploadingFiles(false);
+        if (fileInputRef.current) fileInputRef.current.value = '';
+        if (detailFileInputRef.current) detailFileInputRef.current.value = '';
+      }
+      return;
+    }
+
+    const newFiles: Attachment[] = pickedFiles.map((file, idx) => ({
       id: `file-${Date.now()}-${idx}`,
       fileName: file.name,
       contentType: file.type || 'application/octet-stream',
       sizeBytes: file.size,
-      isMainDocument: attachments.length === 0 && idx === 0,
+      isMainDocument: !hasExistingMain && attachments.length === 0 && idx === 0,
       uploadedAt: new Date().toISOString().replace('T', ' ').substring(0, 16),
       rawFile: file,
     }));
@@ -242,12 +304,46 @@ export const ContractForm: React.FC<ContractFormProps> = ({
     setCurrentStep(3);
   };
 
-  // Submit Handler
-  const handleSaveDraft = () => {
+  // Submit Handlers (TASK-48)
+  const extractSubmitError = (err: unknown): SubmitErrorState => {
+    if (err instanceof ApiError) {
+      return {
+        message: err.message || 'Hợp đồng chưa đủ điều kiện gửi trình duyệt.',
+        missingConditions: err.missingConditions ?? [],
+      };
+    }
+    if (err instanceof Error) {
+      return {
+        message: err.message,
+        missingConditions: [],
+      };
+    }
+    return {
+      message: 'Không thể gửi trình duyệt hợp đồng. Vui lòng thử lại.',
+      missingConditions: [],
+    };
+  };
+
+  const openSubmitConfirmModal = () => {
+    setSubmitError(null);
+    submitIdempotencyKeyRef.current = generateIdempotencyKey();
+    setShowSubmitConfirmModal(true);
+  };
+
+  const closeSubmitConfirmModal = () => {
+    if (isSubmittingRef.current) return;
+    setShowSubmitConfirmModal(false);
+    submitIdempotencyKeyRef.current = null;
+  };
+
+  const handleSaveDraft = async () => {
     if (!title.trim()) {
       setGeneralError('Vui lòng nhập tên hợp đồng trước khi lưu nháp.');
       return;
     }
+    if (isSubmittingRef.current) return;
+    setGeneralError(null);
+    setSubmitError(null);
     const payload: Partial<Contract> = {
       code,
       title,
@@ -265,32 +361,239 @@ export const ContractForm: React.FC<ContractFormProps> = ({
       serviceTerms,
       attachments,
     };
-    onSave(payload, 'save_draft');
-    setIsEditing(false);
+    isSubmittingRef.current = true;
+    setIsSubmitting(true);
+    try {
+      await onSave(payload, 'save_draft');
+      setIsEditing(false);
+    } catch (err) {
+      const parsed = extractSubmitError(err);
+      setGeneralError(parsed.message);
+      setSubmitError(parsed);
+    } finally {
+      isSubmittingRef.current = false;
+      setIsSubmitting(false);
+    }
   };
 
-  const handleConfirmSubmitApproval = () => {
+  const handleConfirmSubmitApproval = async () => {
+    if (isSubmittingRef.current) return;
+    isSubmittingRef.current = true;
     setIsSubmitting(true);
-    const payload: Partial<Contract> = {
-      code,
-      title,
-      contractType,
-      customerId: selectedCustomerId,
-      customerName: selectedCustomer?.name || contract?.customerName || 'Khách hàng',
-      customerTaxCode: selectedCustomer?.taxCode || contract?.customerTaxCode || '',
-      effectiveFrom,
-      effectiveTo,
-      contractValue,
-      currency,
-      paymentTerms: `${paymentTermDays} | ${paymentCycle}. ${paymentTerms}`,
-      paymentTermDays,
-      paymentCycle,
-      serviceTerms,
-      attachments,
-    };
-    onSave(payload, 'submit_approval');
-    setShowSubmitConfirmModal(false);
-    setIsEditing(false);
+    setSubmitError(null);
+    setGeneralError(null);
+
+    const idemKey = submitIdempotencyKeyRef.current ?? generateIdempotencyKey();
+    submitIdempotencyKeyRef.current = idemKey;
+
+    try {
+      if (mode === 'detail' && !isEditing && contract && onSubmitContract) {
+        await onSubmitContract(contract.id, submitComment.trim() || undefined, idemKey);
+      } else {
+        const payload: Partial<Contract> = {
+          code,
+          title,
+          contractType,
+          customerId: selectedCustomerId,
+          customerName: selectedCustomer?.name || contract?.customerName || 'Khách hàng',
+          customerTaxCode: selectedCustomer?.taxCode || contract?.customerTaxCode || '',
+          effectiveFrom,
+          effectiveTo,
+          contractValue,
+          currency,
+          paymentTerms: `${paymentTermDays} | ${paymentCycle}. ${paymentTerms}`,
+          paymentTermDays,
+          paymentCycle,
+          serviceTerms,
+          attachments,
+        };
+        await onSave(payload, 'submit_approval', {
+          comment: submitComment.trim() || undefined,
+          idempotencyKey: idemKey,
+        });
+      }
+
+      setShowSubmitConfirmModal(false);
+      setSubmitComment('');
+      submitIdempotencyKeyRef.current = null;
+      setIsEditing(false);
+    } catch (err) {
+      const parsed = extractSubmitError(err);
+      setSubmitError(parsed);
+      setGeneralError(parsed.message);
+      submitIdempotencyKeyRef.current = null;
+      setShowSubmitConfirmModal(false);
+      setIsEditing(false);
+    } finally {
+      isSubmittingRef.current = false;
+      setIsSubmitting(false);
+    }
+  };
+
+  const renderSubmitErrorBanner = (quickActions?: {
+    onEdit?: () => void;
+    onAttachments?: () => void;
+  }) => {
+    if (!submitError) return null;
+    const hasMissingConditions = submitError.missingConditions.length > 0;
+
+    return (
+      <div
+        role="alert"
+        className="p-4 bg-rose-50 border border-rose-200 rounded-xl shadow-sm space-y-2.5 animate-fadeIn"
+      >
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-start gap-2.5">
+            <AlertCircle className="w-4 h-4 text-[#DC2626] shrink-0 mt-0.5" />
+            <div className="space-y-1">
+              <h4 className="text-xs font-bold text-rose-900">
+                {hasMissingConditions
+                  ? 'Hồ sơ chưa đủ điều kiện gửi trình duyệt (HTTP 422)'
+                  : 'Không thể gửi trình duyệt hợp đồng'}
+              </h4>
+              <p className="text-xs text-rose-800">{submitError.message}</p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              setSubmitError(null);
+              setGeneralError(null);
+            }}
+            aria-label="Đóng thông báo lỗi"
+            className="p-1 rounded hover:bg-rose-100 text-rose-600 transition-colors"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        {hasMissingConditions && (
+          <div className="pl-6 space-y-2">
+            <p className="text-[11px] font-semibold uppercase tracking-wide text-rose-700">
+              Danh sách điều kiện còn thiếu:
+            </p>
+            <ul className="list-disc pl-4 space-y-1 text-xs text-rose-900">
+              {submitError.missingConditions.map((condition, index) => (
+                <li key={`${condition}-${index}`}>{condition}</li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        {quickActions && (quickActions.onEdit || quickActions.onAttachments) && (
+          <div className="pl-6 pt-1 flex items-center gap-2 flex-wrap">
+            {quickActions.onEdit && (
+              <button
+                type="button"
+                onClick={quickActions.onEdit}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-rose-300 text-[11px] font-semibold text-rose-800 hover:bg-rose-100 transition-colors"
+              >
+                <FileEdit className="w-3.5 h-3.5" />
+                <span>Bổ sung thông tin hồ sơ</span>
+              </button>
+            )}
+            {quickActions.onAttachments && (
+              <button
+                type="button"
+                onClick={quickActions.onAttachments}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-rose-300 text-[11px] font-semibold text-rose-800 hover:bg-rose-100 transition-colors"
+              >
+                <UploadCloud className="w-3.5 h-3.5" />
+                <span>Kiểm tra tệp đính kèm</span>
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  const renderSubmitConfirmModal = () => {
+    if (!showSubmitConfirmModal) return null;
+    const displayCode = contract?.code || code;
+    const displayCustomerName = selectedCustomer?.name || contract?.customerName || 'Chưa chọn';
+    const displayValue = contract && !isEditing ? contract.contractValue : contractValue;
+    const displayCurrency = contract && !isEditing ? contract.currency : currency;
+    const displayAttachmentCount = contract && !isEditing ? contract.attachments.length : attachments.length;
+
+    return (
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="submit-confirm-title"
+        className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4 animate-fadeIn"
+      >
+        <div className="bg-white rounded-xl max-w-md w-full p-6 shadow-2xl border border-[#E5E7EB] space-y-4">
+          <div className="w-10 h-10 rounded-full bg-blue-50 text-[#2563EB] flex items-center justify-center mx-auto font-bold">
+            <Send className="w-5 h-5" />
+          </div>
+
+          <div className="text-center space-y-1">
+            <h3 id="submit-confirm-title" className="text-base font-bold text-[#111827]">
+              Xác nhận gửi trình duyệt hợp đồng?
+            </h3>
+            <p className="text-xs text-[#4B5563] leading-relaxed">
+              Hồ sơ hợp đồng <strong>{displayCode}</strong> sẽ được chuyển sang trạng thái{' '}
+              <strong className="text-[#2563EB]">Đang rà soát (Under Review)</strong> theo luồng{' '}
+              <strong>Quản lý Kinh doanh → Pháp chế → Ban Giám đốc</strong>. Sau khi gửi, hồ sơ sẽ khóa chỉnh sửa trực tiếp.
+            </p>
+          </div>
+
+          <div className="p-3 rounded-lg bg-[#F8FAFC] border border-[#E5E7EB] text-xs text-[#4B5563] space-y-1">
+            <p>
+              • Khách hàng: <strong className="text-[#111827]">{displayCustomerName}</strong>
+            </p>
+            <p>
+              • Giá trị:{' '}
+              <strong className="text-[#16A34A]">{formatCurrency(displayValue, displayCurrency)}</strong>
+            </p>
+            <p>
+              • Tệp đính kèm: <strong className="text-[#111827]">{displayAttachmentCount} tài liệu</strong>
+            </p>
+          </div>
+
+          <div>
+            <label
+              htmlFor="submit-approval-comment"
+              className="block text-xs font-semibold text-[#4B5563] mb-1"
+            >
+              Ghi chú trình duyệt (tùy chọn)
+            </label>
+            <textarea
+              id="submit-approval-comment"
+              rows={2}
+              maxLength={1000}
+              disabled={isSubmitting}
+              value={submitComment}
+              onChange={(e) => setSubmitComment(e.target.value)}
+              placeholder="Nhập ghi chú gửi người duyệt (nếu có)..."
+              className="w-full p-2.5 border border-[#E5E7EB] rounded-lg text-xs text-[#111827] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB] disabled:bg-[#F3F4F6]"
+            />
+          </div>
+
+          <div className="flex items-center justify-end gap-2.5 pt-2">
+            <button
+              type="button"
+              disabled={isSubmitting}
+              onClick={closeSubmitConfirmModal}
+              className="px-4 py-2 text-xs font-semibold text-[#4B5563] hover:bg-[#F3F4F6] disabled:opacity-50 disabled:cursor-not-allowed rounded-lg transition-colors"
+            >
+              Hủy bỏ
+            </button>
+            <button
+              type="button"
+              disabled={isSubmitting}
+              onClick={handleConfirmSubmitApproval}
+              className="inline-flex items-center gap-1.5 px-5 py-2 text-xs font-semibold text-white bg-[#2563EB] hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed rounded-lg shadow-sm transition-all"
+            >
+              {isSubmitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+              <span>{isSubmitting ? 'Đang gửi trình duyệt...' : 'Xác nhận gửi'}</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    );
   };
 
   // =========================================================================
@@ -378,11 +681,13 @@ export const ContractForm: React.FC<ContractFormProps> = ({
                 <>
                   <button
                     type="button"
+                    disabled={isSubmitting || isUploadingFiles}
                     onClick={() => {
+                      setSubmitError(null);
                       setIsEditing(true);
                       setCurrentStep(1);
                     }}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#2563EB] hover:bg-blue-700 text-xs font-semibold text-white shadow-sm transition-all"
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#2563EB] hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed text-xs font-semibold text-white shadow-sm transition-all"
                   >
                     <FileEdit className="w-3.5 h-3.5" />
                     <span>Chỉnh sửa hồ sơ</span>
@@ -390,11 +695,16 @@ export const ContractForm: React.FC<ContractFormProps> = ({
 
                   <button
                     type="button"
-                    onClick={() => setShowSubmitConfirmModal(true)}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#16A34A] hover:bg-emerald-700 text-xs font-semibold text-white shadow-sm transition-all"
+                    disabled={isSubmitting || isUploadingFiles}
+                    onClick={openSubmitConfirmModal}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#16A34A] hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed text-xs font-semibold text-white shadow-sm transition-all"
                   >
-                    <Send className="w-3.5 h-3.5" />
-                    <span>Gửi trình duyệt</span>
+                    {isSubmitting ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Send className="w-3.5 h-3.5" />
+                    )}
+                    <span>{isSubmitting ? 'Đang gửi...' : 'Gửi trình duyệt'}</span>
                   </button>
                 </>
               )}
@@ -493,6 +803,18 @@ export const ContractForm: React.FC<ContractFormProps> = ({
             </div>
           </div>
         </div>
+
+        {(isDraft || isRevision) &&
+          renderSubmitErrorBanner({
+            onEdit: () => {
+              setSubmitError(null);
+              setIsEditing(true);
+              setCurrentStep(1);
+            },
+            onAttachments: () => {
+              setDetailTab('files');
+            },
+          })}
 
         {/* Detail Tabs Bar */}
         <div className="bg-white rounded-xl border border-[#E5E7EB] shadow-sm overflow-hidden">
@@ -1053,6 +1375,8 @@ export const ContractForm: React.FC<ContractFormProps> = ({
             </div>
           </div>
         )}
+
+        {renderSubmitConfirmModal()}
       </div>
     );
   }
@@ -1202,11 +1526,15 @@ export const ContractForm: React.FC<ContractFormProps> = ({
           <span>{step2Error}</span>
         </div>
       )}
-      {generalError && (
-        <div className="p-3.5 bg-rose-50 border border-rose-200 rounded-lg flex items-center gap-2.5 text-xs text-rose-800 animate-fadeIn">
-          <AlertCircle className="w-4 h-4 text-[#DC2626] shrink-0" />
-          <span>{generalError}</span>
-        </div>
+      {submitError ? (
+        renderSubmitErrorBanner()
+      ) : (
+        generalError && (
+          <div className="p-3.5 bg-rose-50 border border-rose-200 rounded-lg flex items-center gap-2.5 text-xs text-rose-800 animate-fadeIn">
+            <AlertCircle className="w-4 h-4 text-[#DC2626] shrink-0" />
+            <span>{generalError}</span>
+          </div>
+        )
       )}
 
       {/* Main Wizard Form Card */}
@@ -1659,8 +1987,9 @@ export const ContractForm: React.FC<ContractFormProps> = ({
             <div className="pt-4 border-t border-[#E5E7EB] flex items-center justify-between">
               <button
                 type="button"
+                disabled={isSubmitting || isUploadingFiles}
                 onClick={() => setCurrentStep(2)}
-                className="inline-flex items-center gap-1.5 px-4 py-2 border border-[#E5E7EB] text-xs font-semibold text-[#4B5563] hover:bg-[#F3F4F6] rounded-lg transition-colors"
+                className="inline-flex items-center gap-1.5 px-4 py-2 border border-[#E5E7EB] text-xs font-semibold text-[#4B5563] hover:bg-[#F3F4F6] disabled:opacity-50 disabled:cursor-not-allowed rounded-lg transition-colors"
               >
                 <ChevronLeft className="w-4 h-4" />
                 <span>Quay lại bước 2</span>
@@ -1669,21 +1998,22 @@ export const ContractForm: React.FC<ContractFormProps> = ({
               <div className="flex items-center gap-2.5">
                 <button
                   type="button"
+                  disabled={isSubmitting || isUploadingFiles}
                   onClick={handleSaveDraft}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 border border-[#E5E7EB] text-xs font-semibold text-[#1E3A8A] hover:bg-[#EFF6FF] rounded-lg transition-colors"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 border border-[#E5E7EB] text-xs font-semibold text-[#1E3A8A] hover:bg-[#EFF6FF] disabled:opacity-50 disabled:cursor-not-allowed rounded-lg transition-colors"
                 >
-                  <Save className="w-3.5 h-3.5" />
-                  <span>{mode === 'detail' ? 'Lưu thay đổi' : 'Lưu nháp'}</span>
+                  {isSubmitting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
+                  <span>{isSubmitting ? 'Đang lưu...' : mode === 'detail' ? 'Lưu thay đổi' : 'Lưu nháp'}</span>
                 </button>
 
                 <div className="relative group">
                   <button
                     type="button"
-                    disabled={!canSubmitApproval || isSubmitting}
-                    onClick={() => setShowSubmitConfirmModal(true)}
+                    disabled={!canSubmitApproval || isSubmitting || isUploadingFiles}
+                    onClick={openSubmitConfirmModal}
                     className="inline-flex items-center gap-1.5 px-5 py-2 bg-[#2563EB] hover:bg-blue-700 disabled:opacity-40 disabled:cursor-not-allowed text-xs font-semibold text-white rounded-lg shadow-sm transition-all"
                   >
-                    <Send className="w-3.5 h-3.5" />
+                    {isSubmitting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
                     <span>{isSubmitting ? 'Đang gửi...' : 'Gửi trình duyệt'}</span>
                   </button>
 
@@ -1700,60 +2030,7 @@ export const ContractForm: React.FC<ContractFormProps> = ({
       </div>
 
       {/* Confirmation Modal (Figma Frame Contract/Submit-Confirm #11) */}
-      {showSubmitConfirmModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4 animate-fadeIn">
-          <div className="bg-white rounded-xl max-w-md w-full p-6 shadow-2xl border border-[#E5E7EB] space-y-4">
-            <div className="w-10 h-10 rounded-full bg-blue-50 text-[#2563EB] flex items-center justify-center mx-auto font-bold">
-              <Send className="w-5 h-5" />
-            </div>
-
-            <div className="text-center space-y-1">
-              <h3 className="text-base font-bold text-[#111827]">
-                Xác nhận gửi trình duyệt hợp đồng?
-              </h3>
-              <p className="text-xs text-[#4B5563] leading-relaxed">
-                Hồ sơ hợp đồng <strong>{code}</strong> sẽ được chuyển sang trạng thái{' '}
-                <strong className="text-[#2563EB]">Đang rà soát (Under Review)</strong> và phân công cho Ban Pháp chế xử lý. Sau khi gửi, hồ sơ sẽ được khóa chỉnh sửa trực tiếp.
-              </p>
-            </div>
-
-            <div className="p-3 rounded-lg bg-[#F8FAFC] border border-[#E5E7EB] text-xs text-[#4B5563] space-y-1">
-              <p>
-                • Khách hàng:{' '}
-                <strong className="text-[#111827]">
-                  {selectedCustomer?.name || contract?.customerName}
-                </strong>
-              </p>
-              <p>
-                • Giá trị:{' '}
-                <strong className="text-[#16A34A]">{formatCurrency(contractValue, currency)}</strong>
-              </p>
-              <p>
-                • Tệp đính kèm: <strong className="text-[#111827]">{attachments.length} tài liệu</strong>
-              </p>
-            </div>
-
-            <div className="flex items-center justify-end gap-2.5 pt-2">
-              <button
-                type="button"
-                disabled={isSubmitting}
-                onClick={() => setShowSubmitConfirmModal(false)}
-                className="px-4 py-2 text-xs font-semibold text-[#4B5563] hover:bg-[#F3F4F6] rounded-lg transition-colors"
-              >
-                Hủy bỏ
-              </button>
-              <button
-                type="button"
-                disabled={isSubmitting}
-                onClick={handleConfirmSubmitApproval}
-                className="px-5 py-2 text-xs font-semibold text-white bg-[#2563EB] hover:bg-blue-700 disabled:opacity-50 rounded-lg shadow-sm transition-all"
-              >
-                {isSubmitting ? 'Đang gửi trình duyệt...' : 'Xác nhận gửi'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {renderSubmitConfirmModal()}
     </div>
   );
 };
