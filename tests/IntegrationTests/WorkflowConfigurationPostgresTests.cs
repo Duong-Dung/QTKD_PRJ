@@ -193,6 +193,15 @@ public class WorkflowConfigurationPostgresTests : IClassFixture<PostgresWorkflow
     [PostgresWorkflowFact]
     public async Task ConcurrentCreates_SameEntityType_OnlyOneActiveAndLoserReturns409()
     {
+        // TASK-42 now also seeds an active Addendum workflow. The race needs an
+        // initially unoccupied type; this fixture database is isolated to this class.
+        using (var setupScope = fixture.Factory.Services.CreateScope())
+        {
+            var setupDb = setupScope.ServiceProvider.GetRequiredService<WorkflowDbContext>();
+            foreach (var existing in await setupDb.WorkflowDefinitions.Where(x => x.EntityType == WorkflowEntityType.Addendum && x.IsActive).ToListAsync())
+                existing.IsActive = false;
+            await setupDb.SaveChangesAsync();
+        }
         var first = Draft(true);
         var second = Draft(true);
         fixture.Factory.Writes.SynchronizeNextWrites(2);

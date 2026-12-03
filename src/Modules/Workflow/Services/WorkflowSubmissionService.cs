@@ -1,7 +1,9 @@
 using System.Security.Cryptography;
+using System.Buffers.Binary;
 using System.Text;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using Qtkd.BuildingBlocks.Exceptions;
 using Qtkd.BuildingBlocks.Workflow;
 using Qtkd.Modules.Workflow.Entities;
@@ -9,6 +11,11 @@ using Qtkd.Modules.Workflow.Persistence;
 
 namespace Qtkd.Modules.Workflow.Services;
 
+/// <summary>
+/// TASK-46: creates a version-bound Workflow run through the module adapter.
+/// PostgreSQL transaction locks serialize retries; TASK-67 owns assignee selection.
+/// Business validation and document state transitions remain in the calling module.
+/// </summary>
 public sealed class WorkflowSubmissionService : IWorkflowSubmissionClient
 {
     private const int MaxIdempotencyKeyLength = 100;
@@ -79,6 +86,10 @@ public sealed class WorkflowSubmissionService : IWorkflowSubmissionClient
         {
             throw new ValidationAppException(nameof(request.SubmittedByUserId), "Người gửi trình duyệt không hợp lệ.");
         }
+        if (request.EntityId == Guid.Empty)
+        {
+            throw new ValidationAppException(nameof(request.EntityId), "Mã hồ sơ trình duyệt không hợp lệ.");
+        }
 
         var normalizedComment = request.Comment?.Trim();
         if (!string.IsNullOrEmpty(normalizedComment) && normalizedComment.Length > MaxCommentLength)
@@ -91,6 +102,16 @@ public sealed class WorkflowSubmissionService : IWorkflowSubmissionClient
         var entityType = WorkflowEntityTypeParser.Parse(request.EntityType);
         var requestHash = ComputeRequestHash(entityType, request.EntityId);
         var normalizedKey = NormalizeIdempotencyKey(request.IdempotencyKey);
+        // Serialize keyed retries before checking the cache, then serialize all submissions
+        // for the same document. Locks are scoped to this transaction, not to the process.
+        await using var transaction = _dbContext.Database.ProviderName == "Npgsql.EntityFrameworkCore.PostgreSQL"
+            ? await _dbContext.Database.BeginTransactionAsync(ct) : null;
+        if (transaction != null)
+        {
+            if (normalizedKey != null)
+                await LockSubmissionAsync($"key:{request.SubmittedByUserId:D}:{normalizedKey}", ct);
+            await LockSubmissionAsync($"entity:{entityType}:{request.EntityId:D}", ct);
+        }
         var now = DateTimeOffset.UtcNow;
 
         IdempotencyRecord? existingRecord = null;
@@ -145,6 +166,11 @@ public sealed class WorkflowSubmissionService : IWorkflowSubmissionClient
         }
 
         var orderedSteps = definition.Steps.OrderBy(s => s.StepOrder).ToList();
+        if (!orderedSteps.Select(s => s.StepOrder).SequenceEqual(Enumerable.Range(1, orderedSteps.Count)))
+        {
+            throw new UnprocessableEntityException("Cấu hình quy trình có thứ tự bước không hợp lệ.",
+                ["Các bước duyệt phải liên tiếp từ 1; hãy sửa cấu hình trước khi gửi duyệt."]);
+        }
         var pendingCountsCache = await _assigneeResolver.LoadPendingCountsAsync(ct);
 
         var directAssigneeIds = orderedSteps
@@ -254,13 +280,17 @@ public sealed class WorkflowSubmissionService : IWorkflowSubmissionClient
         try
         {
             await _dbContext.SaveChangesAsync(ct);
+            if (transaction != null) await transaction.CommitAsync(ct);
             return result;
         }
         catch (DbUpdateException ex)
         {
+            // A failed PostgreSQL transaction cannot be queried until it has rolled back.
+            if (transaction != null) await transaction.RollbackAsync(CancellationToken.None);
             _dbContext.ChangeTracker.Clear();
 
-            if (normalizedKey != null)
+            if (normalizedKey != null && (IsUniqueConstraintViolation(ex, "uq_idempotency_records_user_id_idempotency_key")
+                || IsUniqueConstraintViolation(ex, "uq_workflow_instances_entity_running")))
             {
                 var concurrentReplay = await FindByIdempotencyKeyAsync(
                     request.SubmittedByUserId,
@@ -279,9 +309,7 @@ public sealed class WorkflowSubmissionService : IWorkflowSubmissionClient
                 }
             }
 
-            if (IsUniqueConstraintViolation(ex, "uq_workflow_instances_entity_running") ||
-                await _dbContext.WorkflowInstances.AsNoTracking().AnyAsync(
-                    i => i.EntityType == entityType && i.EntityId == request.EntityId && i.Status == WorkflowInstanceStatus.Running, ct))
+            if (IsUniqueConstraintViolation(ex, "uq_workflow_instances_entity_running"))
             {
                 throw new ConflictException($"Hồ sơ {entityType} '{request.EntityId}' đang có quy trình phê duyệt đang chạy.");
             }
@@ -357,17 +385,17 @@ public sealed class WorkflowSubmissionService : IWorkflowSubmissionClient
 
     private static bool IsUniqueConstraintViolation(DbUpdateException ex, string constraintName)
     {
-        var inner = ex.InnerException;
-        while (inner != null)
+        return ex.InnerException is PostgresException
         {
-            if (inner.Message.Contains(constraintName, StringComparison.OrdinalIgnoreCase))
-            {
-                return true;
-            }
-            inner = inner.InnerException;
-        }
+            SqlState: PostgresErrorCodes.UniqueViolation
+        } postgres && postgres.ConstraintName == constraintName;
+    }
 
-        return ex.Message.Contains(constraintName, StringComparison.OrdinalIgnoreCase);
+    private Task<int> LockSubmissionAsync(string resource, CancellationToken ct)
+    {
+        var hash = SHA256.HashData(Encoding.UTF8.GetBytes("workflow-submit:" + resource));
+        var lockId = BinaryPrimitives.ReadInt64BigEndian(hash);
+        return _dbContext.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock({lockId})", ct);
     }
 
     private static string ComputeRequestHash(WorkflowEntityType entityType, Guid entityId)

@@ -79,15 +79,11 @@ public class WorkflowController : ControllerBase
         {
             Module = "Workflow",
             Status = "Active",
-            Description = "Engine quy trình phê duyệt data-driven & API cấu hình quy trình (APR-01..07, TASK-43)",
+            Description = "API cấu hình/tiến độ Workflow; gửi duyệt qua IWorkflowSubmissionClient từ module nghiệp vụ (TASK-46)",
             Endpoints = new[]
             {
                 "GET /api/v1/workflow/info",
-                "/api/v1/workflow/submit",
-                "/api/v1/workflow/inbox",
-                "/api/v1/workflow/{id}/approve",
-                "/api/v1/workflow/{id}/reject",
-                "/api/v1/workflow/{entityType}/{id}/timeline",
+                "GET /api/v1/workflow/{entityType}/{id}/timeline",
                 "GET /api/v1/workflow/definitions",
                 "GET /api/v1/workflow/definitions/{id}",
                 "POST /api/v1/workflow/definitions",

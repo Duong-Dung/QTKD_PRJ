@@ -8,6 +8,8 @@ using Npgsql;
 using Qtkd.Api.Persistence;
 using Qtkd.BuildingBlocks.Persistence;
 using Qtkd.Modules.Identity.Persistence;
+using Qtkd.Modules.Contracts.Persistence;
+using Qtkd.Modules.Customers.Persistence;
 using Qtkd.Modules.Workflow.Entities;
 using Qtkd.Modules.Workflow.Persistence;
 
@@ -33,8 +35,10 @@ public sealed class WorkflowWriteInterceptor : SaveChangesInterceptor
 
     private WriteGate? gate;
     private int failNextInsert;
+    private int failNextSubmission;
     public void SynchronizeNextWrites(int participants) => gate = new WriteGate(participants);
     public void FailNextDefinitionInsertWithRealForeignKeyViolation() => Interlocked.Exchange(ref failNextInsert, 1);
+    public void FailNextSubmissionWithRealForeignKeyViolation() => Interlocked.Exchange(ref failNextSubmission, 1);
 
     public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
         DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
@@ -53,6 +57,9 @@ public sealed class WorkflowWriteInterceptor : SaveChangesInterceptor
             .FirstOrDefault(x => x.State == EntityState.Added);
         if (inserted != null && Interlocked.Exchange(ref failNextInsert, 0) == 1)
             inserted.Entity.Steps.First().AssigneeUserId = Guid.NewGuid();
+        var submission = eventData.Context.ChangeTracker.Entries<WorkflowInstance>().FirstOrDefault(x => x.State == EntityState.Added);
+        if (submission != null && Interlocked.Exchange(ref failNextSubmission, 0) == 1)
+            submission.Entity.History.First().ActorUserId = Guid.NewGuid();
         return result;
     }
 }
@@ -71,6 +78,10 @@ public sealed class PostgresWorkflowFactory(string connectionString) : WebApplic
             services.AddDbContext<QtkdDbContext>(options =>
                 PostgresDbContextOptions.Configure(options, connectionString, "public"));
             services.AddDbContext<IdentityDbContext>(options =>
+                PostgresDbContextOptions.Configure(options, connectionString));
+            services.AddDbContext<ContractsDbContext>(options =>
+                PostgresDbContextOptions.Configure(options, connectionString));
+            services.AddDbContext<CustomersDbContext>(options =>
                 PostgresDbContextOptions.Configure(options, connectionString));
             services.AddDbContext<WorkflowDbContext>(options =>
             {

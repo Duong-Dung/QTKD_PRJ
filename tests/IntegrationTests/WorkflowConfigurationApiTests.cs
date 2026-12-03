@@ -65,7 +65,7 @@ public class WorkflowConfigurationApiTests : IClassFixture<QtkdWebApplicationFac
         var info = await client.GetFromJsonAsync<JsonObject>(Root + "/info");
         var swagger = await client.GetFromJsonAsync<JsonObject>("/swagger/v1/swagger.json");
         var endpoints = info!["endpoints"]!.AsArray();
-        Assert.Equal(6, endpoints.Count);
+        Assert.Equal(7, endpoints.Count);
         foreach (var endpoint in endpoints)
         {
             var parts = endpoint!.GetValue<string>().Split(' ', 2);
