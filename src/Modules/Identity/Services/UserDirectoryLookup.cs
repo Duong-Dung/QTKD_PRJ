@@ -102,17 +102,25 @@ public sealed class UserDirectoryLookup : IUserDirectoryLookup
         Guid departmentId,
         CancellationToken ct = default)
     {
-        var roleName = await _dbContext.Roles
+        var role = await _dbContext.Roles
             .AsNoTracking()
             .Where(r => r.Id == roleId)
-            .Select(r => string.IsNullOrWhiteSpace(r.Name) ? r.Code : $"{r.Name} ({r.Code})")
+            .Select(r => new { r.Code, r.Name })
             .FirstOrDefaultAsync(ct);
 
-        var departmentName = await _dbContext.Departments
+        var department = await _dbContext.Departments
             .AsNoTracking()
             .Where(d => d.Id == departmentId)
-            .Select(d => string.IsNullOrWhiteSpace(d.Name) ? d.Code : $"{d.Name} ({d.Code})")
+            .Select(d => new { d.Code, d.Name })
             .FirstOrDefaultAsync(ct);
+
+        var roleName = role == null
+            ? null
+            : (string.IsNullOrWhiteSpace(role.Name) ? role.Code : $"{role.Name} ({role.Code})");
+
+        var departmentName = department == null
+            ? null
+            : (string.IsNullOrWhiteSpace(department.Name) ? department.Code : $"{department.Name} ({department.Code})");
 
         return (roleName, departmentName);
     }
