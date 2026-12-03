@@ -316,7 +316,7 @@ export default function WorkflowConfigurationPage() {
                 <input required maxLength={150} value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
               </label>
               <label className="text-xs font-semibold text-slate-600">Mã quy trình *
-                <input required maxLength={100} disabled={!!selectedDefinition} value={draft.code} onChange={(event) => setDraft({ ...draft, code: event.target.value })} className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm disabled:bg-slate-100" />
+                <input required maxLength={50} disabled={!!selectedDefinition} value={draft.code} onChange={(event) => setDraft({ ...draft, code: event.target.value })} className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm disabled:bg-slate-100" />
               </label>
               <label className="text-xs font-semibold text-slate-600">Loại hồ sơ *
                 <select disabled={!!selectedDefinition} value={draft.entityType} onChange={(event) => setDraft({ ...draft, entityType: event.target.value as WorkflowEntityType })} className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm disabled:bg-slate-100">
