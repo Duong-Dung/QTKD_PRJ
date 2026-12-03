@@ -1,7 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Qtkd.Api.Persistence;
 using Qtkd.BuildingBlocks.Persistence;
-using Qtkd.Modules.Identity.Services;
 
 namespace Qtkd.Api.Extensions;
 
@@ -32,21 +31,20 @@ public static class PersistenceExtensions
         var db = scope.ServiceProvider.GetRequiredService<QtkdDbContext>();
         db.Database.Migrate();
 
-        // Tự động khởi tạo dữ liệu mẫu cho Identity nếu chưa có (TASK-14 / TASK-18)
-        var seeder = scope.ServiceProvider.GetService<IdentityDbSeeder>();
-        seeder?.SeedAsync().GetAwaiter().GetResult();
-
         return app;
     }
 
+    /// <summary>
+    /// Nạp dữ liệu mẫu mặc định (chỉ thực thi ở môi trường Development theo TASK-42).
+    /// </summary>
     public static async Task<WebApplication> SeedQtkdDataAsync(this WebApplication app)
     {
-        var shouldMigrate = app.Configuration.GetValue<bool?>("Database:MigrateOnStartup")
-            ?? app.Environment.IsDevelopment();
+        if (!app.Environment.IsDevelopment())
+        {
+            return app;
+        }
 
-        var shouldSeed = app.Configuration.GetValue<bool?>("Database:SeedOnStartup")
-            ?? shouldMigrate;
-
+        var shouldSeed = app.Configuration.GetValue<bool?>("Database:SeedOnStartup") ?? true;
         if (!shouldSeed)
         {
             return app;

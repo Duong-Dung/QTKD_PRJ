@@ -14,6 +14,9 @@ public class WorkflowHistoryConfiguration : IEntityTypeConfiguration<WorkflowHis
             table.HasCheckConstraint(
                 "ck_workflow_history_action",
                 RelationalCheck.InEnum<WorkflowAction>("action"));
+            table.HasCheckConstraint(
+                "ck_workflow_history_comment_required",
+                "action NOT IN ('Reject', 'RequestRevision') OR (comment IS NOT NULL AND length(btrim(comment)) > 0)");
         });
 
         builder.HasKey(x => x.Id);
