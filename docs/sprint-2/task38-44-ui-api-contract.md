@@ -10,7 +10,7 @@ Tài liệu này mô tả các request/response mà giao diện hiện gọi đ�
 | `POST /api/v1/identity/users`, `PUT .../{id}/status`, `PUT .../{id}/department`, `PUT .../{id}/roles` | Đã có |
 | `PUT /api/v1/identity/users/{id}` để sửa hồ sơ | **Chưa có** |
 | API danh mục phòng ban | **Chưa có**; giao diện hiện suy ra phòng ban từ danh sách user |
-| API cấu hình workflow và đếm người phù hợp | **Chưa có**; `WorkflowController` hiện chỉ có `/info` |
+| API cấu hình workflow và đếm người phù hợp | **Đã triển khai TASK-43**: GET danh sách/chi tiết, POST, PUT definitions và GET count-assignees; xem quy tắc phiên bản bên dưới |
 
 Các endpoint được đánh dấu **Chưa có** là hợp đồng mà frontend hiện dự kiến gọi, cần được triển khai ở backend. Frontend chỉ hiển thị lỗi API nếu server chưa hỗ trợ endpoint; không giả lập lưu thành công.
 
@@ -187,19 +187,25 @@ Workflow definition mà frontend gửi/nhận:
 
 ### Danh sách
 
-#### `GET /api/v1/workflow/definitions` — cần bổ sung
+#### `GET /api/v1/workflow/definitions`
 
-Trả về `WorkflowDefinitionDto[]`, kèm `steps` đầy đủ. Giao diện lọc theo loại hồ sơ phía client và hiển thị nhãn `Đang áp dụng` khi `isActive=true`.
+Trả về `WorkflowDefinitionDto[]`, kèm `steps` đầy đủ, sắp theo `stepOrder`. Chỉ trả phiên bản mới nhất của mỗi `code` để giao diện không chỉnh nhầm bản cũ. Giao diện lọc theo loại hồ sơ phía client và hiển thị nhãn `Đang áp dụng` khi `isActive=true`.
+
+`GET /api/v1/workflow/definitions/{id}` trả `200` với một phiên bản cụ thể, bao gồm bản lịch sử; `404` khi không tìm thấy. Các response definition có thêm `warnings: [{stepOrder, detail}]`, rỗng khi không có cảnh báo thiếu người phù hợp.
 
 ### Tạo và cập nhật
 
-#### `POST /api/v1/workflow/definitions` — cần bổ sung
+#### `POST /api/v1/workflow/definitions`
 
-Nhận workflow definition không có `id`; trả `201 Created` và definition mới.
+Nhận workflow definition không có `id`; `version` là `1` (mặc định khi bỏ qua). Trả `201 Created`, header `Location` trỏ đến API chi tiết và definition mới. Code đã tồn tại trả `409`.
 
-#### `PUT /api/v1/workflow/definitions/{id}` — cần bổ sung
+#### `PUT /api/v1/workflow/definitions/{id}`
 
-Nhận toàn bộ definition và danh sách `steps`. Giao diện gửi lại toàn bộ danh sách bước đã sắp thứ tự; backend cần hiểu danh sách này là cấu hình hoàn chỉnh: cập nhật bước hiện có, tạo bước mới và xóa bước đã bị loại khỏi danh sách. Nên xử lý cập nhật thứ tự trong transaction để tránh va chạm unique `(definition_id, step_order)`.
+Nhận toàn bộ definition và danh sách `steps` thay thế hoàn chỉnh. Mỗi lần lưu tạo definition mới với **ID mới**, `version = version cũ + 1` và các step có **ID mới**; bước bị loại chỉ không xuất hiện ở bản mới. Definition/bước cũ vẫn được giữ để workflow instance đang chạy tiếp tục tham chiếu đúng cấu hình cũ. Bản cũ chuyển inactive và bản mới nhận `isActive` từ request trong cùng transaction.
+
+Client gửi lại `version` vừa đọc, không tự tăng; dùng ID/version trong response cho lần sửa tiếp theo. Sửa bản đã có phiên bản kế tiếp hoặc gửi sai version trả `409`. Nếu gửi `id` trong body thì phải khớp URL (`400` khi sai). Step ID gửi lên phải thuộc bản đang sửa và không trùng; có thể bỏ ID cho bước mới. Thêm/xóa/sắp thứ tự bước được thực hiện thông qua PUT này, không cần endpoint bước riêng.
+
+`code` và `entityType` định danh chuỗi phiên bản, không thay đổi khi PUT (`400`); muốn đổi hai trường này cần tạo quy trình mới với code mới. Source TASK-44 hiện đã khóa hai trường này khi sửa (`disabled={!!selectedDefinition}`), phù hợp backend. `name`, `isActive` và toàn bộ cấu hình bước được thay đổi bình thường. Kích hoạt/tắt quy trình dùng PUT đầy đủ với `isActive=true/false`; không tự tắt một quy trình khác để kích hoạt quy trình mới.
 
 Validation tối thiểu:
 
@@ -207,13 +213,13 @@ Validation tối thiểu:
 - Có ít nhất một step; mỗi step có `name` và `stepOrder` liên tiếp từ `1`.
 - Người xử lý đúng theo `assigneeType` như mô tả trên.
 - Không có hơn một definition `isActive=true` cho cùng `entityType`. Trả `409 Conflict` nếu vi phạm hoặc nếu unique index chặn kích hoạt trùng.
-- Kiểm tra đối tượng role, department, user tồn tại và còn hoạt động.
+- Kiểm tra user cụ thể tồn tại/đang hoạt động; role tồn tại; department tồn tại/đang hoạt động. Role hiện không có trường `isActive` trong schema Identity.
 
 Trả `200 OK` và definition đầy đủ sau cập nhật. Với lỗi validation, trả `400` kèm `errors` hoặc `detail`; form hiển thị nguyên nhân ngay tại form.
 
 ### Đếm người phù hợp
 
-#### `GET /api/v1/workflow/count-assignees` — cần bổ sung
+#### `GET /api/v1/workflow/count-assignees`
 
 Giao diện gọi lại sau khi thay đổi người xử lý; có debounce ngắn. Các query hiện được gửi:
 
@@ -232,10 +238,21 @@ hoặc:
 { "count": 2 }
 ```
 
-Đếm user đang hoạt động phù hợp với tiêu chí. Với người cụ thể, trả `1` nếu user tồn tại/đang hoạt động, nếu không thì `0`. Với vai trò + phòng ban, đếm user hoạt động có cả vai trò và phòng ban tương ứng. Khi `count=0`, giao diện cảnh báo và chặn lưu quy trình. Lỗi API được hiển thị tại bước tương ứng.
+Backend trả dạng `{ "count": N }`. Đếm user đang hoạt động phù hợp với tiêu chí. Với người cụ thể, trả `1` nếu user tồn tại/đang hoạt động, nếu không thì `0`. Với vai trò + phòng ban, đếm user hoạt động có cả vai trò và phòng ban tương ứng, phòng ban phải đang hoạt động. Thiếu query bắt buộc, GUID sai hoặc kết hợp hai cách giao người trả `400`.
+
+**Khác biệt yêu cầu còn tồn tại:** Khi `count=0`, TASK-44 và mục 1/điểm 4 của `sprint2-approval-and-ui-spec.md` đang chặn lưu trên giao diện. Sprint Plan TASK-43 yêu cầu cảnh báo và không chặn lưu cấu hình hợp lệ theo Role + Department khi chưa có nhân sự. Backend thực hiện yêu cầu TASK-43: vẫn lưu và trả `warnings`; user cụ thể không tồn tại/đã khóa vẫn bị từ chối `400`. Không sửa Frontend trong TASK-43. Kiểm tra thiếu người tại lúc gửi duyệt (`422`) thuộc TASK-46/TASK-67.
 
 ### Quyền truy cập
 
 - Menu cấu hình quy trình chỉ hiển thị cho role `ADMIN`.
-- Các endpoint đọc/ghi phải kiểm tra quyền ở backend; đề xuất yêu cầu `workflow.configure` hoặc role `ADMIN` cho thao tác thay đổi.
+- Toàn bộ endpoint cấu hình và đếm người yêu cầu đăng nhập (`401` nếu thiếu/sai token) cùng permission `workflow.configure` hoặc role `ADMIN` (`403` nếu thiếu quyền), kể cả thao tác đọc. `/info` giữ hành vi public hiện tại.
 - Không dựa vào việc ẩn menu để bảo vệ API.
+
+### Các điểm cần phối hợp TASK-44 sau review TASK-43
+
+- Mã quy trình có giới hạn **50 ký tự**, khớp DTO, EF configuration và cột `varchar(50)`. Form tạo hiện dùng `maxLength={100}`; cần chỉnh về 50 ở TASK-44. Backend trả `400` nếu quá dài, không mở rộng schema để khớp giá trị 100.
+- Thống nhất lại chính sách `count=0` nêu trên. Nếu theo Sprint Plan TASK-43 thì form cần chuyển từ chặn lưu sang cảnh báo cho cấu hình Role + Department hợp lệ nhưng chưa có nhân sự.
+- Bổ sung `warnings: {stepOrder: number; detail: string}[]` vào kiểu response và hiển thị cảnh báo server; type hiện tại chưa khai báo trường này. Giao diện đếm người chỉ phản ánh thời điểm gọi API, nhân sự có thể thay đổi trước khi lưu.
+- Khi nhận `409` do phiên bản mới/cập nhật đồng thời, cần cho tải lại danh sách trước lần sửa tiếp. Hiện form chỉ hiện lỗi; không có thao tác tải lại riêng.
+- PUT trả ID/version mới: code hiện tại dùng `saved` để thay dòng cũ, gán lại `selectedDefinition` và `draft`, đã tương thích; không cần tự tăng version phía client.
+- Source form hiện khóa `code`/`entityType` khi sửa; nhận định trước đây rằng còn cho nhập là không chính xác, không cần sửa hai trường này.
