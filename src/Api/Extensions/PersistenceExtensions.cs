@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Qtkd.Api.Persistence;
 using Qtkd.BuildingBlocks.Persistence;
+using Qtkd.BuildingBlocks.Workflow;
 
 namespace Qtkd.Api.Extensions;
 
@@ -13,6 +14,7 @@ public static class PersistenceExtensions
 
         services.AddDbContext<QtkdDbContext>(options =>
             PostgresDbContextOptions.Configure(options, connectionString, "public"));
+        services.AddScoped<IWorkflowDocumentSummaryLookup, WorkflowDocumentSummaryLookup>();
 
         return services;
     }

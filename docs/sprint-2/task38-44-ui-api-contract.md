@@ -271,3 +271,78 @@ API đếm người giữ nguyên hành vi, bao gồm trả `{ "count": 0 }` v�
 - Khi nhận `409` do phiên bản mới/cập nhật đồng thời, cần cho tải lại danh sách trước lần sửa tiếp. Hiện form chỉ hiện lỗi; không có thao tác tải lại riêng.
 - PUT trả ID/version mới: code hiện tại dùng `saved` để thay dòng cũ, gán lại `selectedDefinition` và `draft`, đã tương thích; không cần tự tăng version phía client.
 - Source form hiện khóa `code`/`entityType` khi sửa; nhận định trước đây rằng còn cho nhập là không chính xác, không cần sửa hai trường này.
+
+## TASK-51 / TASK-52 — Hồ sơ cần tôi xử lý
+
+Backend TASK-51 đã triển khai `GET /api/v1/workflow/inbox`; chưa triển khai Frontend TASK-52 hoặc các thao tác duyệt TASK-53. Chi tiết và cách chạy test xem [hướng dẫn TASK-51](./task51-workflow-inbox-api-guide.md).
+
+### Quyền và dữ liệu được phép đọc
+
+- Bắt buộc JWT hợp lệ. Backend lấy user ID từ `NameIdentifier`/`sub`, kiểm tra tài khoản tồn tại và đang hoạt động trong Identity.
+- Không yêu cầu role ADMIN hay `workflow.configure`: quyền đọc dựa trên người **được giao đích danh**. ADMIN cũng chỉ thấy inbox của chính mình.
+- Chỉ lấy step `Pending`, instance `Running`, `stepOrder == currentStepOrder`, và `assigneeUserId == người trong JWT`. Waiting, bước đã xử lý, workflow kết thúc và bước giao cho người khác đều bị loại trước khi đếm/phân trang.
+- Không có `userId` trong DTO query. Nếu gửi query `userId` hoặc `assigneeUserId`, API trả 400; không có chế độ xem hộ inbox của người khác.
+
+### Query `WorkflowInboxQuery`
+
+| Trường | Kiểu | Mặc định | Quy tắc |
+|---|---|---|---|
+| `pageIndex` | integer | 1 | Bắt đầu từ 1; offset không vượt `int.MaxValue` |
+| `pageSize` | integer | 20 | Từ 1 đến 100 |
+| `entityType` | string, tùy chọn | Không lọc | Dùng `Contract`, `Addendum`, `PriceList`, `PaymentStatement`; giá trị không hợp lệ trả 400 |
+
+Ví dụ: `GET /api/v1/workflow/inbox?pageIndex=1&pageSize=20&entityType=Contract`.
+
+### Response `PagedResult<WorkflowInboxItemDto>`
+
+Ví dụ JSON minh họa cấu trúc; các ID workflow/step và số liệu không phải response chụp từ database của nhóm:
+
+```json
+{
+  "items": [
+    {
+      "stepInstanceId": "019b0000-5100-7000-8000-000000000001",
+      "workflowInstanceId": "019b0000-5100-7000-8000-000000000002",
+      "entityType": "Contract",
+      "entityId": "019b0000-5100-7000-8000-000000000003",
+      "stepOrder": 1,
+      "stepName": "Quản lý Kinh doanh rà soát",
+      "status": "Pending",
+      "entityCode": "HD-2026-0001",
+      "contractId": "019b0000-5100-7000-8000-000000000003",
+      "contractCode": "HD-2026-0001",
+      "customerId": "019318a0-0800-7000-8000-000000000800",
+      "customerName": "Khách hàng ví dụ",
+      "documentSummaryAvailable": true,
+      "submittedByUserId": "019318a0-0400-7000-8000-000000000400",
+      "submittedByUsername": "nv_kinhdoanh",
+      "submittedByFullName": "Người gửi ví dụ",
+      "submittedAt": "2026-12-03T08:00:00+00:00"
+    }
+  ],
+  "pageIndex": 1,
+  "pageSize": 20,
+  "totalCount": 1,
+  "totalPages": 1,
+  "hasPreviousPage": false,
+  "hasNextPage": false
+}
+```
+
+- `totalCount` đếm toàn bộ **step** thỏa quyền/lọc, không chỉ số phần tử của trang. Sắp theo `submittedAt` giảm dần, rồi `stepInstanceId` tăng dần để ổn định khi ngày gửi bằng nhau.
+- Contract: `entityCode` và `contractCode` là mã hợp đồng. Addendum: `entityCode` là mã phụ lục; `contractId`/`contractCode` là hợp đồng cha; khách hàng lấy từ hợp đồng cha.
+- Người gửi lấy từ `WorkflowInstance.StartedByUserId` qua Identity, không suy từ owner hợp đồng. Ngày gửi là `WorkflowInstance.StartedAt`, không phải ngày tạo hợp đồng.
+- `entityCode`, `contractId`, `contractCode`, `customerId`, `customerName`, `submittedByUsername`, `submittedByFullName` có thể null. `documentSummaryAvailable=false` khi chưa giải được dữ liệu hồ sơ. Không lấy metadata từ hồ sơ loại khác chỉ vì UUID trùng.
+- Adapter hiện hỗ trợ tóm tắt Contract/Addendum. PriceList/PaymentStatement chưa có trong model migration thống nhất nên các bước được giao vẫn xuất hiện/lọc được, nhưng metadata hồ sơ để null và cờ false. TASK-52 cần fallback, không tự đoán đường dẫn từ `contractId=null`.
+- Inbox rỗng hoặc trang vượt cuối trả 200 với `items=[]`; `totalCount` vẫn phản ánh điều kiện lọc. Chưa có hồ sơ thì tổng là 0.
+
+### HTTP status và tích hợp TASK-52
+
+| Status | Ý nghĩa |
+|---|---|
+| 200 | Trang kết quả, kể cả rỗng |
+| 400 | Query phân trang/loại hồ sơ sai, offset vượt giới hạn hoặc truyền userId/assigneeUserId |
+| 401 | JWT thiếu/sai/hết hạn hoặc subject không phải UUID khác rỗng |
+| 403 | JWT còn hợp lệ nhưng tài khoản không tồn tại/đã khóa |
+
+TASK-52 dùng JWT phiên hiện tại, không gửi userId. Đổi `entityType` thì đặt lại `pageIndex=1`. Lấy badge bằng `GET /inbox?pageIndex=1&pageSize=1` không lọc loại và dùng `totalCount`, không dùng `items.length`. Chỉ thêm giao diện điều hướng/xử lý lỗi; nút approve/reject không được coi là đã có API từ TASK-51. Không có sửa Frontend trong lượt triển khai này.

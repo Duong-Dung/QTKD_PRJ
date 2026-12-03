@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Qtkd.BuildingBlocks.Exceptions;
+using Qtkd.BuildingBlocks.Common;
 using Qtkd.Modules.Workflow.DTOs;
 using Qtkd.Modules.Workflow.Services;
 
@@ -15,13 +16,31 @@ public class WorkflowController : ControllerBase
 {
     private readonly IWorkflowTimelineService _timelineService;
     private readonly WorkflowConfigurationService _configurations;
+    private readonly WorkflowInboxService _inbox;
 
     public WorkflowController(
         IWorkflowTimelineService timelineService,
-        WorkflowConfigurationService configurations)
+        WorkflowConfigurationService configurations,
+        WorkflowInboxService inbox)
     {
         _timelineService = timelineService;
         _configurations = configurations;
+        _inbox = inbox;
+    }
+
+    /// <summary>TASK-51: Pending steps assigned to the active JWT user; no admin bypass.</summary>
+    [Authorize]
+    [HttpGet("inbox")]
+    [ProducesResponseType(typeof(PagedResult<WorkflowInboxItemDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    public async Task<IActionResult> Inbox([FromQuery] WorkflowInboxQuery query, CancellationToken ct)
+    {
+        var actorId = ActorId();
+        if (Request.Query.ContainsKey("userId") || Request.Query.ContainsKey("assigneeUserId"))
+            throw new ValidationAppException("userId", "Inbox chỉ dùng người đăng nhập từ JWT; không nhận userId/assigneeUserId từ client.");
+        return Ok(await _inbox.GetAsync(actorId, query, ct));
     }
 
     /// <summary>
@@ -69,7 +88,7 @@ public class WorkflowController : ControllerBase
     public async Task<IActionResult> CountAssignees([FromQuery] AssigneeCountQuery query, CancellationToken ct) =>
         Ok(new { count = await _configurations.CountAsync(query, ct) });
 
-    private Guid ActorId() => Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue("sub"), out var id)
+    private Guid ActorId() => Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue("sub"), out var id) && id != Guid.Empty
         ? id : throw new UnauthorizedException();
 
     [HttpGet("info")]
@@ -83,6 +102,7 @@ public class WorkflowController : ControllerBase
             Endpoints = new[]
             {
                 "GET /api/v1/workflow/info",
+                "GET /api/v1/workflow/inbox",
                 "GET /api/v1/workflow/{entityType}/{id}/timeline",
                 "GET /api/v1/workflow/definitions",
                 "GET /api/v1/workflow/definitions/{id}",

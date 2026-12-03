@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Hosting;
+using System.Data.Common;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
@@ -67,6 +68,7 @@ public sealed class WorkflowWriteInterceptor : SaveChangesInterceptor
 public sealed class PostgresWorkflowFactory(string connectionString) : WebApplicationFactory<Program>
 {
     public WorkflowWriteInterceptor Writes { get; } = new();
+    public WorkflowReadCounter Reads { get; } = new();
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -76,9 +78,15 @@ public sealed class PostgresWorkflowFactory(string connectionString) : WebApplic
         builder.ConfigureTestServices(services =>
         {
             services.AddDbContext<QtkdDbContext>(options =>
-                PostgresDbContextOptions.Configure(options, connectionString, "public"));
+            {
+                PostgresDbContextOptions.Configure(options, connectionString, "public");
+                options.AddInterceptors(Reads);
+            });
             services.AddDbContext<IdentityDbContext>(options =>
-                PostgresDbContextOptions.Configure(options, connectionString));
+            {
+                PostgresDbContextOptions.Configure(options, connectionString);
+                options.AddInterceptors(Reads);
+            });
             services.AddDbContext<ContractsDbContext>(options =>
                 PostgresDbContextOptions.Configure(options, connectionString));
             services.AddDbContext<CustomersDbContext>(options =>
@@ -86,9 +94,22 @@ public sealed class PostgresWorkflowFactory(string connectionString) : WebApplic
             services.AddDbContext<WorkflowDbContext>(options =>
             {
                 PostgresDbContextOptions.Configure(options, connectionString, "public");
-                options.AddInterceptors(Writes);
+                options.AddInterceptors(Writes, Reads);
             });
         });
+    }
+}
+
+public sealed class WorkflowReadCounter : DbCommandInterceptor
+{
+    private int count;
+    public int Count => Volatile.Read(ref count);
+    public void Reset() => Interlocked.Exchange(ref count, 0);
+    public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command,
+        CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+    {
+        Interlocked.Increment(ref count);
+        return ValueTask.FromResult(result);
     }
 }
 
