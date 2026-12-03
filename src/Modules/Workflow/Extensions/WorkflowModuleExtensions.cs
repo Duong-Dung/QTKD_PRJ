@@ -1,7 +1,9 @@
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Qtkd.BuildingBlocks.Persistence;
+using Qtkd.BuildingBlocks.Workflow;
 using Qtkd.Modules.Workflow.Persistence;
+using Qtkd.Modules.Workflow.Services;
 
 namespace Qtkd.Modules.Workflow.Extensions;
 
@@ -14,6 +16,9 @@ public static class WorkflowModuleExtensions
 
         services.AddDbContext<WorkflowDbContext>(options =>
             PostgresDbContextOptions.Configure(options, connectionString, "public"));
+
+        services.AddScoped<IWorkflowSubmissionClient, WorkflowSubmissionService>();
+        services.AddScoped<IWorkflowTimelineService, WorkflowTimelineService>();
 
         return services;
     }
