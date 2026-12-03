@@ -17,6 +17,7 @@ public static class WorkflowModuleExtensions
         services.AddDbContext<WorkflowDbContext>(options =>
             PostgresDbContextOptions.Configure(options, connectionString, "public"));
 
+        services.AddScoped<IWorkflowAssigneeResolver, WorkflowAssigneeResolver>();
         services.AddScoped<IWorkflowSubmissionClient, WorkflowSubmissionService>();
         services.AddScoped<IWorkflowTimelineService, WorkflowTimelineService>();
         services.AddScoped<WorkflowConfigurationService>();

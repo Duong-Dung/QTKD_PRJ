@@ -16,13 +16,16 @@ public sealed class WorkflowSubmissionService : IWorkflowSubmissionClient
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private readonly WorkflowDbContext _dbContext;
     private readonly IUserDirectoryLookup? _userDirectoryLookup;
+    private readonly IWorkflowAssigneeResolver _assigneeResolver;
 
     public WorkflowSubmissionService(
         WorkflowDbContext dbContext,
-        IUserDirectoryLookup? userDirectoryLookup = null)
+        IUserDirectoryLookup? userDirectoryLookup = null,
+        IWorkflowAssigneeResolver? assigneeResolver = null)
     {
         _dbContext = dbContext;
         _userDirectoryLookup = userDirectoryLookup;
+        _assigneeResolver = assigneeResolver ?? new WorkflowAssigneeResolver(dbContext, userDirectoryLookup);
     }
 
     public async Task<WorkflowSubmissionResult?> FindByIdempotencyKeyAsync(
@@ -142,7 +145,7 @@ public sealed class WorkflowSubmissionService : IWorkflowSubmissionClient
         }
 
         var orderedSteps = definition.Steps.OrderBy(s => s.StepOrder).ToList();
-        var pendingCountsCache = await LoadPendingCountsAsync(ct);
+        var pendingCountsCache = await _assigneeResolver.LoadPendingCountsAsync(ct);
 
         var directAssigneeIds = orderedSteps
             .Where(s => s.AssigneeType == AssigneeType.User && s.AssigneeUserId.HasValue && s.AssigneeUserId.Value != Guid.Empty)
@@ -160,7 +163,11 @@ public sealed class WorkflowSubmissionService : IWorkflowSubmissionClient
         for (var index = 0; index < orderedSteps.Count; index++)
         {
             var stepDef = orderedSteps[index];
-            var assigneeUserId = await ResolveAssigneeUserIdAsync(stepDef, pendingCountsCache, directUsersById, ct);
+            var assigneeUserId = await _assigneeResolver.ResolveAssigneeUserIdAsync(
+                stepDef,
+                pendingCountsCache,
+                directUsersById,
+                ct);
             var isFirstStep = index == 0;
 
             if (isFirstStep)
@@ -328,70 +335,6 @@ public sealed class WorkflowSubmissionService : IWorkflowSubmissionClient
         }
 
         await _dbContext.SaveChangesAsync(ct);
-    }
-
-    private async Task<Dictionary<Guid, int>> LoadPendingCountsAsync(CancellationToken ct)
-    {
-        return await _dbContext.WorkflowStepInstances
-            .AsNoTracking()
-            .Where(s => s.Status == WorkflowStepStatus.Pending)
-            .GroupBy(s => s.AssigneeUserId)
-            .Select(g => new { UserId = g.Key, Count = g.Count() })
-            .ToDictionaryAsync(x => x.UserId, x => x.Count, ct);
-    }
-
-    private async Task<Guid> ResolveAssigneeUserIdAsync(
-        WorkflowStepDefinition stepDef,
-        Dictionary<Guid, int> pendingCounts,
-        IReadOnlyDictionary<Guid, DirectoryUserSummary> directUsersById,
-        CancellationToken ct)
-    {
-        if (stepDef.AssigneeType == AssigneeType.User)
-        {
-            if (!stepDef.AssigneeUserId.HasValue || stepDef.AssigneeUserId.Value == Guid.Empty)
-            {
-                throw new UnprocessableEntityException(
-                    $"Bước duyệt '{stepDef.Name}' chưa chỉ định người duyệt cụ thể.",
-                    [$"AssigneeUserId của bước {stepDef.StepOrder} đang trống."]);
-            }
-
-            if (_userDirectoryLookup != null
-                && (!directUsersById.TryGetValue(stepDef.AssigneeUserId.Value, out var directUser) || !directUser.IsActive))
-            {
-                throw new UnprocessableEntityException(
-                    $"Người duyệt được chỉ định cho bước '{stepDef.Name}' không tồn tại hoặc đang bị vô hiệu hóa.",
-                    [$"AssigneeUserId={stepDef.AssigneeUserId.Value} không hợp lệ hoặc không còn hoạt động."]);
-            }
-
-            return stepDef.AssigneeUserId.Value;
-        }
-
-        if (!stepDef.AssigneeRoleId.HasValue || !stepDef.AssigneeDepartmentId.HasValue || _userDirectoryLookup == null)
-        {
-            throw new UnprocessableEntityException(
-                $"Bước duyệt '{stepDef.Name}' thiếu cấu hình vai trò/phòng ban hoặc dịch vụ tra cứu nhân sự.",
-                [$"Không thể phân công người duyệt cho bước {stepDef.StepOrder}."]);
-        }
-
-        var candidates = await _userDirectoryLookup.GetActiveUsersByRoleAndDepartmentAsync(
-            stepDef.AssigneeRoleId.Value,
-            stepDef.AssigneeDepartmentId.Value,
-            ct);
-
-        if (candidates.Count == 0)
-        {
-            throw new UnprocessableEntityException(
-                $"Bước duyệt '{stepDef.Name}' không có nhân sự phù hợp đang hoạt động để phân công.",
-                [$"Không tìm thấy người dùng active thuộc Role={stepDef.AssigneeRoleId} và Department={stepDef.AssigneeDepartmentId}."]);
-        }
-
-        // Điểm 3 Sprint 2: Least Loaded (ít bước Pending nhất), tie-break theo Username ASC.
-        var chosen = candidates
-            .OrderBy(u => pendingCounts.GetValueOrDefault(u.Id, 0))
-            .ThenBy(u => u.Username, StringComparer.OrdinalIgnoreCase)
-            .First();
-
-        return chosen.Id;
     }
 
     private static string? NormalizeIdempotencyKey(string? idempotencyKey)

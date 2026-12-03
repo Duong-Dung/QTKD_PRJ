@@ -75,4 +75,9 @@ public interface IUserDirectoryLookup
     Task<Guid?> ResolveValidActorOrDefaultAsync(
         Guid? preferredUserId,
         CancellationToken ct = default);
+
+    Task<(string? RoleName, string? DepartmentName)> GetRoleAndDepartmentNamesAsync(
+        Guid roleId,
+        Guid departmentId,
+        CancellationToken ct = default) => Task.FromResult<(string?, string?)>((null, null));
 }

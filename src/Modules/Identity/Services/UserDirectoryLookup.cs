@@ -96,4 +96,24 @@ public sealed class UserDirectoryLookup : IUserDirectoryLookup
 
         return fallbackUserId;
     }
+
+    public async Task<(string? RoleName, string? DepartmentName)> GetRoleAndDepartmentNamesAsync(
+        Guid roleId,
+        Guid departmentId,
+        CancellationToken ct = default)
+    {
+        var roleName = await _dbContext.Roles
+            .AsNoTracking()
+            .Where(r => r.Id == roleId)
+            .Select(r => string.IsNullOrWhiteSpace(r.Name) ? r.Code : $"{r.Name} ({r.Code})")
+            .FirstOrDefaultAsync(ct);
+
+        var departmentName = await _dbContext.Departments
+            .AsNoTracking()
+            .Where(d => d.Id == departmentId)
+            .Select(d => string.IsNullOrWhiteSpace(d.Name) ? d.Code : $"{d.Name} ({d.Code})")
+            .FirstOrDefaultAsync(ct);
+
+        return (roleName, departmentName);
+    }
 }
