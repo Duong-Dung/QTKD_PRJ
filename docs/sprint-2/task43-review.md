@@ -8,13 +8,13 @@ PostgreSQL **18.6** thật trên Windows, cụm test riêng tại loopback port 
 
 | Nhóm | Test | Kết quả |
 |---|---|---|
-| PostgreSQL thật | `WorkflowConfigurationPostgresTests` | 9/9 đạt |
-| HTTP + EF InMemory | `WorkflowConfigurationApiTests` | 34/34 đạt |
+| PostgreSQL thật | `WorkflowConfigurationPostgresTests` | 10/10 đạt |
+| HTTP + EF InMemory | `WorkflowConfigurationApiTests` | 42/42 đạt |
 | Service + EF InMemory, giả lập exception DB | `WorkflowConfigurationServiceTests` | 3/3 đạt; không phải kiểm chứng constraint/rollback thật |
 | Metadata EF/Npgsql, không kết nối DB | `WorkflowSchemaUnitTests`, `WorkflowSchemaTests` | 5 + 3 đạt |
-| Toàn solution, bao gồm các nhóm trên | Unit 203 + integration 89 | 292/292 đạt, không skip khi bật PostgreSQL |
+| Toàn solution, bao gồm các nhóm trên | Unit 203 + integration 98 | 301/301 đạt, không skip khi bật PostgreSQL |
 
-Chín test PostgreSQL thật:
+Mười test PostgreSQL thật:
 
 1. `Migrations_ApplyCleanly_AndLiveWorkflowSchemaMatchesModel`: chạy migration từ database trống; không còn migration/model change pending; đối chiếu cột, kiểu, nullability, index, predicate, CHECK và FK của sáu bảng Workflow với model EF.
 2. `UpdateActiveDefinition_IsAtomic_AndPreservesRunningInstanceAndOldSteps`: sửa bản Active, thêm/xóa/đổi thứ tự bước; chỉ một bản Active; instance đang chạy và step cũ giữ nguyên tham chiếu; sửa lại bản cũ trả 409.
@@ -23,8 +23,9 @@ Chín test PostgreSQL thật:
 5. `ConcurrentCreates_SameCode_UniqueCodeVersionReturns409`: hai request đồng thời cùng code/version, một 201 và một 409; chỉ một dòng được lưu.
 6. `ConcurrentUpdates_SameVersion_XminPreventsLostUpdate`: hai request cùng đọc một phiên bản rồi đồng thời UPDATE; một 200, một 409 từ optimistic concurrency `xmin`; chỉ có version 1 và 2.
 7. `DatabaseConstraints_RejectInvalidRowsWithoutApiPrechecks`: SQL trực tiếp kiểm chứng unique code/version, unique Active, unique thứ tự bước, CHECK version và CHECK cấu hình assignee; không dựa vào validation của service.
-8. `CountAssignees_UsesRealIdentityJoins_AndReturnsWarningsForEmptyGroup`: truy vấn Role + Department thật, loại user khóa, cảnh báo nhóm rỗng.
+8. `CountAssignees_UsesRealIdentityJoins_AndGetWarnsAfterPersonnelChange`: truy vấn Role + Department thật, loại user khóa; chặn lưu nhóm rỗng, lưu khi có nhân sự, rồi khóa nhân sự để kiểm tra count=0 và warnings trên GET danh sách/chi tiết.
 9. `HttpContract_Enforces401_403_400_404_AndReturnsDefinitionList`: HTTP auth, quyền, validation mã quá 50 ký tự, not-found và danh sách.
+10. `MissingAssignees_PostAndPut_ActiveAndInactive_Return400WithoutAnyWrites`: kiểm tra tám tổ hợp POST/PUT × active/inactive × User/Role + Department với nhiều bước thiếu người duyệt, trả 400 nêu rõ từng bước và không ghi definition/bước/version; kiểm tra riêng PUT không làm thay đổi Active, xmin và UpdatedAt của bản Active hiện tại.
 
 Các test đồng thời dùng barrier trước SaveChanges để buộc hai request vượt qua precheck trước khi ghi, không dựa vào thời gian sleep. Interceptor chỉ được đăng ký trong fixture test.
 
@@ -39,7 +40,7 @@ dotnet test --no-restore
 dotnet build --no-restore
 ```
 
-Không có biến `TASK43_POSTGRES_CONNECTION` thì chín test PostgreSQL được đánh dấu skip rõ ràng, không tự chuyển sang InMemory. PostgreSQL 16 trong Docker Compose chưa được chạy ở review này; Docker daemon không hoạt động.
+Không có biến `TASK43_POSTGRES_CONNECTION` thì mười test PostgreSQL được đánh dấu skip rõ ràng, không tự chuyển sang InMemory. PostgreSQL 16 trong Docker Compose chưa được chạy ở review này; Docker daemon không hoạt động.
 
 ## EF Core và endpoint info
 
@@ -54,9 +55,9 @@ Restore trong sandbox dùng config tạm không có nguồn mạng và các pack
 Chi tiết được ghi trong `task38-44-ui-api-contract.md`:
 
 - Form tạo mã đang cho 100 ký tự, API và DB là 50; cần chỉnh form về 50.
-- Chốt lại việc UI chặn lưu `count=0` trong khi TASK-43 cho lưu nhóm Role + Department hợp lệ kèm cảnh báo.
+- Đã đồng bộ quy tắc Sprint 2: POST/PUT trả 400 nếu bất kỳ bước nào có `count=0`, kể cả inactive. Giữ nguyên việc chặn lưu của UI; backend kiểm tra lại và nêu rõ số thứ tự/tên các bước thiếu người duyệt trong `detail` và `errors`.
 - Bổ sung type/hiển thị `warnings` và cách tải lại sau lỗi 409 do phiên bản thay đổi.
 - ID/version mới từ PUT đã được UI dùng qua `saved`, không cần tự tăng version.
 - Đính chính nhận định review trước: form hiện đã khóa code/entityType khi sửa, phù hợp backend.
 
-Không phát hiện lỗi transaction/unique/concurrency trong service qua các ca PostgreSQL đã chạy. Không sửa `WorkflowConfigurationService`, entities, DbContext, EF configurations hoặc migrations trong lượt review này.
+Không phát hiện lỗi transaction/unique/concurrency trong service qua các ca PostgreSQL đã chạy. Sau lượt review ban đầu, đã sửa riêng validation trong `WorkflowConfigurationService` để chặn count=0 trước mọi thao tác ghi theo yêu cầu Sprint 2 đã chốt; API đếm người và warnings ở GET giữ nguyên. Các test transaction, concurrency, versioning và phân quyền tiếp tục đạt. Không sửa entities, DbContext, EF configurations, migrations hoặc Frontend.

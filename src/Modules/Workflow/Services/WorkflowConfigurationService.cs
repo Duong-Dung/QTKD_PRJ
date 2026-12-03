@@ -113,24 +113,28 @@ public class WorkflowConfigurationService(WorkflowDbContext db, IdentityDbContex
         var suppliedIds = r.Steps.Where(s => s.Id.HasValue).Select(s => s.Id!.Value).ToList();
         if (suppliedIds.Distinct().Count() != suppliedIds.Count || suppliedIds.Any(stepId => old == null || !old.Steps.Any(s => s.Id == stepId)))
             Invalid("steps", "ID bước bị trùng hoặc không thuộc phiên bản đang sửa.");
-        foreach (var step in r.Steps)
+        var missingAssignees = new Dictionary<string, string[]>();
+        for (var index = 0; index < r.Steps.Count; index++)
         {
+            var step = r.Steps[index];
+            var field = $"steps[{index}]";
             if (string.IsNullOrWhiteSpace(step.Name) || step.Name.Trim().Length > 150) Invalid("steps", "Tên bước bắt buộc, tối đa 150 ký tự.");
+            var label = $"Bước {step.StepOrder} ('{step.Name.Trim()}')";
             if (!Enum.IsDefined(step.OnReject)) Invalid("onReject", "Hành động từ chối không hợp lệ.");
             ValidateAssignee(step.AssigneeType, step.AssigneeUserId, step.AssigneeRoleId, step.AssigneeDepartmentId);
-            if (step.AssigneeType == AssigneeType.User)
-            {
-                if (!await identity.Users.AnyAsync(x => x.Id == step.AssigneeUserId && x.IsActive, ct))
-                    Invalid("assigneeUserId", "Người được chỉ định không tồn tại hoặc đã bị khóa.");
-            }
-            else
+            if (step.AssigneeType == AssigneeType.RoleInDepartment)
             {
                 // Roles have no IsActive field in the current Identity schema.
-                if (!await identity.Roles.AnyAsync(x => x.Id == step.AssigneeRoleId, ct)) Invalid("assigneeRoleId", "Vai trò không tồn tại.");
+                if (!await identity.Roles.AnyAsync(x => x.Id == step.AssigneeRoleId, ct))
+                    Invalid(field + ".assigneeRoleId", label + ": vai trò không tồn tại.");
                 if (!await identity.Departments.AnyAsync(x => x.Id == step.AssigneeDepartmentId && x.IsActive, ct))
-                    Invalid("assigneeDepartmentId", "Phòng ban không tồn tại hoặc đã ngừng hoạt động.");
+                    Invalid(field + ".assigneeDepartmentId", label + ": phòng ban không tồn tại hoặc đã ngừng hoạt động.");
             }
+            if (await CountCoreAsync(step.AssigneeType, step.AssigneeUserId, step.AssigneeRoleId, step.AssigneeDepartmentId, ct) == 0)
+                missingAssignees[field + ".assignee"] = [label + ": không có người duyệt phù hợp (count = 0)."];
         }
+        if (missingAssignees.Count > 0)
+            throw new ValidationAppException(missingAssignees, string.Join(" ", missingAssignees.Values.SelectMany(x => x)));
     }
 
     private static void ValidateAssignee(AssigneeType? type, Guid? user, Guid? role, Guid? department)

@@ -268,7 +268,7 @@ public class WorkflowConfigurationPostgresTests : IClassFixture<PostgresWorkflow
     }
 
     [PostgresWorkflowFact]
-    public async Task CountAssignees_UsesRealIdentityJoins_AndReturnsWarningsForEmptyGroup()
+    public async Task CountAssignees_UsesRealIdentityJoins_AndGetWarnsAfterPersonnelChange()
     {
         Guid roleId, departmentId;
         using (var scope = fixture.Factory.Services.CreateScope())
@@ -286,7 +286,7 @@ public class WorkflowConfigurationPostgresTests : IClassFixture<PostgresWorkflow
         var step = draft["steps"]![0]!;
         step["assigneeType"] = "RoleInDepartment"; step["assigneeUserId"] = null;
         step["assigneeRoleId"] = roleId.ToString(); step["assigneeDepartmentId"] = departmentId.ToString();
-        Assert.Single((await CreateAsync(draft))["warnings"]!.AsArray());
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync(Root + "/definitions", draft)).StatusCode);
         using (var scope = fixture.Factory.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<QtkdDbContext>();
@@ -296,6 +296,86 @@ public class WorkflowConfigurationPostgresTests : IClassFixture<PostgresWorkflow
             await db.SaveChangesAsync();
         }
         Assert.Equal(2, (await client.GetFromJsonAsync<JsonObject>(query))!["count"]!.GetValue<int>());
+        var saved = await CreateAsync(draft);
+        Assert.Empty(saved["warnings"]!.AsArray());
+        using (var scope = fixture.Factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<QtkdDbContext>();
+            foreach (var user in await db.Users.Where(x => x.DepartmentId == departmentId).ToListAsync()) user.IsActive = false;
+            await db.SaveChangesAsync();
+        }
+        Assert.Equal(0, (await client.GetFromJsonAsync<JsonObject>(query))!["count"]!.GetValue<int>());
+        var detail = await client.GetFromJsonAsync<JsonObject>($"{Root}/definitions/{saved["id"]}");
+        Assert.Single(detail!["warnings"]!.AsArray());
+        var list = await client.GetFromJsonAsync<JsonArray>(Root + "/definitions");
+        Assert.Single(list!.Single(x => x!["id"]!.GetValue<string>() == saved["id"]!.GetValue<string>())!["warnings"]!.AsArray());
+    }
+
+    [PostgresWorkflowFact]
+    public async Task MissingAssignees_PostAndPut_ActiveAndInactive_Return400WithoutAnyWrites()
+    {
+        Guid departmentId, roleId;
+        using (var scope = fixture.Factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<QtkdDbContext>();
+            var department = new Department { Code = "EMPTY_" + Guid.NewGuid().ToString("N")[..10], Name = "Empty department" };
+            db.Departments.Add(department);
+            await db.SaveChangesAsync();
+            departmentId = department.Id; roleId = db.Roles.First().Id;
+        }
+        foreach (var update in new[] { false, true })
+        foreach (var active in new[] { false, true })
+        foreach (var mode in new[] { "User", "RoleInDepartment" })
+        {
+            var draft = Draft();
+            var original = update ? await CreateAsync(draft) : null;
+            var candidate = original?.DeepClone().AsObject() ?? draft;
+            candidate["isActive"] = active;
+            var missing = Draft()["steps"]![0]!.DeepClone();
+            missing["name"] = "Pháp chế"; missing["stepOrder"] = 2;
+            if (mode == "User") missing["assigneeUserId"] = Guid.NewGuid().ToString();
+            else
+            {
+                missing["assigneeType"] = mode; missing["assigneeUserId"] = null;
+                missing["assigneeRoleId"] = roleId.ToString(); missing["assigneeDepartmentId"] = departmentId.ToString();
+            }
+            candidate["steps"]!.AsArray().Add(missing);
+            var another = missing.DeepClone(); another["stepOrder"] = 3; another["name"] = "Giám đốc";
+            candidate["steps"]!.AsArray().Add(another);
+            using var scope = fixture.Factory.Services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<WorkflowDbContext>();
+            var beforeDefinitions = await db.WorkflowDefinitions.CountAsync();
+            var beforeSteps = await db.WorkflowStepDefinitions.CountAsync();
+            var response = update
+                ? await client.PutAsJsonAsync($"{Root}/definitions/{original!["id"]}", candidate)
+                : await client.PostAsJsonAsync(Root + "/definitions", candidate);
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            var problem = (await response.Content.ReadFromJsonAsync<JsonObject>())!;
+            Assert.Contains("Bước 2 ('Pháp chế')", problem["detail"]!.GetValue<string>());
+            Assert.Contains("Bước 3 ('Giám đốc')", problem["detail"]!.GetValue<string>());
+            Assert.True(problem["errors"]!.AsObject().ContainsKey("steps[1].assignee"));
+            Assert.True(problem["errors"]!.AsObject().ContainsKey("steps[2].assignee"));
+            Assert.Equal(beforeDefinitions, await db.WorkflowDefinitions.CountAsync());
+            Assert.Equal(beforeSteps, await db.WorkflowStepDefinitions.CountAsync());
+            if (update)
+            {
+                var retained = await client.GetFromJsonAsync<JsonObject>($"{Root}/definitions/{original!["id"]}");
+                Assert.True(JsonNode.DeepEquals(original, retained));
+            }
+        }
+        // A rejected PUT must also leave an already-active definition and its xmin untouched.
+        using var verify = fixture.Factory.Services.CreateScope();
+        var context = verify.ServiceProvider.GetRequiredService<WorkflowDbContext>();
+        var current = await context.WorkflowDefinitions.AsNoTracking().FirstAsync(x => x.EntityType == WorkflowEntityType.Contract && x.IsActive);
+        var invalidUpdate = Draft();
+        invalidUpdate["id"] = current.Id.ToString(); invalidUpdate["code"] = current.Code;
+        invalidUpdate["entityType"] = "Contract"; invalidUpdate["version"] = current.Version; invalidUpdate["isActive"] = false;
+        invalidUpdate["steps"]![0]!["assigneeUserId"] = Guid.NewGuid().ToString();
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PutAsJsonAsync($"{Root}/definitions/{current.Id}", invalidUpdate)).StatusCode);
+        var after = await context.WorkflowDefinitions.AsNoTracking().SingleAsync(x => x.Id == current.Id);
+        Assert.True(after.IsActive);
+        Assert.Equal(current.RowVersion, after.RowVersion);
+        Assert.Equal(current.UpdatedAt, after.UpdatedAt);
     }
 
     [PostgresWorkflowFact]

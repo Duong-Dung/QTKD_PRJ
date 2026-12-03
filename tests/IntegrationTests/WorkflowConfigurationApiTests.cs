@@ -215,7 +215,7 @@ public class WorkflowConfigurationApiTests : IClassFixture<QtkdWebApplicationFac
     }
 
     [Fact]
-    public async Task Count_ExcludesLockedUsers_AndEmptyGroupCanBeSavedWithWarning()
+    public async Task Count_ExcludesLockedUsers_BlocksEmptyGroup_AndGetWarnsAfterPersonnelChange()
     {
         Guid roleId, departmentId, lockedId;
         using (var scope = factory.Services.CreateScope())
@@ -244,8 +244,7 @@ public class WorkflowConfigurationApiTests : IClassFixture<QtkdWebApplicationFac
         step["assigneeType"] = "RoleInDepartment";
         step["assigneeUserId"] = null;
         step["assigneeRoleId"] = roleId.ToString(); step["assigneeDepartmentId"] = departmentId.ToString();
-        var saved = await CreateAsync(draft);
-        Assert.Single(saved["warnings"]!.AsArray());
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync(Root + "/definitions", draft)).StatusCode);
         using (var scope = factory.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<QtkdDbContext>();
@@ -255,10 +254,76 @@ public class WorkflowConfigurationApiTests : IClassFixture<QtkdWebApplicationFac
         }
         Assert.Equal(2, await Count(groupQuery));
         draft["code"] = "WF_" + Guid.NewGuid().ToString("N");
-        Assert.Empty((await CreateAsync(draft))["warnings"]!.AsArray());
+        var saved = await CreateAsync(draft);
+        Assert.Empty(saved["warnings"]!.AsArray());
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<QtkdDbContext>();
+            foreach (var user in await db.Users.Where(x => x.DepartmentId == departmentId).ToListAsync()) user.IsActive = false;
+            await db.SaveChangesAsync();
+        }
+        Assert.Equal(0, await Count(groupQuery));
+        var detail = await client.GetFromJsonAsync<JsonObject>($"{Root}/definitions/{saved["id"]}");
+        Assert.Single(detail!["warnings"]!.AsArray());
+        var list = await client.GetFromJsonAsync<JsonArray>(Root + "/definitions");
+        Assert.Single(list!.Single(x => x!["id"]!.GetValue<string>() == saved["id"]!.GetValue<string>())!["warnings"]!.AsArray());
         step["assigneeType"] = "User"; step["assigneeUserId"] = lockedId.ToString();
         step["assigneeRoleId"] = null; step["assigneeDepartmentId"] = null;
         Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync(Root + "/definitions", draft)).StatusCode);
+    }
+
+    [Theory]
+    [InlineData(false, false, "User")]
+    [InlineData(false, true, "User")]
+    [InlineData(true, false, "User")]
+    [InlineData(true, true, "User")]
+    [InlineData(false, false, "RoleInDepartment")]
+    [InlineData(false, true, "RoleInDepartment")]
+    [InlineData(true, false, "RoleInDepartment")]
+    [InlineData(true, true, "RoleInDepartment")]
+    public async Task MissingAssignees_PostAndPut_Return400WithoutSaving(bool update, bool active, string mode)
+    {
+        var draft = Draft();
+        JsonObject? original = update ? await CreateAsync(draft) : null;
+        var candidate = original?.DeepClone().AsObject() ?? draft;
+        candidate["isActive"] = active;
+        var missing = Draft()["steps"]![0]!.DeepClone();
+        missing["name"] = "Pháp chế";
+        missing["stepOrder"] = 2;
+        if (mode == "User") missing["assigneeUserId"] = Guid.NewGuid().ToString();
+        else
+        {
+            using var scope = factory.Services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<QtkdDbContext>();
+            var department = new Department { Code = "EMPTY_" + Guid.NewGuid().ToString("N")[..10], Name = "Empty" };
+            db.Departments.Add(department);
+            await db.SaveChangesAsync();
+            missing["assigneeType"] = mode; missing["assigneeUserId"] = null;
+            missing["assigneeRoleId"] = db.Roles.First().Id.ToString();
+            missing["assigneeDepartmentId"] = department.Id.ToString();
+        }
+        candidate["steps"]!.AsArray().Add(missing);
+        // Report every empty step, even when earlier steps are valid.
+        var another = missing.DeepClone(); another["stepOrder"] = 3; another["name"] = "Giám đốc";
+        candidate["steps"]!.AsArray().Add(another);
+        var response = update
+            ? await client.PutAsJsonAsync($"{Root}/definitions/{original!["id"]}", candidate)
+            : await client.PostAsJsonAsync(Root + "/definitions", candidate);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var problem = (await response.Content.ReadFromJsonAsync<JsonObject>())!;
+        Assert.Contains("Bước 2 ('Pháp chế')", problem["detail"]!.GetValue<string>());
+        Assert.Contains("Bước 3 ('Giám đốc')", problem["detail"]!.GetValue<string>());
+        Assert.True(problem["errors"]!.AsObject().ContainsKey("steps[1].assignee"));
+        Assert.True(problem["errors"]!.AsObject().ContainsKey("steps[2].assignee"));
+        using var verify = factory.Services.CreateScope();
+        var context = verify.ServiceProvider.GetRequiredService<WorkflowDbContext>();
+        var code = candidate["code"]!.GetValue<string>();
+        Assert.Equal(update ? 1 : 0, await context.WorkflowDefinitions.CountAsync(x => x.Code == code));
+        if (update)
+        {
+            var retained = await client.GetFromJsonAsync<JsonObject>($"{Root}/definitions/{original!["id"]}");
+            Assert.True(JsonNode.DeepEquals(original, retained));
+        }
     }
 
     [Theory]

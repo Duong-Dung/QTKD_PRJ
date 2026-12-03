@@ -214,6 +214,7 @@ Validation tối thiểu:
 - Người xử lý đúng theo `assigneeType` như mô tả trên.
 - Không có hơn một definition `isActive=true` cho cùng `entityType`. Trả `409 Conflict` nếu vi phạm hoặc nếu unique index chặn kích hoạt trùng.
 - Kiểm tra user cụ thể tồn tại/đang hoạt động; role tồn tại; department tồn tại/đang hoạt động. Role hiện không có trường `isActive` trong schema Identity.
+- Mọi bước phải có ít nhất một người duyệt phù hợp (`count > 0`). POST/PUT trả **400 và không lưu** nếu bất kỳ bước nào có `count = 0`, áp dụng cả `isActive=true` và `isActive=false`, cho cả User cụ thể và Role + Department. Validation chạy trước thao tác ghi nên không tạo phiên bản/bước mới hoặc tắt bản Active cũ khi bị từ chối.
 
 Trả `200 OK` và definition đầy đủ sau cập nhật. Với lỗi validation, trả `400` kèm `errors` hoặc `detail`; form hiển thị nguyên nhân ngay tại form.
 
@@ -240,7 +241,21 @@ hoặc:
 
 Backend trả dạng `{ "count": N }`. Đếm user đang hoạt động phù hợp với tiêu chí. Với người cụ thể, trả `1` nếu user tồn tại/đang hoạt động, nếu không thì `0`. Với vai trò + phòng ban, đếm user hoạt động có cả vai trò và phòng ban tương ứng, phòng ban phải đang hoạt động. Thiếu query bắt buộc, GUID sai hoặc kết hợp hai cách giao người trả `400`.
 
-**Khác biệt yêu cầu còn tồn tại:** Khi `count=0`, TASK-44 và mục 1/điểm 4 của `sprint2-approval-and-ui-spec.md` đang chặn lưu trên giao diện. Sprint Plan TASK-43 yêu cầu cảnh báo và không chặn lưu cấu hình hợp lệ theo Role + Department khi chưa có nhân sự. Backend thực hiện yêu cầu TASK-43: vẫn lưu và trả `warnings`; user cụ thể không tồn tại/đã khóa vẫn bị từ chối `400`. Không sửa Frontend trong TASK-43. Kiểm tra thiếu người tại lúc gửi duyệt (`422`) thuộc TASK-46/TASK-67.
+**Quy tắc Sprint 2 đã chốt:** Backend và TASK-44 cùng chặn lưu khi `count=0`. POST/PUT trả `400 ProblemDetails`, kể cả quy trình inactive. `detail` nêu số thứ tự và tên tất cả các bước không có người duyệt; `errors` dùng chỉ số mảng bắt đầu từ 0, ví dụ `steps[1].assignee`. Frontend hiện đọc `detail` hoặc các phần tử `errors`, không cần đổi request/response để hiển thị lỗi.
+
+Ví dụ khi bước 2 không có người duyệt:
+
+```json
+{
+  "status": 400,
+  "detail": "Bước 2 ('Pháp chế'): không có người duyệt phù hợp (count = 0).",
+  "errors": {
+    "steps[1].assignee": ["Bước 2 ('Pháp chế'): không có người duyệt phù hợp (count = 0)."]
+  }
+}
+```
+
+API đếm người giữ nguyên hành vi, bao gồm trả `{ "count": 0 }` với `200` khi truy vấn hợp lệ nhưng không có người phù hợp. GET danh sách/chi tiết vẫn trả `warnings` khi nhân sự thay đổi sau lần lưu hợp lệ (ví dụ người duyệt bị khóa, chuyển phòng ban hoặc gỡ vai trò); GET không bị chặn bởi validation POST/PUT. Kiểm tra thiếu người tại lúc gửi duyệt (`422`) thuộc TASK-46/TASK-67.
 
 ### Quyền truy cập
 
@@ -251,7 +266,7 @@ Backend trả dạng `{ "count": N }`. Đếm user đang hoạt động phù h�
 ### Các điểm cần phối hợp TASK-44 sau review TASK-43
 
 - Mã quy trình có giới hạn **50 ký tự**, khớp DTO, EF configuration và cột `varchar(50)`. Form tạo hiện dùng `maxLength={100}`; cần chỉnh về 50 ở TASK-44. Backend trả `400` nếu quá dài, không mở rộng schema để khớp giá trị 100.
-- Thống nhất lại chính sách `count=0` nêu trên. Nếu theo Sprint Plan TASK-43 thì form cần chuyển từ chặn lưu sang cảnh báo cho cấu hình Role + Department hợp lệ nhưng chưa có nhân sự.
+- Chính sách `count=0` đã đồng bộ: giữ nguyên hành vi chặn lưu trên TASK-44; backend kiểm tra lại khi POST/PUT, kể cả khi số đếm trên UI đã cũ.
 - Bổ sung `warnings: {stepOrder: number; detail: string}[]` vào kiểu response và hiển thị cảnh báo server; type hiện tại chưa khai báo trường này. Giao diện đếm người chỉ phản ánh thời điểm gọi API, nhân sự có thể thay đổi trước khi lưu.
 - Khi nhận `409` do phiên bản mới/cập nhật đồng thời, cần cho tải lại danh sách trước lần sửa tiếp. Hiện form chỉ hiện lỗi; không có thao tác tải lại riêng.
 - PUT trả ID/version mới: code hiện tại dùng `saved` để thay dòng cũ, gán lại `selectedDefinition` và `draft`, đã tương thích; không cần tự tăng version phía client.
