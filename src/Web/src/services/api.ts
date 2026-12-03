@@ -3,8 +3,10 @@ import type {
   CustomerDto,
   LoginResponse,
   PagedResult,
+  RoleDto,
   UserDto,
 } from "../types/identity";
+import type { WorkflowDefinitionDto } from "../types/workflow";
 
 const API_BASE_URL = (
   import.meta.env.VITE_API_BASE_URL ?? "http://localhost:5210"
@@ -177,6 +179,88 @@ export function getCurrentUser() {
 
 export function getUsers() {
   return apiRequest<UserDto[]>("/api/v1/identity/users");
+}
+
+export function getRoles() {
+  return apiRequest<RoleDto[]>("/api/v1/identity/roles");
+}
+
+export function createUser(input: {
+  username: string;
+  fullName: string;
+  email: string;
+  phone?: string;
+  temporaryPassword?: string;
+  departmentId: string;
+  roleCodes: string[];
+}) {
+  return apiRequest<UserDto>("/api/v1/identity/users", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function updateUserProfile(
+  id: string,
+  input: { fullName: string; email: string; phone?: string },
+) {
+  return apiRequest<UserDto>(`/api/v1/identity/users/${id}`, {
+    method: "PUT",
+    body: JSON.stringify(input),
+  });
+}
+
+export function updateUserDepartment(id: string, departmentId: string) {
+  return apiRequest<UserDto>(`/api/v1/identity/users/${id}/department`, {
+    method: "PUT",
+    body: JSON.stringify({ departmentId }),
+  });
+}
+
+export function updateUserRoles(id: string, roleCodes: string[]) {
+  return apiRequest<UserDto>(`/api/v1/identity/users/${id}/roles`, {
+    method: "PUT",
+    body: JSON.stringify({ roleCodes }),
+  });
+}
+
+export function updateUserStatus(id: string, isActive: boolean, reason?: string) {
+  return apiRequest<UserDto>(`/api/v1/identity/users/${id}/status`, {
+    method: "PUT",
+    body: JSON.stringify({ isActive, reason }),
+  });
+}
+
+export function getWorkflowDefinitions() {
+  return apiRequest<WorkflowDefinitionDto[]>("/api/v1/workflow/definitions");
+}
+
+export function saveWorkflowDefinition(
+  definition: WorkflowDefinitionDto,
+  isNew: boolean,
+) {
+  const path = isNew
+    ? "/api/v1/workflow/definitions"
+    : `/api/v1/workflow/definitions/${definition.id}`;
+  return apiRequest<WorkflowDefinitionDto>(path, {
+    method: isNew ? "POST" : "PUT",
+    body: JSON.stringify(definition),
+  });
+}
+
+export function getWorkflowAssigneeCount(query: {
+  assigneeType: "User" | "RoleInDepartment";
+  userId?: string;
+  roleId?: string;
+  departmentId?: string;
+}) {
+  const params = new URLSearchParams({ assigneeType: query.assigneeType });
+  if (query.userId) params.set("userId", query.userId);
+  if (query.roleId) params.set("roleId", query.roleId);
+  if (query.departmentId) params.set("departmentId", query.departmentId);
+  return apiRequest<number | { count: number }>(
+    `/api/v1/workflow/count-assignees?${params.toString()}`,
+  );
 }
 
 export function getCustomers(searchTerm: string, pageIndex: number) {

@@ -6,6 +6,7 @@ import { Icon } from "./Icon";
 import DashboardPage from "../pages/DashboardPage";
 import CustomersPage from "../pages/CustomersPage";
 import UsersPage from "../pages/UsersPage";
+import WorkflowConfigurationPage from "../pages/WorkflowConfigurationPage";
 import ProfilePage from "../pages/ProfilePage";
 import ContractsPage from "../pages/ContractsPage";
 
@@ -492,12 +493,20 @@ export default function AppShell() {
             />
             <Route path="/contracts" element={<ContractsPage />} />
             <Route path="/users" element={<UsersPage />} />
+            <Route
+              path="/workflows"
+              element={<WorkflowConfigurationPage />}
+            />
             {visibleMenu
               .filter(
                 (item) =>
-                  !["overview", "customers", "contracts", "users"].includes(
-                    item.id,
-                  ),
+                  ![
+                    "overview",
+                    "customers",
+                    "contracts",
+                    "users",
+                    "workflows",
+                  ].includes(item.id),
               )
               .map((item) => (
                 <Route

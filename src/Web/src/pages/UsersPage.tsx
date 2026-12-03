@@ -1,216 +1,354 @@
-import { useEffect, useState } from "react";
-import { ApiError, getUsers } from "../services/api";
-import type { UserDto } from "../types/identity";
-import { Icon } from "../components/Icon";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { ApiError, createUser, getRoles, getUsers, updateUserDepartment, updateUserProfile, updateUserRoles, updateUserStatus } from "../services/api";
+import type { DepartmentDto, RoleDto, UserDto } from "../types/identity";
 
-const roleLabels: Record<string, { label: string; badge: string }> = {
-  ADMIN: {
-    label: "Quản trị viên",
-    badge: "bg-red-50 text-red-700 border-red-200",
-  },
-  DIRECTOR: {
-    label: "Ban Giám đốc",
-    badge: "bg-purple-50 text-purple-700 border-purple-200",
-  },
-  MANAGER: {
-    label: "Trưởng phòng",
-    badge: "bg-blue-50 text-blue-700 border-blue-200",
-  },
-  STAFF: {
-    label: "Chuyên viên",
-    badge: "bg-emerald-50 text-emerald-700 border-emerald-200",
-  },
+type UserForm = {
+  username: string;
+  fullName: string;
+  email: string;
+  phone: string;
+  temporaryPassword: string;
+  departmentId: string;
+  roleCodes: string[];
 };
+
+const emptyForm: UserForm = {
+  username: "",
+  fullName: "",
+  email: "",
+  phone: "",
+  temporaryPassword: "",
+  departmentId: "",
+  roleCodes: ["STAFF"],
+};
+
+function getErrorMessage(error: unknown) {
+  return error instanceof ApiError ? error.message : "Đã xảy ra lỗi. Vui lòng thử lại.";
+}
 
 export default function UsersPage() {
   const [users, setUsers] = useState<UserDto[]>([]);
+  const [roles, setRoles] = useState<RoleDto[]>([]);
   const [search, setSearch] = useState("");
-  const [error, setError] = useState("");
+  const [departmentFilter, setDepartmentFilter] = useState("");
+  const [statusFilter, setStatusFilter] = useState("all");
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [editorOpen, setEditorOpen] = useState(false);
+  const [editingUser, setEditingUser] = useState<UserDto | null>(null);
+  const [form, setForm] = useState<UserForm>(emptyForm);
+  const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState("");
+
+  const departments = useMemo(() => {
+    const available = new Map<string, DepartmentDto>();
+    users.forEach((user) => {
+      if (user.department) available.set(user.department.id, user.department);
+    });
+    return [...available.values()].sort((a, b) => a.name.localeCompare(b.name, "vi"));
+  }, [users]);
+
+  async function loadUsers() {
+    setLoading(true);
+    try {
+      const result = await getUsers();
+      setUsers(result);
+      setError("");
+    } catch (requestError) {
+      setError(getErrorMessage(requestError));
+    } finally {
+      setLoading(false);
+    }
+  }
 
   useEffect(() => {
     let active = true;
-    getUsers()
-      .then((result) => {
-        if (active) {
-          setUsers(result);
-          setError("");
-        }
+    Promise.all([getUsers(), getRoles()])
+      .then(([userResult, roleResult]) => {
+        if (!active) return;
+        setUsers(userResult);
+        setRoles(roleResult);
+        setError("");
       })
       .catch((requestError: unknown) => {
-        if (active) {
-          setError(
-            requestError instanceof ApiError
-              ? requestError.message
-              : "Không thể tải danh sách người dùng.",
-          );
-        }
+        if (active) setError(getErrorMessage(requestError));
       })
       .finally(() => {
         if (active) setLoading(false);
       });
-
     return () => {
       active = false;
     };
   }, []);
 
-  const filteredUsers = users.filter((u) => {
-    const term = search.toLowerCase();
-    return (
-      u.fullName.toLowerCase().includes(term) ||
-      u.email.toLowerCase().includes(term) ||
-      u.username.toLowerCase().includes(term) ||
-      (u.department?.name && u.department.name.toLowerCase().includes(term))
-    );
+  const filteredUsers = users.filter((user) => {
+    const term = search.trim().toLocaleLowerCase("vi");
+    const matchesSearch =
+      !term ||
+      user.fullName.toLocaleLowerCase("vi").includes(term) ||
+      user.username.toLocaleLowerCase("vi").includes(term);
+    const matchesDepartment =
+      !departmentFilter || user.department?.id === departmentFilter;
+    const active = user.isActive !== false;
+    const matchesStatus =
+      statusFilter === "all" ||
+      (statusFilter === "active" && active) ||
+      (statusFilter === "locked" && !active);
+    return matchesSearch && matchesDepartment && matchesStatus;
   });
+
+  function openCreateForm() {
+    setEditingUser(null);
+    setForm({ ...emptyForm, departmentId: departments[0]?.id ?? "" });
+    setFormError("");
+    setEditorOpen(true);
+  }
+
+  function openEditForm(user: UserDto) {
+    setEditingUser(user);
+    setForm({
+      username: user.username,
+      fullName: user.fullName,
+      email: user.email,
+      phone: user.phone ?? "",
+      temporaryPassword: "",
+      departmentId: user.department?.id ?? "",
+      roleCodes: [...user.roles],
+    });
+    setFormError("");
+    setEditorOpen(true);
+  }
+
+  function toggleRole(roleCode: string) {
+    setForm((current) => ({
+      ...current,
+      roleCodes: current.roleCodes.includes(roleCode)
+        ? current.roleCodes.filter((code) => code !== roleCode)
+        : [...current.roleCodes, roleCode],
+    }));
+  }
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setFormError("");
+    if (!form.departmentId) {
+      setFormError("Chưa có phòng ban để chọn. Cần API danh mục phòng ban.");
+      return;
+    }
+    if (form.roleCodes.length === 0) {
+      setFormError("Người dùng phải có ít nhất một vai trò.");
+      return;
+    }
+
+    setSaving(true);
+    try {
+      if (!editingUser) {
+        await createUser({
+          username: form.username.trim(),
+          fullName: form.fullName.trim(),
+          email: form.email.trim(),
+          phone: form.phone.trim() || undefined,
+          temporaryPassword: form.temporaryPassword || undefined,
+          departmentId: form.departmentId,
+          roleCodes: form.roleCodes,
+        });
+      } else {
+        if (
+          form.fullName.trim() !== editingUser.fullName ||
+          form.email.trim() !== editingUser.email ||
+          form.phone.trim() !== (editingUser.phone ?? "")
+        ) {
+          await updateUserProfile(editingUser.id, {
+            fullName: form.fullName.trim(),
+            email: form.email.trim(),
+            phone: form.phone.trim() || undefined,
+          });
+        }
+        if (form.departmentId !== editingUser.department?.id) {
+          await updateUserDepartment(editingUser.id, form.departmentId);
+        }
+        if (
+          form.roleCodes.length !== editingUser.roles.length ||
+          form.roleCodes.some((code) => !editingUser.roles.includes(code))
+        ) {
+          await updateUserRoles(editingUser.id, form.roleCodes);
+        }
+      }
+      setEditorOpen(false);
+      await loadUsers();
+    } catch (requestError) {
+      setFormError(getErrorMessage(requestError));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function toggleUserStatus(user: UserDto) {
+    const isActive = user.isActive !== false;
+    const action = isActive ? "khóa" : "mở khóa";
+    if (!window.confirm(`Bạn có chắc muốn ${action} tài khoản ${user.username}?`)) return;
+    const reason = isActive
+      ? window.prompt("Lý do khóa tài khoản (không bắt buộc):") ?? ""
+      : "";
+    try {
+      await updateUserStatus(user.id, !isActive, reason || undefined);
+      await loadUsers();
+    } catch (requestError) {
+      setError(getErrorMessage(requestError));
+    }
+  }
 
   return (
     <div className="space-y-6 animate-fadeIn">
-      {/* Header section */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <div className="flex items-center gap-2 text-xs font-semibold text-[#4B5563] uppercase tracking-wider">
-            <span>HỆ THỐNG ABC LOGISTICS</span>
-            <span>•</span>
-            <span className="text-[#2563EB]">QUẢN TRỊ TÀI KHOẢN RBAC</span>
-          </div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold text-[#111827] tracking-tight mt-1">
-            Người dùng &amp; Phân quyền
-          </h1>
-          <p className="text-xs sm:text-sm text-[#4B5563] mt-1">
-            Danh sách nhân sự, phân bổ phòng ban và vai trò quyền hạn chuẩn RBAC.
+          <p className="text-xs font-semibold uppercase tracking-wider text-blue-700">
+            Quản trị hệ thống
+          </p>
+          <h1 className="mt-1 text-2xl font-extrabold text-slate-900">Người dùng</h1>
+          <p className="mt-1 text-sm text-slate-600">
+            Tìm kiếm, phân phòng ban, quản lý vai trò và trạng thái tài khoản.
           </p>
         </div>
+        <button
+          type="button"
+          onClick={openCreateForm}
+          className="rounded-lg bg-blue-800 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-900"
+        >
+          + Tạo người dùng
+        </button>
+      </header>
 
-        <div className="flex items-center gap-3">
-          <span className="px-3.5 py-1.5 rounded-lg bg-white border border-[#E5E7EB] shadow-sm text-xs font-semibold text-[#111827]">
-            Tổng cộng: <strong className="text-[#1E3A8A]">{users.length}</strong> tài khoản
-          </span>
-        </div>
-      </div>
+      {error && <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</div>}
 
-      {/* Search Toolbar */}
-      <div className="bg-white rounded-xl border border-[#E5E7EB] p-4 shadow-sm flex flex-col sm:flex-row items-center justify-between gap-3">
-        <div className="relative w-full sm:w-96">
-          <span className="absolute inset-y-0 left-0 pl-3.5 flex items-center text-[#9CA3AF]">
-            <Icon name="search" size={17} />
-          </span>
+      <section className="grid gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm md:grid-cols-[minmax(220px,1fr)_220px_180px_auto]">
+        <label className="text-xs font-semibold text-slate-600">
+          Tìm theo họ tên hoặc tên đăng nhập
           <input
-            type="text"
-            placeholder="Tìm theo tên, email, tên đăng nhập, phòng ban..."
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="w-full pl-10 pr-4 py-2 bg-[#F8FAFC] border border-[#E5E7EB] rounded-lg text-xs text-[#111827] placeholder-[#9CA3AF] focus:bg-white focus:outline-none focus:border-[#2563EB] focus:ring-2 focus:ring-[#2563EB]/15 transition-all"
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder="Nhập tên hoặc username"
+            className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal text-slate-900"
           />
+        </label>
+        <label className="text-xs font-semibold text-slate-600">
+          Phòng ban
+          <select value={departmentFilter} onChange={(event) => setDepartmentFilter(event.target.value)} className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal text-slate-900">
+            <option value="">Tất cả phòng ban</option>
+            {departments.map((department) => <option key={department.id} value={department.id}>{department.name}</option>)}
+          </select>
+          <span className="mt-1 block font-normal text-slate-400">Danh mục lấy từ phòng ban của nhân sự hiện có.</span>
+        </label>
+        <label className="text-xs font-semibold text-slate-600">
+          Trạng thái
+          <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal text-slate-900">
+            <option value="all">Tất cả</option>
+            <option value="active">Đang hoạt động</option>
+            <option value="locked">Đã khóa</option>
+          </select>
+        </label>
+        <div className="self-end pb-2 text-xs text-slate-500">
+          {filteredUsers.length} / {users.length} tài khoản
         </div>
+      </section>
 
-        <span className="text-xs text-[#4B5563]">
-          Hiển thị <strong>{filteredUsers.length}</strong> / {users.length} người dùng
-        </span>
-      </div>
-
-      {/* Error Banner */}
-      {error && (
-        <div className="p-4 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700 flex items-center gap-2">
-          <Icon name="activity" size={16} />
-          <span>{error}</span>
-        </div>
-      )}
-
-      {/* Table Card */}
-      <div className="bg-white rounded-xl border border-[#E5E7EB] shadow-sm overflow-hidden">
+      <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs border-collapse">
-            <thead>
-              <tr className="bg-[#1E3A8A] text-white text-[11px] font-semibold uppercase tracking-wider">
-                <th className="py-3 px-6">NHÂN SỰ</th>
-                <th className="py-3 px-4">TÊN ĐĂNG NHẬP</th>
-                <th className="py-3 px-4">PHÒNG BAN</th>
-                <th className="py-3 px-4">VAI TRÒ RBAC</th>
-                <th className="py-3 px-6 text-right">QUYỀN HẠN</th>
+          <table className="w-full min-w-[850px] text-left text-sm">
+            <thead className="bg-blue-900 text-xs uppercase tracking-wide text-white">
+              <tr>
+                <th className="px-5 py-3">Người dùng</th>
+                <th className="px-4 py-3">Tên đăng nhập</th>
+                <th className="px-4 py-3">Phòng ban</th>
+                <th className="px-4 py-3">Vai trò</th>
+                <th className="px-4 py-3">Trạng thái</th>
+                <th className="px-5 py-3 text-right">Thao tác</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#E5E7EB]">
+            <tbody className="divide-y divide-slate-100">
               {loading ? (
-                <tr>
-                  <td colSpan={5} className="py-12 text-center text-[#9CA3AF]">
-                    <div className="flex items-center justify-center gap-2">
-                      <span className="w-4 h-4 border-2 border-[#2563EB] border-t-transparent rounded-full animate-spin" />
-                      <span>Đang tải danh sách người dùng…</span>
-                    </div>
-                  </td>
-                </tr>
-              ) : filteredUsers.length > 0 ? (
-                filteredUsers.map((person) => {
-                  const roleKey = person.roles[0] ?? "STAFF";
-                  const roleInfo = roleLabels[roleKey] ?? {
-                    label: roleKey,
-                    badge: "bg-slate-50 text-slate-700 border-slate-200",
-                  };
-                  const initials = person.fullName
-                    .split(" ")
-                    .slice(-2)
-                    .map((p) => p[0])
-                    .join("")
-                    .toUpperCase();
-
-                  return (
-                    <tr
-                      key={person.id}
-                      className="hover:bg-[#EFF6FF] transition-colors"
-                    >
-                      <td className="py-3.5 px-6">
-                        <div className="flex items-center gap-3">
-                          <span className="w-8 h-8 rounded-lg bg-[#1E3A8A] text-white font-bold text-xs flex items-center justify-center shadow-sm shrink-0">
-                            {initials}
-                          </span>
-                          <div className="min-w-0">
-                            <p className="font-semibold text-[#111827] truncate">
-                              {person.fullName}
-                            </p>
-                            <p className="text-[11px] text-[#4B5563] truncate">
-                              {person.email}
-                            </p>
-                          </div>
-                        </div>
-                      </td>
-
-                      <td className="py-3.5 px-4 font-mono font-medium text-[#111827]">
-                        @{person.username}
-                      </td>
-
-                      <td className="py-3.5 px-4 text-[#4B5563] font-medium">
-                        {person.department?.name ?? "—"}
-                      </td>
-
-                      <td className="py-3.5 px-4">
-                        <span
-                          className={`inline-flex items-center text-[10px] font-semibold px-2.5 py-0.5 rounded border tracking-wide ${roleInfo.badge}`}
-                        >
-                          {roleInfo.label}
-                        </span>
-                      </td>
-
-                      <td className="py-3.5 px-6 text-right">
-                        <span className="inline-flex items-center text-xs font-semibold px-2.5 py-0.5 rounded bg-[#F3F4F6] text-[#4B5563]">
-                          {person.permissions.length} quyền
-                        </span>
-                      </td>
-                    </tr>
-                  );
-                })
-              ) : (
-                <tr>
-                  <td colSpan={5} className="py-12 text-center text-[#9CA3AF]">
-                    Không tìm thấy người dùng nào phù hợp.
-                  </td>
-                </tr>
+                <tr><td colSpan={6} className="px-5 py-12 text-center text-slate-500">Đang tải người dùng…</td></tr>
+              ) : filteredUsers.length ? filteredUsers.map((user) => {
+                const active = user.isActive !== false;
+                return (
+                  <tr key={user.id} className="hover:bg-slate-50">
+                    <td className="px-5 py-3.5">
+                      <p className="font-semibold text-slate-900">{user.fullName}</p>
+                      <p className="text-xs text-slate-500">{user.email}</p>
+                    </td>
+                    <td className="px-4 py-3.5 font-mono text-slate-700">@{user.username}</td>
+                    <td className="px-4 py-3.5 text-slate-600">{user.department?.name ?? "—"}</td>
+                    <td className="px-4 py-3.5">
+                      <div className="flex flex-wrap gap-1">{user.roles.map((code) => <span key={code} className="rounded-full bg-blue-50 px-2 py-0.5 text-xs font-medium text-blue-800">{roles.find((role) => role.code === code)?.name ?? code}</span>)}</div>
+                    </td>
+                    <td className="px-4 py-3.5">
+                      <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${active ? "bg-green-50 text-green-700" : "bg-red-50 text-red-700"}`}>
+                        {active ? "Đang hoạt động" : "Đã khóa"}
+                      </span>
+                    </td>
+                    <td className="px-5 py-3.5 text-right whitespace-nowrap">
+                      <button type="button" onClick={() => openEditForm(user)} className="mr-3 font-semibold text-blue-700 hover:underline">Sửa</button>
+                      <button type="button" onClick={() => void toggleUserStatus(user)} className={`font-semibold hover:underline ${active ? "text-red-700" : "text-green-700"}`}>
+                        {active ? "Khóa" : "Mở khóa"}
+                      </button>
+                    </td>
+                  </tr>
+                );
+              }) : (
+                <tr><td colSpan={6} className="px-5 py-12 text-center text-slate-500">Không có người dùng phù hợp.</td></tr>
               )}
             </tbody>
           </table>
         </div>
-      </div>
+      </section>
+
+      {editorOpen && (
+        <div className="fixed inset-0 z-[70] flex items-center justify-center overflow-y-auto bg-slate-950/50 p-4" role="presentation">
+          <form onSubmit={handleSubmit} className="my-auto w-full max-w-2xl space-y-4 rounded-2xl bg-white p-6 shadow-2xl" aria-labelledby="user-form-title">
+            <div className="flex items-start justify-between">
+              <div>
+                <h2 id="user-form-title" className="text-xl font-bold text-slate-900">{editingUser ? "Chỉnh sửa người dùng" : "Tạo người dùng"}</h2>
+                <p className="mt-1 text-sm text-slate-500">Các trường có dấu * là bắt buộc.</p>
+              </div>
+              <button type="button" onClick={() => setEditorOpen(false)} aria-label="Đóng" className="text-xl text-slate-500 hover:text-slate-900">×</button>
+            </div>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <label className="text-xs font-semibold text-slate-600">Tên đăng nhập *
+                <input required minLength={3} maxLength={50} pattern="[A-Za-z0-9_.]+" disabled={!!editingUser} value={form.username} onChange={(event) => setForm({ ...form, username: event.target.value })} className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm disabled:bg-slate-100" />
+              </label>
+              <label className="text-xs font-semibold text-slate-600">Họ tên *
+                <input required maxLength={150} value={form.fullName} onChange={(event) => setForm({ ...form, fullName: event.target.value })} className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+              </label>
+              <label className="text-xs font-semibold text-slate-600">Email *
+                <input required type="email" maxLength={150} value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+              </label>
+              <label className="text-xs font-semibold text-slate-600">Phòng ban *
+                <select required value={form.departmentId} onChange={(event) => setForm({ ...form, departmentId: event.target.value })} className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">
+                  <option value="">Chọn phòng ban</option>
+                  {departments.map((department) => <option key={department.id} value={department.id}>{department.name} ({department.code})</option>)}
+                </select>
+              </label>
+              {!editingUser && <label className="text-xs font-semibold text-slate-600 sm:col-span-2">Mật khẩu tạm
+                <input type="password" minLength={6} autoComplete="new-password" value={form.temporaryPassword} onChange={(event) => setForm({ ...form, temporaryPassword: event.target.value })} placeholder="Để trống dùng Password123!" className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+              </label>}
+            </div>
+            <fieldset className="space-y-2">
+              <legend className="text-xs font-semibold text-slate-600">Vai trò *</legend>
+              <div className="flex flex-wrap gap-3">
+                {roles.map((role) => <label key={role.id} className="flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm">
+                  <input type="checkbox" checked={form.roleCodes.includes(role.code)} onChange={() => toggleRole(role.code)} />
+                  {role.name} <span className="text-xs text-slate-400">{role.code}</span>
+                </label>)}
+              </div>
+            </fieldset>
+            {formError && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{formError}</p>}
+            <div className="flex justify-end gap-3 border-t border-slate-100 pt-4">
+              <button type="button" onClick={() => setEditorOpen(false)} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700">Hủy</button>
+              <button type="submit" disabled={saving} className="rounded-lg bg-blue-800 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{saving ? "Đang lưu…" : "Lưu"}</button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }
