@@ -22,6 +22,7 @@ public static class WorkflowModuleExtensions
         services.AddScoped<IWorkflowTimelineService, WorkflowTimelineService>();
         services.AddScoped<WorkflowConfigurationService>();
         services.AddScoped<WorkflowInboxService>();
+        services.AddScoped<WorkflowDecisionService>();
         services.AddAuthorization(options => options.AddPolicy("WorkflowConfigure", policy =>
             policy.RequireAuthenticatedUser().RequireAssertion(context =>
                 context.User.IsInRole("ADMIN") || context.User.HasClaim("permission", "workflow.configure"))));

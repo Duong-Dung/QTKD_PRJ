@@ -65,13 +65,13 @@ public class WorkflowConfigurationApiTests : IClassFixture<QtkdWebApplicationFac
         var info = await client.GetFromJsonAsync<JsonObject>(Root + "/info");
         var swagger = await client.GetFromJsonAsync<JsonObject>("/swagger/v1/swagger.json");
         var endpoints = info!["endpoints"]!.AsArray();
-        Assert.Equal(8, endpoints.Count);
+        Assert.Equal(11, endpoints.Count);
         foreach (var endpoint in endpoints)
         {
             var parts = endpoint!.GetValue<string>().Split(' ', 2);
             Assert.True(swagger!["paths"]![parts[1]]!.AsObject().ContainsKey(parts[0].ToLowerInvariant()), endpoint.ToJsonString());
         }
-        Assert.DoesNotContain(endpoints, x => x!.GetValue<string>().Contains("submit") || x.GetValue<string>().Contains("approve"));
+        Assert.DoesNotContain(endpoints, x => x!.GetValue<string>().Contains("submit"));
     }
 
     [Fact]

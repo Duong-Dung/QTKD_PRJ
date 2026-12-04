@@ -15,6 +15,7 @@ public static class PersistenceExtensions
         services.AddDbContext<QtkdDbContext>(options =>
             PostgresDbContextOptions.Configure(options, connectionString, "public"));
         services.AddScoped<IWorkflowDocumentSummaryLookup, WorkflowDocumentSummaryLookup>();
+        services.AddScoped<IWorkflowDecisionUnitOfWork, WorkflowDecisionUnitOfWork>();
 
         return services;
     }

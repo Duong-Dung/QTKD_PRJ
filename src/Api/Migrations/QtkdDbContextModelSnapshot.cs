@@ -1236,7 +1236,7 @@ namespace Qtkd.Api.Migrations
                         {
                             t.HasCheckConstraint("ck_workflow_step_instances_comment_required", "status NOT IN ('Rejected', 'RevisionRequested') OR (comment IS NOT NULL AND length(btrim(comment)) > 0)");
 
-                            t.HasCheckConstraint("ck_workflow_step_instances_status", "status IN ('Waiting', 'Pending', 'Approved', 'Rejected', 'RevisionRequested')");
+                            t.HasCheckConstraint("ck_workflow_step_instances_status", "status IN ('Waiting', 'Pending', 'Approved', 'Rejected', 'RevisionRequested', 'Cancelled')");
 
                             t.HasCheckConstraint("ck_workflow_step_instances_step_order", "step_order >= 1");
                         });
