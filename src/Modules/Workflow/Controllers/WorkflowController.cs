@@ -6,6 +6,7 @@ using Qtkd.BuildingBlocks.Exceptions;
 using Qtkd.BuildingBlocks.Common;
 using Qtkd.Modules.Workflow.DTOs;
 using Qtkd.Modules.Workflow.Services;
+using Qtkd.Modules.Workflow.Entities;
 
 namespace Qtkd.Modules.Workflow.Controllers;
 
@@ -17,16 +18,37 @@ public class WorkflowController : ControllerBase
     private readonly IWorkflowTimelineService _timelineService;
     private readonly WorkflowConfigurationService _configurations;
     private readonly WorkflowInboxService _inbox;
+    private readonly WorkflowDecisionService _decisions;
 
     public WorkflowController(
         IWorkflowTimelineService timelineService,
         WorkflowConfigurationService configurations,
-        WorkflowInboxService inbox)
+        WorkflowInboxService inbox,
+        WorkflowDecisionService decisions)
     {
         _timelineService = timelineService;
         _configurations = configurations;
         _inbox = inbox;
+        _decisions = decisions;
     }
+
+    [Authorize]
+    [HttpPost("{id:guid}/approve")]
+    [ProducesResponseType(typeof(WorkflowDecisionResultDto), StatusCodes.Status200OK)]
+    public async Task<IActionResult> Approve(Guid id, WorkflowDecisionRequest request, CancellationToken ct) =>
+        Ok(await _decisions.DecideAsync(id, ActorId(), WorkflowAction.Approve, request, ct));
+
+    [Authorize]
+    [HttpPost("{id:guid}/reject")]
+    [ProducesResponseType(typeof(WorkflowDecisionResultDto), StatusCodes.Status200OK)]
+    public async Task<IActionResult> Reject(Guid id, WorkflowDecisionRequest request, CancellationToken ct) =>
+        Ok(await _decisions.DecideAsync(id, ActorId(), WorkflowAction.Reject, request, ct));
+
+    [Authorize]
+    [HttpPost("{id:guid}/request-revision")]
+    [ProducesResponseType(typeof(WorkflowDecisionResultDto), StatusCodes.Status200OK)]
+    public async Task<IActionResult> RequestRevision(Guid id, WorkflowDecisionRequest request, CancellationToken ct) =>
+        Ok(await _decisions.DecideAsync(id, ActorId(), WorkflowAction.RequestRevision, request, ct));
 
     /// <summary>TASK-51: Pending steps assigned to the active JWT user; no admin bypass.</summary>
     [Authorize]
@@ -103,6 +125,9 @@ public class WorkflowController : ControllerBase
             {
                 "GET /api/v1/workflow/info",
                 "GET /api/v1/workflow/inbox",
+                "POST /api/v1/workflow/{id}/approve",
+                "POST /api/v1/workflow/{id}/reject",
+                "POST /api/v1/workflow/{id}/request-revision",
                 "GET /api/v1/workflow/{entityType}/{id}/timeline",
                 "GET /api/v1/workflow/definitions",
                 "GET /api/v1/workflow/definitions/{id}",

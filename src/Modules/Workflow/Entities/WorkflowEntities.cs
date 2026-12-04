@@ -41,7 +41,8 @@ public enum WorkflowStepStatus
     Pending,
     Approved,
     Rejected,
-    RevisionRequested
+    RevisionRequested,
+    Cancelled
 }
 
 public enum WorkflowAction

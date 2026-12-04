@@ -274,7 +274,7 @@ API đếm người giữ nguyên hành vi, bao gồm trả `{ "count": 0 }` v�
 
 ## TASK-51 / TASK-52 — Hồ sơ cần tôi xử lý
 
-Backend TASK-51 đã triển khai `GET /api/v1/workflow/inbox`; chưa triển khai Frontend TASK-52 hoặc các thao tác duyệt TASK-53. Chi tiết và cách chạy test xem [hướng dẫn TASK-51](./task51-workflow-inbox-api-guide.md).
+Backend TASK-51 đã triển khai `GET /api/v1/workflow/inbox`; chưa triển khai Frontend TASK-52. API xử lý duyệt TASK-53 được bổ sung tại mục cuối tài liệu này. Chi tiết inbox và cách chạy test xem [hướng dẫn TASK-51](./task51-workflow-inbox-api-guide.md).
 
 ### Quyền và dữ liệu được phép đọc
 
@@ -345,4 +345,59 @@ Ví dụ JSON minh họa cấu trúc; các ID workflow/step và số liệu khô
 | 401 | JWT thiếu/sai/hết hạn hoặc subject không phải UUID khác rỗng |
 | 403 | JWT còn hợp lệ nhưng tài khoản không tồn tại/đã khóa |
 
-TASK-52 dùng JWT phiên hiện tại, không gửi userId. Đổi `entityType` thì đặt lại `pageIndex=1`. Lấy badge bằng `GET /inbox?pageIndex=1&pageSize=1` không lọc loại và dùng `totalCount`, không dùng `items.length`. Chỉ thêm giao diện điều hướng/xử lý lỗi; nút approve/reject không được coi là đã có API từ TASK-51. Không có sửa Frontend trong lượt triển khai này.
+TASK-52 dùng JWT phiên hiện tại, không gửi userId. Đổi `entityType` thì đặt lại `pageIndex=1`. Lấy badge bằng `GET /inbox?pageIndex=1&pageSize=1` không lọc loại và dùng `totalCount`, không dùng `items.length`. Các nút xử lý duyệt tích hợp theo contract TASK-53 bên dưới, không thuộc API inbox TASK-51. Không có sửa Frontend trong lượt triển khai Backend.
+
+## TASK-53 / TASK-56 — Xử lý duyệt
+
+Chi tiết nghiệp vụ, transaction, migration và kiểm thử: [hướng dẫn TASK-53](./task53-workflow-decision-api-guide.md).
+
+| Endpoint | Ý nghĩa |
+|---|---|
+| `POST /api/v1/workflow/{id}/approve` | Duyệt bước hiện tại; kích hoạt bước kế hoặc hoàn tất Approved |
+| `POST /api/v1/workflow/{id}/reject` | Kết thúc Rejected, hủy các bước sau |
+| `POST /api/v1/workflow/{id}/request-revision` | Kết thúc lần gửi với RevisionRequested, hủy các bước sau; cho phép sửa/gửi instance mới qua API nghiệp vụ |
+
+`id` là workflowInstanceId từ inbox. Bắt buộc JWT và tài khoản hoạt động, đúng assignee của bước Pending/current trong instance Running. Không có ADMIN bypass hoặc actorId tùy ý từ client. Hiện hỗ trợ Contract/Addendum; PriceList/PaymentStatement trả 422 trước khi ghi vì chưa có adapter kết quả.
+
+Request dùng chung:
+
+```typescript
+interface WorkflowDecisionRequest {
+  stepInstanceId: string; // UUID bắt buộc, khác rỗng, thuộc instance trên route
+  comment?: string | null; // <= 1000 ký tự; reject/revision bắt buộc không trắng
+}
+```
+
+Trường JSON ngoài DTO bị từ chối 400. Ví dụ body: `{"stepInstanceId":"019b0000-5300-7000-8000-000000000002","comment":"Bổ sung hồ sơ đính kèm."}`. Đây là UUID minh họa, client dùng ID thật trong inbox. Backend trim comment, tự đặt actor và thời gian.
+
+HTTP 200 trả object trực tiếp:
+
+```typescript
+interface WorkflowDecisionResultDto {
+  workflowInstanceId: string;
+  stepInstanceId: string; // bước vừa xử lý
+  historyId: string;
+  action: "Approve" | "Reject" | "RequestRevision";
+  stepStatus: "Approved" | "Rejected" | "RevisionRequested";
+  workflowStatus: "Running" | "Approved" | "Rejected" | "RevisionRequested";
+  currentStepOrder: number | null;
+  currentStepInstanceId: string | null;
+  currentAssigneeUserId: string | null;
+  actedAt: string; // DateTimeOffset ISO 8601
+  completedAt: string | null;
+  cancelledStepInstanceIds: string[];
+}
+```
+
+Ba trường `current*` null khi workflow kết thúc; `completedAt` có giá trị. Reject/RequestRevision có thể trả danh sách các bước sau đã chuyển `Cancelled`, đồng thời ghi history `Cancel`. `OnReject` trong cấu hình không đổi ý nghĩa ba endpoint này. TASK-56 cần hiển thị Cancelled trong timeline.
+
+| Status | Xử lý |
+|---|---|
+| 400 | Thiếu/sai stepInstanceId, JSON thừa trường, comment quá dài hoặc thiếu lý do reject/revision |
+| 401 | Thiếu/sai JWT hoặc subject UUID không hợp lệ |
+| 403 | Không phải assignee, tài khoản bị khóa/không tồn tại |
+| 404 | Không có instance hoặc step không thuộc instance |
+| 409 | Đã xử lý/chưa tới lượt/workflow kết thúc, cấu trúc sai hoặc xung đột concurrency/constraint |
+| 422 | Không tìm được người bước kế hoặc chưa có adapter loại hồ sơ; không tiêu thụ bước hiện tại |
+
+Sau 200, tải lại inbox/badge/timeline/trạng thái hồ sơ. Sau 403/409, tải lại trước khi cho thao tác tiếp. Không tự retry với step mới: cùng người được giao hai bước vẫn phải quyết định riêng từng stepInstanceId. Gửi lại cùng bước đã xử lý trả 409. Backend tái sử dụng TASK-67 và version đã chốt, đồng bộ Contract/Addendum qua TASK-54 trong transaction PostgreSQL; frontend không tự chọn người hay cập nhật trạng thái.
