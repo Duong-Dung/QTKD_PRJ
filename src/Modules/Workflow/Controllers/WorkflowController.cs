@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Qtkd.BuildingBlocks.Exceptions;
 using Qtkd.BuildingBlocks.Common;
+using Qtkd.Modules.Workflow.Authorization;
 using Qtkd.Modules.Workflow.DTOs;
 using Qtkd.Modules.Workflow.Services;
 using Qtkd.Modules.Workflow.Entities;
@@ -32,19 +33,19 @@ public class WorkflowController : ControllerBase
         _decisions = decisions;
     }
 
-    [Authorize]
+    [Authorize(Policy = WorkflowStepAssigneeHandler.PolicyName)]
     [HttpPost("{id:guid}/approve")]
     [ProducesResponseType(typeof(WorkflowDecisionResultDto), StatusCodes.Status200OK)]
     public async Task<IActionResult> Approve(Guid id, WorkflowDecisionRequest request, CancellationToken ct) =>
         Ok(await _decisions.DecideAsync(id, ActorId(), WorkflowAction.Approve, request, ct));
 
-    [Authorize]
+    [Authorize(Policy = WorkflowStepAssigneeHandler.PolicyName)]
     [HttpPost("{id:guid}/reject")]
     [ProducesResponseType(typeof(WorkflowDecisionResultDto), StatusCodes.Status200OK)]
     public async Task<IActionResult> Reject(Guid id, WorkflowDecisionRequest request, CancellationToken ct) =>
         Ok(await _decisions.DecideAsync(id, ActorId(), WorkflowAction.Reject, request, ct));
 
-    [Authorize]
+    [Authorize(Policy = WorkflowStepAssigneeHandler.PolicyName)]
     [HttpPost("{id:guid}/request-revision")]
     [ProducesResponseType(typeof(WorkflowDecisionResultDto), StatusCodes.Status200OK)]
     public async Task<IActionResult> RequestRevision(Guid id, WorkflowDecisionRequest request, CancellationToken ct) =>
