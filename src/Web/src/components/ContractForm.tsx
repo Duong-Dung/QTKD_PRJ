@@ -34,6 +34,7 @@ import {
 import type { Contract, Customer, Attachment, ContractStatus } from '../types/contract';
 import { ApiError } from '../services/api';
 import { generateIdempotencyKey } from '../services/contractService';
+import { ContractAddendaTab } from './ContractAddendaTab';
 import { StatusBadge } from './StatusBadge';
 
 export interface SubmitErrorState {
@@ -1175,24 +1176,8 @@ export const ContractForm: React.FC<ContractFormProps> = ({
             )}
 
             {/* Tab 3: Phụ lục hợp đồng */}
-            {detailTab === 'annexes' && (
-              <div className="py-8 text-center space-y-3">
-                <FilePlus2 className="w-10 h-10 text-[#9CA3AF] mx-auto" />
-                <p className="text-sm font-semibold text-[#111827]">Phụ lục hợp đồng</p>
-                <p className="text-xs text-[#4B5563] max-w-md mx-auto">
-                  Hợp đồng chưa phát sinh phụ lục bổ sung hoặc điều chỉnh đơn giá.
-                </p>
-                {isApproved && (
-                  <button
-                    type="button"
-                    onClick={() => alert('Chức năng tạo phụ lục đã sẵn sàng!')}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#2563EB] text-white text-xs font-semibold shadow-sm hover:bg-blue-700 transition-all mt-2"
-                  >
-                    <FilePlus2 className="w-3.5 h-3.5" />
-                    <span>Tạo phụ lục đầu tiên</span>
-                  </button>
-                )}
-              </div>
+            {detailTab === 'annexes' && contract && (
+              <ContractAddendaTab contract={contract} />
             )}
 
             {/* Tab 4: Tệp đính kèm */}
