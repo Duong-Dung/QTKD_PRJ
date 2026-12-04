@@ -1,4 +1,4 @@
-import { useState } from 'react';
+﻿import { useState } from 'react';
 import { Sidebar } from '../components/Sidebar';
 import { Header } from '../components/Header';
 import { ContractList } from '../components/ContractList';
@@ -29,6 +29,14 @@ export function StandaloneContractApp() {
   const handleBackToList = () => {
     setView('list');
     setSelectedContract(null);
+  };
+
+  const handleDeleteContract = (contract: Contract): string | null => {
+    setContracts((previous) => previous.filter((item) => item.id !== contract.id));
+    setView('list');
+    setSelectedContract(null);
+    setToastMessage({ title: 'Đã xóa hồ sơ', desc: `Hồ sơ ${contract.code} đã được xóa.` });
+    return null;
   };
 
   const handleSaveContract = (
@@ -161,6 +169,7 @@ export function StandaloneContractApp() {
             customers={customers}
             onBack={handleBackToList}
             onSave={handleSaveContract}
+            onDelete={handleDeleteContract}
           />
         )}
       </div>

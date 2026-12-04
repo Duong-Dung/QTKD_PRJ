@@ -1,30 +1,22 @@
-﻿import React, { useState, useMemo, useRef, useEffect } from 'react';
+﻿import React, { useState, useMemo } from 'react';
 import {
   Plus,
   Search,
   ChevronLeft,
   ChevronRight,
-  MoreVertical,
-  Eye,
-  FileEdit,
-  Send,
-  Trash2,
-  FilePlus2,
   RotateCw,
-  Ban,
   Building2,
   Calendar,
   DollarSign,
   Filter,
 } from 'lucide-react';
-import type { Contract, ContractStatus } from '../types/contract';
+import type { Contract } from '../types/contract';
 import { StatusBadge } from './StatusBadge';
 
 interface ContractListProps {
   contracts: Contract[];
   onOpenCreate: () => void;
   onOpenDetail: (contract: Contract) => void;
-  onOpenEdit?: (contract: Contract) => void;
   toastMessage?: { title: string; desc: string } | null;
   onCloseToast?: () => void;
   isLoading?: boolean;
@@ -35,7 +27,6 @@ export const ContractList: React.FC<ContractListProps> = ({
   contracts,
   onOpenCreate,
   onOpenDetail,
-  onOpenEdit,
   toastMessage,
   onCloseToast,
   isLoading,
@@ -47,20 +38,6 @@ export const ContractList: React.FC<ContractListProps> = ({
   const [typeFilter, setTypeFilter] = useState<string>('all');
   const [currentPage, setCurrentPage] = useState(1);
   const pageSize = 8;
-
-  // Row Action Menu State
-  const [activeMenuContractId, setActiveMenuContractId] = useState<string | null>(null);
-  const menuRef = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    function handleClickOutside(event: MouseEvent) {
-      if (menuRef.current && !menuRef.current.contains(event.target as Node)) {
-        setActiveMenuContractId(null);
-      }
-    }
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
 
   // Thống kê số lượng theo Figma Section 3.4.1
   const stats = useMemo(() => {
@@ -356,7 +333,6 @@ export const ContractList: React.FC<ContractListProps> = ({
                 <th className="py-3 px-4 font-semibold text-right">Giá trị</th>
                 <th className="py-3 px-4 font-semibold text-center">Trạng thái</th>
                 <th className="py-3 px-4 font-semibold">Đang xử lý</th>
-                <th className="py-3 px-4 font-semibold text-center">Thao tác</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#E5E7EB] text-xs">
@@ -431,84 +407,12 @@ export const ContractList: React.FC<ContractListProps> = ({
                         )}
                       </td>
 
-                      {/* Thao tác (Row actions) */}
-                      <td
-                        className="py-3.5 px-4 text-center whitespace-nowrap"
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        <div className="relative inline-block text-left">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setActiveMenuContractId(
-                                activeMenuContractId === contract.id ? null : contract.id
-                              )
-                            }
-                            className="p-1 rounded-md text-[#4B5563] hover:text-[#111827] hover:bg-[#E5E7EB]/50 transition-colors"
-                            aria-label="Tùy chọn thao tác"
-                          >
-                            <MoreVertical className="w-4 h-4" />
-                          </button>
-
-                          {activeMenuContractId === contract.id && (
-                            <div
-                              ref={menuRef}
-                              className="absolute right-0 top-full mt-1 w-44 bg-white rounded-lg shadow-lg border border-[#E5E7EB] py-1 z-30 text-xs animate-fadeIn text-left"
-                            >
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setActiveMenuContractId(null);
-                                  onOpenDetail(contract);
-                                }}
-                                className="w-full flex items-center gap-2 px-3 py-2 text-[#111827] hover:bg-[#EFF6FF] hover:text-[#2563EB]"
-                              >
-                                <Eye className="w-3.5 h-3.5" />
-                                <span>Xem chi tiết</span>
-                              </button>
-
-                              {(contract.status === 'Draft' ||
-                                contract.status === 'RevisionRequested') && (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setActiveMenuContractId(null);
-                                    if (onOpenEdit) {
-                                      onOpenEdit(contract);
-                                    } else {
-                                      onOpenDetail(contract);
-                                    }
-                                  }}
-                                  className="w-full flex items-center gap-2 px-3 py-2 text-[#111827] hover:bg-[#EFF6FF] hover:text-[#2563EB]"
-                                >
-                                  <FileEdit className="w-3.5 h-3.5" />
-                                  <span>Chỉnh sửa hồ sơ</span>
-                                </button>
-                              )}
-
-                              {(contract.status === 'Approved' || contract.status === 'Active') && (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setActiveMenuContractId(null);
-                                    onOpenDetail(contract);
-                                  }}
-                                  className="w-full flex items-center gap-2 px-3 py-2 text-[#111827] hover:bg-[#EFF6FF] hover:text-[#2563EB]"
-                                >
-                                  <FilePlus2 className="w-3.5 h-3.5" />
-                                  <span>Tạo phụ lục</span>
-                                </button>
-                              )}
-                            </div>
-                          )}
-                        </div>
-                      </td>
                     </tr>
                   );
                 })
               ) : (
                 <tr>
-                  <td colSpan={8} className="py-12 text-center text-[#9CA3AF]">
+                  <td colSpan={7} className="py-12 text-center text-[#9CA3AF]">
                     <div className="flex flex-col items-center justify-center space-y-2">
                       <p className="text-sm font-semibold text-[#111827]">
                         Không tìm thấy hợp đồng phù hợp

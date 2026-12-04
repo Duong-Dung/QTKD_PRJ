@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+﻿import { useState, useEffect, useCallback } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
 import { ContractList } from '../components/ContractList';
@@ -135,15 +135,28 @@ export default function ContractsPage() {
     }
   };
 
-  // 4. Mở trực tiếp chế độ chỉnh sửa hợp đồng (3-step wizard)
-  const handleOpenEdit = async (contract: Contract) => {
-    setSelectedContract(contract);
-    setViewMode('edit');
+  const handleDeleteContract = async (contract: Contract): Promise<string | null> => {
     try {
-      const freshContract = await contractService.getContractById(contract.id);
-      setSelectedContract(freshContract);
+      await contractService.deleteContract(contract.id);
+      setContracts((previous) => previous.filter((item) => item.id !== contract.id));
+      setViewMode('list');
+      setSelectedContract(null);
+      setPreselectedCustomerId(undefined);
+      setToastMessage({
+        title: 'Xóa hợp đồng thành công',
+        desc: `Hợp đồng ${contract.code} đã được xóa.`,
+      });
+      return null;
     } catch (err) {
-      console.warn('Không thể nạp dữ liệu chi tiết từ API, dùng dữ liệu hiện có:', err);
+      const message =
+        err instanceof ApiError
+          ? err.message
+          : err instanceof Error
+          ? err.message
+          : 'Không thể xóa hợp đồng. Vui lòng thử lại.';
+      setToastMessage({ title: 'Không thể xóa hợp đồng', desc: message });
+      void loadContracts();
+      return message;
     }
   };
 
@@ -351,81 +364,6 @@ export default function ContractsPage() {
     });
   };
 
-  // Phê duyệt hợp đồng (APR-01)
-  const handleApprove = (contractId: string) => {
-    setContracts((prev) =>
-      prev.map((c) =>
-        c.id === contractId
-          ? {
-              ...c,
-              status: 'Approved',
-              currentAssignee: 'Ban Giám đốc (Đã duyệt)',
-              updatedAt: new Date().toISOString().replace('T', ' ').substring(0, 16),
-            }
-          : c
-      )
-    );
-    if (selectedContract && selectedContract.id === contractId) {
-      setSelectedContract((prev) =>
-        prev ? { ...prev, status: 'Approved', currentAssignee: 'Ban Giám đốc (Đã duyệt)' } : null
-      );
-    }
-    setToastMessage({
-      title: 'Phê duyệt thành công!',
-      desc: 'Hợp đồng đã được xác nhận phê duyệt chính thức theo quy trình APR-01.',
-    });
-  };
-
-  // Từ chối phê duyệt (APR-03)
-  const handleReject = (contractId: string, reason: string) => {
-    setContracts((prev) =>
-      prev.map((c) =>
-        c.id === contractId
-          ? {
-              ...c,
-              status: 'Rejected',
-              currentAssignee: 'Kinh doanh (Đã từ chối)',
-              updatedAt: new Date().toISOString().replace('T', ' ').substring(0, 16),
-            }
-          : c
-      )
-    );
-    if (selectedContract && selectedContract.id === contractId) {
-      setSelectedContract((prev) =>
-        prev ? { ...prev, status: 'Rejected', currentAssignee: 'Kinh doanh (Đã từ chối)' } : null
-      );
-    }
-    setToastMessage({
-      title: 'Đã từ chối hợp đồng',
-      desc: `Lý do: "${reason}". Hồ sơ đã được chuyển lại người lập.`,
-    });
-  };
-
-  // Yêu cầu chỉnh sửa (APR-03)
-  const handleRequestRevision = (contractId: string, reason: string) => {
-    setContracts((prev) =>
-      prev.map((c) =>
-        c.id === contractId
-          ? {
-              ...c,
-              status: 'RevisionRequested',
-              currentAssignee: 'Kinh doanh (Cần chỉnh sửa)',
-              updatedAt: new Date().toISOString().replace('T', ' ').substring(0, 16),
-            }
-          : c
-      )
-    );
-    if (selectedContract && selectedContract.id === contractId) {
-      setSelectedContract((prev) =>
-        prev ? { ...prev, status: 'RevisionRequested', currentAssignee: 'Kinh doanh (Cần chỉnh sửa)' } : null
-      );
-    }
-    setToastMessage({
-      title: 'Đã gửi yêu cầu chỉnh sửa',
-      desc: `Nội dung: "${reason}". Hồ sơ đã mở khóa để nhân viên cập nhật.`,
-    });
-  };
-
   return (
     <div className="contracts-page-wrapper w-full h-full flex flex-col min-h-0 relative">
       {/* Universal Floating Toast (Figma Section 2.5: Toast tự ẩn sau 4s) */}
@@ -451,7 +389,6 @@ export default function ContractsPage() {
           contracts={contracts}
           onOpenCreate={handleOpenCreate}
           onOpenDetail={handleOpenDetail}
-          onOpenEdit={handleOpenEdit}
           toastMessage={toastMessage}
           onCloseToast={() => setToastMessage(null)}
           isLoading={isLoading}
@@ -467,9 +404,7 @@ export default function ContractsPage() {
           onSave={handleSave}
           onSubmitContract={handleSubmitContract}
           onUploadAttachments={handleUploadAttachmentsInDetail}
-          onApprove={handleApprove}
-          onReject={handleReject}
-          onRequestRevision={handleRequestRevision}
+          onDelete={handleDeleteContract}
         />
       )}
     </div>

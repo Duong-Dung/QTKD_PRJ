@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react';
+﻿import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react';
 import {
   ArrowLeft,
   ChevronRight,
@@ -6,7 +6,6 @@ import {
   FileText,
   Trash2,
   Send,
-  CheckCircle2,
   AlertCircle,
   Search,
   Check,
@@ -16,8 +15,6 @@ import {
   UserCheck,
   FileEdit,
   FilePlus2,
-  RotateCcw,
-  Ban,
   Printer,
   Calendar,
   DollarSign,
@@ -31,7 +28,7 @@ import {
   Loader2,
   Lock,
 } from 'lucide-react';
-import type { Contract, Customer, Attachment, ContractStatus } from '../types/contract';
+import type { Contract, Customer, Attachment } from '../types/contract';
 import type { WorkflowTimelineDto } from '../types/workflow';
 import { ApiError, getWorkflowTimeline } from '../services/api';
 import { generateIdempotencyKey } from '../services/contractService';
@@ -80,9 +77,7 @@ interface ContractFormProps {
     contractId: string,
     files: { rawFile: File; isMainDocument: boolean }[]
   ) => Promise<void>;
-  onApprove?: (contractId: string) => void;
-  onReject?: (contractId: string, reason: string) => void;
-  onRequestRevision?: (contractId: string, reason: string) => void;
+  onDelete?: (contract: Contract) => Promise<string | null> | string | null;
 }
 
 export const ContractForm: React.FC<ContractFormProps> = ({
@@ -94,9 +89,7 @@ export const ContractForm: React.FC<ContractFormProps> = ({
   onSave,
   onSubmitContract,
   onUploadAttachments,
-  onApprove,
-  onReject,
-  onRequestRevision,
+  onDelete,
 }) => {
   // Trạng thái cho phép chỉnh sửa: Mới tạo HOẶC đang ở Draft / RevisionRequested
   const isStatusEditable = mode === 'create' || mode === 'edit' || contract?.status === 'Draft' || contract?.status === 'RevisionRequested';
@@ -140,13 +133,11 @@ export const ContractForm: React.FC<ContractFormProps> = ({
 
   // Modals & Submit state (TASK-48)
   const [showSubmitConfirmModal, setShowSubmitConfirmModal] = useState(false);
+  const [showDeleteConfirmModal, setShowDeleteConfirmModal] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [submitComment, setSubmitComment] = useState('');
   const [submitError, setSubmitError] = useState<SubmitErrorState | null>(null);
-  const [showReasonModal, setShowReasonModal] = useState<{
-    type: 'reject' | 'revision';
-    title: string;
-  } | null>(null);
-  const [reasonText, setReasonText] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isUploadingFiles, setIsUploadingFiles] = useState(false);
   const [showDiscardEditConfirm, setShowDiscardEditConfirm] = useState(false);
@@ -737,18 +728,82 @@ export const ContractForm: React.FC<ContractFormProps> = ({
     );
   };
 
+  const handleConfirmDelete = async () => {
+    if (!contract || !onDelete || isDeleting) return;
+    setIsDeleting(true);
+    setDeleteError(null);
+    try {
+      const errorMessage = await onDelete(contract);
+      if (!errorMessage) setShowDeleteConfirmModal(false);
+      else setDeleteError(errorMessage);
+    } catch (error) {
+      setDeleteError(error instanceof Error ? error.message : 'Không thể xóa hồ sơ. Vui lòng thử lại.');
+    } finally {
+      setIsDeleting(false);
+    }
+  };
+
+  const renderDeleteConfirmModal = () => {
+    if (!showDeleteConfirmModal || !contract) return null;
+    return (
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="delete-confirm-title"
+        className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4 animate-fadeIn"
+      >
+        <div className="bg-white rounded-xl max-w-md w-full p-6 shadow-2xl border border-[#E5E7EB] space-y-5">
+          <div className="flex items-start gap-3">
+            <div className="w-10 h-10 rounded-full bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
+              <Trash2 className="w-5 h-5" />
+            </div>
+            <div className="space-y-1">
+              <h3 id="delete-confirm-title" className="text-base font-bold text-[#111827]">
+                Xác nhận xóa hồ sơ?
+              </h3>
+              <p className="text-sm text-[#4B5563] leading-relaxed">
+                Bạn có chắc muốn xóa hợp đồng <strong className="text-[#111827]">{contract.code}</strong>? Thao tác này không thể hoàn tác.
+              </p>
+            </div>
+          </div>
+
+          {deleteError && (
+            <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+              {deleteError}
+            </p>
+          )}
+
+          <div className="flex items-center justify-end gap-2.5">
+            <button
+              type="button"
+              disabled={isDeleting}
+              onClick={() => setShowDeleteConfirmModal(false)}
+              className="px-4 py-2 text-xs font-semibold text-[#4B5563] border border-[#D1D5DB] rounded-lg hover:bg-[#F9FAFB] disabled:opacity-50"
+            >
+              Hủy
+            </button>
+            <button
+              type="button"
+              disabled={isDeleting}
+              onClick={() => void handleConfirmDelete()}
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-rose-600 rounded-lg hover:bg-rose-700 disabled:opacity-50"
+            >
+              {isDeleting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+              {isDeleting ? 'Đang xóa...' : 'Xóa hồ sơ'}
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
   // =========================================================================
   // VIEW MODE: CHI TIẾT HỢP ĐỒNG (khi mode === 'detail' và isEditing === false)
   // =========================================================================
   if (mode === 'detail' && contract && !isEditing) {
     const isDraft = contract.status === 'Draft';
     const isRevision = contract.status === 'RevisionRequested';
-    const isUnderReview =
-      contract.status === 'UnderReview' ||
-      contract.status === 'Submitted' ||
-      contract.status === 'PendingApproval';
     const isApproved = contract.status === 'Approved' || contract.status === 'Active';
-    const isRejected = contract.status === 'Rejected';
 
     const activeTimelineStep = timeline?.inProgressSteps?.[0];
     const lastCompletedStep = timeline?.completedSteps?.[timeline.completedSteps.length - 1];
@@ -824,78 +879,48 @@ export const ContractForm: React.FC<ContractFormProps> = ({
               </p>
             </div>
 
-            {/* Action Buttons governed by status (Figma Section 3.4.3) */}
+            {/* Hành động hồ sơ: chỉ sửa/xóa theo trạng thái; quyết định duyệt nằm trong Hộp thư phê duyệt. */}
             <div className="flex items-center gap-2.5 flex-wrap">
+              <span title={isDraft || isRevision ? 'Chỉnh sửa hồ sơ' : 'Chỉ sửa được hồ sơ Nháp hoặc Yêu cầu chỉnh sửa.'}>
+                <button
+                  type="button"
+                  disabled={(!isDraft && !isRevision) || isSubmitting || isUploadingFiles}
+                  onClick={() => {
+                    setSubmitError(null);
+                    beginEditing();
+                  }}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border border-[#D1D5DB] bg-white text-xs font-semibold text-[#1F2937] hover:bg-[#F9FAFB] disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <FileEdit className="w-3.5 h-3.5" />
+                  <span>Sửa hồ sơ</span>
+                </button>
+              </span>
+
+              <span title={isDraft ? 'Xóa hồ sơ' : contract.status === 'Active' ? 'Hợp đồng đang có hiệu lực không thể xóa (CTR-06).' : 'Chỉ xóa được hồ sơ Nháp.'}>
+                <button
+                  type="button"
+                  disabled={!isDraft || !onDelete || isSubmitting || isUploadingFiles}
+                  onClick={() => {
+                    setDeleteError(null);
+                    setShowDeleteConfirmModal(true);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border border-rose-200 bg-white text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Xóa hồ sơ</span>
+                </button>
+              </span>
+
               {(isDraft || isRevision) && (
-                <>
-                  <button
-                    type="button"
-                    disabled={isSubmitting || isUploadingFiles}
-                    onClick={() => {
-                      setSubmitError(null);
-                      beginEditing();
-                    }}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#2563EB] hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed text-xs font-semibold text-white shadow-sm transition-all"
-                  >
-                    <FileEdit className="w-3.5 h-3.5" />
-                    <span>Chỉnh sửa hồ sơ</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    disabled={isSubmitting || isUploadingFiles}
-                    onClick={openSubmitConfirmModal}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#16A34A] hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed text-xs font-semibold text-white shadow-sm transition-all"
-                  >
-                    {isSubmitting ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    ) : (
-                      <Send className="w-3.5 h-3.5" />
-                    )}
-                    <span>{isSubmitting ? 'Đang gửi...' : 'Gửi trình duyệt'}</span>
-                  </button>
-                </>
-              )}
-
-              {isUnderReview && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => onApprove?.(contract.id)}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#16A34A] hover:bg-emerald-700 text-xs font-semibold text-white shadow-sm transition-all"
-                  >
-                    <CheckCircle2 className="w-3.5 h-3.5" />
-                    <span>Phê duyệt hợp đồng</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setShowReasonModal({
-                        type: 'revision',
-                        title: 'Yêu cầu điều chỉnh hồ sơ hợp đồng',
-                      })
-                    }
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-amber-300 bg-amber-50 text-xs font-semibold text-[#D97706] hover:bg-amber-100 transition-colors"
-                  >
-                    <RotateCcw className="w-3.5 h-3.5" />
-                    <span>Yêu cầu sửa</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setShowReasonModal({
-                        type: 'reject',
-                        title: 'Từ chối phê duyệt hợp đồng',
-                      })
-                    }
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-rose-300 bg-rose-50 text-xs font-semibold text-[#DC2626] hover:bg-rose-100 transition-colors"
-                  >
-                    <Ban className="w-3.5 h-3.5" />
-                    <span>Từ chối</span>
-                  </button>
-                </>
+                <button
+                  type="button"
+                  disabled={isSubmitting || isUploadingFiles}
+                  onClick={openSubmitConfirmModal}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#16A34A] hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed text-xs font-semibold text-white shadow-sm transition-all"
+                >
+                  {isSubmitting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
+                  <span>{isSubmitting ? 'Đang gửi...' : 'Gửi trình duyệt'}</span>
+                </button>
               )}
 
               {isApproved && (
@@ -908,7 +933,6 @@ export const ContractForm: React.FC<ContractFormProps> = ({
                     <FilePlus2 className="w-3.5 h-3.5" />
                     <span>Tạo phụ lục</span>
                   </button>
-
                   <button
                     type="button"
                     onClick={() => window.print()}
@@ -918,19 +942,6 @@ export const ContractForm: React.FC<ContractFormProps> = ({
                     <span>In / Xuất PDF</span>
                   </button>
                 </>
-              )}
-
-              {isRejected && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    beginEditing();
-                  }}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#2563EB] hover:bg-blue-700 text-xs font-semibold text-white shadow-sm transition-all"
-                >
-                  <RotateCcw className="w-3.5 h-3.5" />
-                  <span>Tạo bản chỉnh sửa (Revision)</span>
-                </button>
               )}
             </div>
           </div>
@@ -1342,62 +1353,7 @@ export const ContractForm: React.FC<ContractFormProps> = ({
         </div>
 
         {/* Modal nhập lý do Từ chối / Yêu cầu chỉnh sửa (APR-03) */}
-        {showReasonModal && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-sm p-4 animate-fadeIn">
-            <div className="bg-white rounded-xl max-w-md w-full p-6 shadow-2xl border border-[#E5E7EB] space-y-4">
-              <div className="flex items-center justify-between">
-                <h3 className="text-sm font-bold text-[#111827]">{showReasonModal.title}</h3>
-                <button
-                  type="button"
-                  onClick={() => setShowReasonModal(null)}
-                  className="p-1 rounded text-[#9CA3AF] hover:text-[#111827]"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-[#4B5563] mb-1">
-                  Lý do chi tiết <span className="text-[#DC2626]">*</span>
-                </label>
-                <textarea
-                  rows={4}
-                  value={reasonText}
-                  onChange={(e) => setReasonText(e.target.value)}
-                  placeholder="Vui lòng nêu rõ lý do hoặc điều khoản cần chỉnh sửa bổ sung (bắt buộc theo quy định APR-03)..."
-                  className="w-full p-3 border border-[#E5E7EB] rounded-lg text-xs text-[#111827] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
-                />
-              </div>
-
-              <div className="flex items-center justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setShowReasonModal(null)}
-                  className="px-3.5 py-2 text-xs font-semibold text-[#4B5563] hover:bg-[#F3F4F6] rounded-lg"
-                >
-                  Đóng
-                </button>
-                <button
-                  type="button"
-                  disabled={!reasonText.trim()}
-                  onClick={() => {
-                    if (showReasonModal.type === 'reject') {
-                      onReject?.(contract.id, reasonText);
-                    } else {
-                      onRequestRevision?.(contract.id, reasonText);
-                    }
-                    setShowReasonModal(null);
-                    setReasonText('');
-                  }}
-                  className="px-4 py-2 text-xs font-semibold text-white bg-[#DC2626] hover:bg-rose-700 disabled:opacity-50 disabled:cursor-not-allowed rounded-lg shadow-sm"
-                >
-                  Xác nhận gửi ý kiến
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
-
+        {renderDeleteConfirmModal()}
         {renderSubmitConfirmModal()}
       </div>
     );

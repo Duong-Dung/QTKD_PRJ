@@ -219,6 +219,10 @@ export const contractService = {
     });
   },
 
+  async deleteContract(id: string): Promise<void> {
+    await apiRequest<void>(`/api/v1/contracts/${id}`, { method: 'DELETE' });
+  },
+
   async submitContract(
     id: string,
     payload: SubmitContractPayload = {},
