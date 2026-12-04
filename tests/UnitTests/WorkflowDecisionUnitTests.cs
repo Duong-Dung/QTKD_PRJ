@@ -228,4 +228,181 @@ public class WorkflowDecisionUnitTests
         await Assert.ThrowsAsync<ConflictException>(() => h.Service.DecideAsync(h.Instance.Id, h.Actor, WorkflowAction.Approve, h.Request()));
         Assert.Equal(WorkflowStepStatus.Pending, h.First.Status);
     }
+
+    // =========================================================================
+    // TASK-58: Bổ sung kiểm thử toàn diện luồng duyệt APR-01..04
+    // =========================================================================
+
+    [Theory]
+    [InlineData(WorkflowAction.Approve)]
+    [InlineData(WorkflowAction.Reject)]
+    [InlineData(WorkflowAction.RequestRevision)]
+    public async Task APR01_WrongAssignee_ForAllDecisionActions_Returns403WithoutSideEffects(WorkflowAction action)
+    {
+        await using var h = await Harness.CreateAsync();
+        var wrongUser = Guid.NewGuid();
+        var request = h.Request("Ý kiến từ người không được giao");
+
+        var ex = await Assert.ThrowsAsync<ForbiddenException>(() =>
+            h.Service.DecideAsync(h.Instance.Id, wrongUser, action, request));
+
+        Assert.Equal(System.Net.HttpStatusCode.Forbidden, ex.StatusCode);
+        Assert.Equal(WorkflowInstanceStatus.Running, h.Instance.Status);
+        Assert.Equal(WorkflowStepStatus.Pending, h.First.Status);
+        Assert.Null(h.First.ActedAt);
+        Assert.Empty(h.Outcomes);
+        Assert.Empty(await h.Db.WorkflowHistory.ToListAsync());
+    }
+
+    [Theory]
+    [InlineData(2, WorkflowAction.Approve)]
+    [InlineData(2, WorkflowAction.Reject)]
+    [InlineData(2, WorkflowAction.RequestRevision)]
+    [InlineData(3, WorkflowAction.Approve)]
+    [InlineData(3, WorkflowAction.Reject)]
+    [InlineData(3, WorkflowAction.RequestRevision)]
+    public async Task APR02_SkipToFutureStep_ForAnyAction_ThrowsConflictWithoutChanges(int targetOrder, WorkflowAction action)
+    {
+        await using var h = await Harness.CreateAsync(3);
+        var futureStep = h.Instance.Steps.Single(x => x.StepOrder == targetOrder);
+        var request = new WorkflowDecisionRequest { StepInstanceId = futureStep.Id, Comment = "Thử duyệt nhảy bước" };
+
+        var ex = await Assert.ThrowsAsync<ConflictException>(() =>
+            h.Service.DecideAsync(h.Instance.Id, h.Actor, action, request));
+
+        Assert.Equal(System.Net.HttpStatusCode.Conflict, ex.StatusCode);
+        Assert.Equal(1, h.Instance.CurrentStepOrder);
+        Assert.Equal(WorkflowInstanceStatus.Running, h.Instance.Status);
+        Assert.Equal(WorkflowStepStatus.Pending, h.First.Status);
+        Assert.Equal(WorkflowStepStatus.Waiting, futureStep.Status);
+        Assert.Empty(h.Outcomes);
+        Assert.Empty(await h.Db.WorkflowHistory.ToListAsync());
+    }
+
+    [Theory]
+    [InlineData(WorkflowInstanceStatus.Approved, WorkflowAction.Approve)]
+    [InlineData(WorkflowInstanceStatus.Approved, WorkflowAction.RequestRevision)]
+    [InlineData(WorkflowInstanceStatus.Rejected, WorkflowAction.Approve)]
+    [InlineData(WorkflowInstanceStatus.Rejected, WorkflowAction.RequestRevision)]
+    [InlineData(WorkflowInstanceStatus.RevisionRequested, WorkflowAction.Approve)]
+    [InlineData(WorkflowInstanceStatus.RevisionRequested, WorkflowAction.Reject)]
+    public async Task APR02_CompletedOrTerminalInstance_BlocksEveryAction(
+        WorkflowInstanceStatus terminalStatus,
+        WorkflowAction action)
+    {
+        await using var h = await Harness.CreateAsync();
+        h.Instance.Status = terminalStatus;
+        await h.Db.SaveChangesAsync();
+
+        await Assert.ThrowsAsync<ConflictException>(() =>
+            h.Service.DecideAsync(h.Instance.Id, h.Actor, action, h.Request("Không hợp lệ")));
+
+        Assert.Empty(h.Outcomes);
+        Assert.Empty(await h.Db.WorkflowHistory.ToListAsync());
+    }
+
+    [Fact]
+    public async Task APR02_ApproveThreeStepsSequentially_ReachesApproved_AndBlocksReplay()
+    {
+        await using var h = await Harness.CreateAsync(3);
+        var step1 = h.Instance.Steps.Single(x => x.StepOrder == 1);
+        var step2 = h.Instance.Steps.Single(x => x.StepOrder == 2);
+        var step3 = h.Instance.Steps.Single(x => x.StepOrder == 3);
+
+        // Bước 1: Actor duyệt -> chuyển bước 2 giao cho NextActor
+        var r1 = await h.Service.DecideAsync(h.Instance.Id, h.Actor, WorkflowAction.Approve,
+            new WorkflowDecisionRequest { StepInstanceId = step1.Id, Comment = "KD đạt" });
+        Assert.Equal("Running", r1.WorkflowStatus);
+        Assert.Equal(2, r1.CurrentStepOrder);
+        Assert.Equal(h.NextActor, r1.CurrentAssigneeUserId);
+        Assert.Empty(h.Outcomes);
+
+        // Bước 2: NextActor duyệt -> chuyển bước 3 giao cho NextActor
+        var r2 = await h.Service.DecideAsync(h.Instance.Id, h.NextActor, WorkflowAction.Approve,
+            new WorkflowDecisionRequest { StepInstanceId = step2.Id, Comment = "PC đạt" });
+        Assert.Equal("Running", r2.WorkflowStatus);
+        Assert.Equal(3, r2.CurrentStepOrder);
+        Assert.Equal(h.NextActor, r2.CurrentAssigneeUserId);
+        Assert.Empty(h.Outcomes);
+
+        // Bước 3 (cuối): NextActor duyệt -> hoàn tất Approved & đồng bộ trạng thái
+        var r3 = await h.Service.DecideAsync(h.Instance.Id, h.NextActor, WorkflowAction.Approve,
+            new WorkflowDecisionRequest { StepInstanceId = step3.Id, Comment = "BGD phê duyệt" });
+        Assert.Equal("Approved", r3.WorkflowStatus);
+        Assert.Null(r3.CurrentStepOrder);
+        Assert.Null(r3.CurrentStepInstanceId);
+        Assert.Null(r3.CurrentAssigneeUserId);
+        Assert.NotNull(r3.CompletedAt);
+
+        Assert.Equal(WorkflowInstanceStatus.Approved, h.Instance.Status);
+        Assert.All(h.Instance.Steps, s => Assert.Equal(WorkflowStepStatus.Approved, s.Status));
+        Assert.Equal("Approved", Assert.Single(h.Outcomes).Outcome);
+        Assert.Equal(3, await h.Db.WorkflowHistory.CountAsync(x => x.Action == WorkflowAction.Approve));
+
+        // Không cho duyệt lại bước cuối sau khi đã hoàn tất (APR-02)
+        await Assert.ThrowsAsync<ConflictException>(() =>
+            h.Service.DecideAsync(h.Instance.Id, h.NextActor, WorkflowAction.Approve,
+                new WorkflowDecisionRequest { StepInstanceId = step3.Id, Comment = "Duyệt lại" }));
+    }
+
+    [Theory]
+    [InlineData(WorkflowAction.Reject, WorkflowInstanceStatus.Rejected, WorkflowStepStatus.Rejected)]
+    [InlineData(WorkflowAction.RequestRevision, WorkflowInstanceStatus.RevisionRequested, WorkflowStepStatus.RevisionRequested)]
+    public async Task APR03_APR04_NegativeDecisionAtMiddleStep_PreservesPriorApproved_CancelsFuture_AndSyncsReason(
+        WorkflowAction action,
+        WorkflowInstanceStatus expectedInstanceStatus,
+        WorkflowStepStatus expectedStepStatus)
+    {
+        await using var h = await Harness.CreateAsync(3);
+        var step1 = h.Instance.Steps.Single(x => x.StepOrder == 1);
+        var step2 = h.Instance.Steps.Single(x => x.StepOrder == 2);
+        var step3 = h.Instance.Steps.Single(x => x.StepOrder == 3);
+
+        await h.Service.DecideAsync(h.Instance.Id, h.Actor, WorkflowAction.Approve,
+            new WorkflowDecisionRequest { StepInstanceId = step1.Id, Comment = "Bước 1 đạt" });
+
+        var decision = await h.Service.DecideAsync(h.Instance.Id, h.NextActor, action,
+            new WorkflowDecisionRequest { StepInstanceId = step2.Id, Comment = "  Thiếu phụ lục bảng giá  " });
+
+        Assert.Equal(expectedInstanceStatus.ToString(), decision.WorkflowStatus);
+        Assert.Equal(WorkflowStepStatus.Approved, step1.Status);
+        Assert.Equal(expectedStepStatus, step2.Status);
+        Assert.Equal("Thiếu phụ lục bảng giá", step2.Comment);
+        Assert.Equal(WorkflowStepStatus.Cancelled, step3.Status);
+        Assert.Equal(new[] { step3.Id }, decision.CancelledStepInstanceIds);
+        Assert.NotNull(h.Instance.CompletedAt);
+
+        var outcome = Assert.Single(h.Outcomes);
+        Assert.Equal(expectedInstanceStatus.ToString(), outcome.Outcome);
+        Assert.Equal("Thiếu phụ lục bảng giá", outcome.Reason);
+        Assert.Equal(h.NextActor, outcome.ActorUserId);
+
+        // Kiểm tra không cho thao tác tiếp lên bước 2 hoặc bước 3 sau khi đã kết thúc
+        await Assert.ThrowsAsync<ConflictException>(() =>
+            h.Service.DecideAsync(h.Instance.Id, h.NextActor, WorkflowAction.Approve,
+                new WorkflowDecisionRequest { StepInstanceId = step2.Id, Comment = "Thử lại" }));
+    }
+
+    [Theory]
+    [InlineData(WorkflowAction.Approve, null, WorkflowInstanceStatus.Approved)]
+    [InlineData(WorkflowAction.Reject, "Không phù hợp pháp lý", WorkflowInstanceStatus.Rejected)]
+    [InlineData(WorkflowAction.RequestRevision, "Bổ sung điều khoản thanh toán", WorkflowInstanceStatus.RevisionRequested)]
+    public async Task APR04_AddendumWorkflow_SyncsAllOutcomesViaAdapter(
+        WorkflowAction action,
+        string? comment,
+        WorkflowInstanceStatus expectedStatus)
+    {
+        await using var h = await Harness.CreateAsync(1);
+        h.Instance.EntityType = WorkflowEntityType.Addendum;
+        await h.Db.SaveChangesAsync();
+
+        var result = await h.Service.DecideAsync(h.Instance.Id, h.Actor, action, h.Request(comment));
+
+        Assert.Equal(expectedStatus.ToString(), result.WorkflowStatus);
+        var synced = Assert.Single(h.Outcomes);
+        Assert.Equal("Addendum", synced.EntityType);
+        Assert.Equal(h.Instance.EntityId, synced.EntityId);
+        Assert.Equal(expectedStatus.ToString(), synced.Outcome);
+        Assert.Equal(comment, synced.Reason);
+    }
 }
