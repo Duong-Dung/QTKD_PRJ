@@ -1,6 +1,13 @@
 import { apiRequest } from './api';
 import type { PagedResult } from '../types/identity';
-import type { Attachment, Contract, ContractStatus } from '../types/contract';
+import type {
+  AddendumChangeType,
+  Attachment,
+  Contract,
+  ContractAddendum,
+  ContractStatus,
+  CreateAddendumPayload,
+} from '../types/contract';
 
 export interface BackendContractDto {
   id: string;
@@ -242,4 +249,104 @@ export const contractService = {
     const list = await apiRequest<AttachmentResponse[]>(`/api/v1/contracts/${contractId}/attachments`);
     return list.map(mapAttachmentResponseToAttachment);
   },
+
+  async getAddenda(contractId: string): Promise<ContractAddendum[]> {
+    const list = await apiRequest<BackendAddendumDto[]>(`/api/v1/contracts/${contractId}/addenda`);
+    return list.map(mapBackendAddendumToModel);
+  },
+
+  async createAddendum(contractId: string, payload: CreateAddendumPayload): Promise<ContractAddendum> {
+    const dto = await apiRequest<BackendAddendumDto>(`/api/v1/contracts/${contractId}/addenda`, {
+      method: 'POST',
+      body: JSON.stringify({
+        changeType: ADDENDUM_CHANGE_TYPE_TO_INT[payload.changeType],
+        description: payload.description?.trim() || undefined,
+        effectiveFrom: payload.effectiveFrom,
+        newEffectiveTo: payload.newEffectiveTo?.trim() || undefined,
+        newPaymentTerms: payload.newPaymentTerms?.trim() || undefined,
+      }),
+    });
+    return mapBackendAddendumToModel(dto);
+  },
+
+  async submitAddendum(
+    contractId: string,
+    addendumId: string,
+    comment?: string,
+    idempotencyKey: string = generateIdempotencyKey(),
+  ): Promise<ContractAddendum> {
+    const trimmedComment = comment?.trim();
+    const dto = await apiRequest<BackendAddendumDto>(
+      `/api/v1/contracts/${contractId}/addenda/${addendumId}/submit`,
+      {
+        method: 'POST',
+        headers: {
+          'Idempotency-Key': idempotencyKey,
+        },
+        body: JSON.stringify({
+          comment: trimmedComment || undefined,
+        }),
+      },
+    );
+    return mapBackendAddendumToModel(dto);
+  },
 };
+
+interface BackendAddendumDto {
+  id: string;
+  code: string;
+  contractId: string;
+  ownerUserId: string;
+  changeType: number | string;
+  changeTypeName?: string;
+  description?: string;
+  effectiveFrom: string;
+  newEffectiveTo?: string;
+  newPaymentTerms?: string;
+  status: number | string;
+  statusName?: string;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+const ADDENDUM_CHANGE_TYPE_MAP: Record<number, AddendumChangeType> = {
+  0: 'PriceChange',
+  1: 'ExtendTerm',
+  2: 'PaymentTerms',
+  3: 'AddService',
+};
+
+const ADDENDUM_CHANGE_TYPE_TO_INT: Record<AddendumChangeType, number> = {
+  PriceChange: 0,
+  ExtendTerm: 1,
+  PaymentTerms: 2,
+  AddService: 3,
+};
+
+function normalizeChangeType(changeType: number | string, changeTypeName?: string): AddendumChangeType {
+  if (typeof changeType === 'number' && ADDENDUM_CHANGE_TYPE_MAP[changeType]) {
+    return ADDENDUM_CHANGE_TYPE_MAP[changeType];
+  }
+  const candidate = (changeTypeName || String(changeType)) as AddendumChangeType;
+  if (candidate in ADDENDUM_CHANGE_TYPE_TO_INT) {
+    return candidate;
+  }
+  return 'PriceChange';
+}
+
+function mapBackendAddendumToModel(dto: BackendAddendumDto): ContractAddendum {
+  return {
+    id: dto.id,
+    code: dto.code,
+    contractId: dto.contractId,
+    ownerUserId: dto.ownerUserId,
+    changeType: normalizeChangeType(dto.changeType, dto.changeTypeName),
+    description: dto.description,
+    effectiveFrom: dto.effectiveFrom,
+    newEffectiveTo: dto.newEffectiveTo,
+    newPaymentTerms: dto.newPaymentTerms,
+    status: parseContractStatus(dto.status, dto.statusName),
+    createdAt: dto.createdAt,
+    updatedAt: dto.updatedAt,
+  };
+}

@@ -1,7 +1,9 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Qtkd.BuildingBlocks.Persistence;
 using Qtkd.BuildingBlocks.Workflow;
+using Qtkd.Modules.Workflow.Authorization;
 using Qtkd.Modules.Workflow.Persistence;
 using Qtkd.Modules.Workflow.Services;
 
@@ -23,9 +25,17 @@ public static class WorkflowModuleExtensions
         services.AddScoped<WorkflowConfigurationService>();
         services.AddScoped<WorkflowInboxService>();
         services.AddScoped<WorkflowDecisionService>();
-        services.AddAuthorization(options => options.AddPolicy("WorkflowConfigure", policy =>
-            policy.RequireAuthenticatedUser().RequireAssertion(context =>
-                context.User.IsInRole("ADMIN") || context.User.HasClaim("permission", "workflow.configure"))));
+        services.AddScoped<IAuthorizationHandler, WorkflowStepAssigneeHandler>();
+        services.AddAuthorization(options =>
+        {
+            options.AddPolicy("WorkflowConfigure", policy =>
+                policy.RequireAuthenticatedUser().RequireAssertion(context =>
+                    context.User.IsInRole("ADMIN") || context.User.HasClaim("permission", "workflow.configure")));
+
+            options.AddPolicy(WorkflowStepAssigneeHandler.PolicyName, policy =>
+                policy.RequireAuthenticatedUser()
+                    .AddRequirements(new WorkflowStepAssigneeRequirement()));
+        });
 
         return services;
     }

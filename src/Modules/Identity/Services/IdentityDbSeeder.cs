@@ -65,13 +65,17 @@ public class IdentityDbSeeder
             {
                 new() { Id = Guid.CreateVersion7(), Code = "users.view", Module = "Identity", Description = "Xem danh sách người dùng" },
                 new() { Id = Guid.CreateVersion7(), Code = "users.manage", Module = "Identity", Description = "Quản lý tài khoản và phân quyền" },
+                new() { Id = Guid.CreateVersion7(), Code = "user.manage", Module = "Identity", Description = "Quản lý tài khoản người dùng" },
                 new() { Id = Guid.CreateVersion7(), Code = "customers.view", Module = "Customers", Description = "Xem thông tin khách hàng" },
                 new() { Id = Guid.CreateVersion7(), Code = "customers.manage", Module = "Customers", Description = "Thêm mới và chỉnh sửa khách hàng" },
                 new() { Id = Guid.CreateVersion7(), Code = "contracts.view", Module = "Contracts", Description = "Xem hợp đồng và phụ lục" },
                 new() { Id = Guid.CreateVersion7(), Code = "contracts.create", Module = "Contracts", Description = "Lập hợp đồng và gửi duyệt" },
+                new() { Id = Guid.CreateVersion7(), Code = "contract.submit", Module = "Contracts", Description = "Gửi duyệt hợp đồng" },
                 new() { Id = Guid.CreateVersion7(), Code = "contracts.approve", Module = "Contracts", Description = "Phê duyệt hợp đồng" },
+                new() { Id = Guid.CreateVersion7(), Code = "contract.approve", Module = "Contracts", Description = "Phê duyệt hợp đồng" },
                 new() { Id = Guid.CreateVersion7(), Code = "workflow.approve", Module = "Workflow", Description = "Phê duyệt bước trong quy trình" },
-                new() { Id = Guid.CreateVersion7(), Code = "workflow.reject", Module = "Workflow", Description = "Từ chối hoặc yêu cầu chỉnh sửa hồ sơ" }
+                new() { Id = Guid.CreateVersion7(), Code = "workflow.reject", Module = "Workflow", Description = "Từ chối hoặc yêu cầu chỉnh sửa hồ sơ" },
+                new() { Id = Guid.CreateVersion7(), Code = "workflow.configure", Module = "Workflow", Description = "Cấu hình quy trình phê duyệt" }
             };
 
             await _context.Permissions.AddRangeAsync(permissions, ct);
@@ -99,14 +103,16 @@ public class IdentityDbSeeder
             }
 
             // Manager
-            var managerPerms = permissions.Where(p => !p.Code.StartsWith("users.manage"));
+            var managerPerms = permissions.Where(p =>
+                p.Code is not ("users.manage" or "user.manage" or "workflow.configure"));
             foreach (var perm in managerPerms)
             {
                 rolePermissions.Add(new RolePermission { RoleId = managerRole.Id, PermissionId = perm.Id });
             }
 
             // Staff
-            var staffPerms = permissions.Where(p => p.Code.Contains("view") || p.Code.Contains("create"));
+            var staffPerms = permissions.Where(p =>
+                p.Code.Contains("view") || p.Code.Contains("create") || p.Code == "contract.submit");
             foreach (var perm in staffPerms)
             {
                 rolePermissions.Add(new RolePermission { RoleId = staffRole.Id, PermissionId = perm.Id });
