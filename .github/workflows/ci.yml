@@ -17,7 +17,7 @@ env:
 
 jobs:
   build-and-test:
-    name: Build & Test (.NET 10)
+    name: Build, Unit Tests & Integration Tests (.NET 10)
     runs-on: ubuntu-latest
 
     steps:
@@ -29,14 +29,35 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
+      - name: Cache NuGet packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: ${{ runner.os }}-nuget-${{ hashFiles('**/*.csproj', '**/packages.lock.json') }}
+          restore-keys: |
+            ${{ runner.os }}-nuget-
+
       - name: Restore NuGet packages
         run: dotnet restore QtkdSolution.sln
 
       - name: Build Solution (Release)
         run: dotnet build QtkdSolution.sln --no-restore --configuration Release
 
-      - name: Run Unit & Integration Tests
-        run: dotnet test QtkdSolution.sln --no-build --configuration Release --logger "trx;LogFileName=test-results.trx" --verbosity normal
+      - name: Run Unit Tests
+        run: >
+          dotnet test tests/UnitTests/Qtkd.UnitTests.csproj
+          --no-build
+          --configuration Release
+          --logger "trx;LogFileName=unit-test-results.trx"
+          --verbosity normal
+
+      - name: Run Integration Tests (including Testcontainers PostgreSQL)
+        run: >
+          dotnet test tests/IntegrationTests/Qtkd.IntegrationTests.csproj
+          --no-build
+          --configuration Release
+          --logger "trx;LogFileName=integration-test-results.trx"
+          --verbosity normal
 
       - name: Upload Test Results
         if: always()
@@ -46,3 +67,25 @@ jobs:
           path: "**/TestResults/*.trx"
           retention-days: 7
 
+  frontend-build:
+    name: Frontend TypeCheck & Build (React + Vite)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: src/Web/package-lock.json
+
+      - name: Install Frontend dependencies
+        working-directory: src/Web
+        run: npm ci
+
+      - name: Build Frontend
+        working-directory: src/Web
+        run: npm run build
