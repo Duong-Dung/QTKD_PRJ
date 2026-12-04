@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
 import { getMenuItem, getVisibleMenu } from "../navigation/menu";
@@ -9,6 +9,9 @@ import UsersPage from "../pages/UsersPage";
 import WorkflowConfigurationPage from "../pages/WorkflowConfigurationPage";
 import ProfilePage from "../pages/ProfilePage";
 import ContractsPage from "../pages/ContractsPage";
+import WorkflowInboxPage from "../pages/WorkflowInboxPage";
+import WorkflowReviewPage from "../pages/WorkflowReviewPage";
+import { getWorkflowInbox } from "../services/api";
 
 interface NotificationItem {
   id: string;
@@ -29,6 +32,26 @@ export default function AppShell() {
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [search, setSearch] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
+  const [inboxCount, setInboxCount] = useState<number | null>(null);
+
+  const refreshInboxCount = useCallback(async () => {
+    try {
+      const inbox = await getWorkflowInbox({ pageIndex: 1, pageSize: 1 });
+      setInboxCount(inbox.totalCount);
+    } catch {
+      setInboxCount(null);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!user) {
+      setInboxCount(null);
+      return;
+    }
+    void refreshInboxCount();
+    const timer = window.setInterval(() => void refreshInboxCount(), 60_000);
+    return () => window.clearInterval(timer);
+  }, [location.pathname, refreshInboxCount, user]);
 
   // Danh sách thông báo mẫu đồng bộ với Section 4.9 của Figma Design Pack
   const [notifications, setNotifications] = useState<NotificationItem[]>([
@@ -202,6 +225,14 @@ export default function AppShell() {
                             />
                           </span>
                           <span className="flex-1 truncate">{item.label}</span>
+                          {item.id === "approvals" && inboxCount !== null && inboxCount > 0 && (
+                            <span
+                              className="min-w-5 rounded-full bg-red-600 px-1.5 py-0.5 text-center text-[10px] font-bold text-white"
+                              aria-label={`${inboxCount} hồ sơ cần xử lý`}
+                            >
+                              {inboxCount > 99 ? "99+" : inboxCount}
+                            </span>
+                          )}
                         </button>
                       );
                     })}
@@ -492,6 +523,14 @@ export default function AppShell() {
               }
             />
             <Route path="/contracts" element={<ContractsPage />} />
+            <Route
+              path="/approvals"
+              element={<WorkflowInboxPage />}
+            />
+            <Route
+              path="/approvals/:entityType/:entityId"
+              element={<WorkflowReviewPage onInboxChanged={refreshInboxCount} />}
+            />
             <Route path="/users" element={<UsersPage />} />
             <Route
               path="/workflows"
@@ -504,6 +543,7 @@ export default function AppShell() {
                     "overview",
                     "customers",
                     "contracts",
+                    "approvals",
                     "users",
                     "workflows",
                   ].includes(item.id),

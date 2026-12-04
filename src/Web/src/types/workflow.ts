@@ -26,3 +26,121 @@ export interface WorkflowDefinitionDto {
   isActive: boolean;
   steps: WorkflowStepDefinitionDto[];
 }
+
+export interface WorkflowInboxItemDto {
+  stepInstanceId: string;
+  workflowInstanceId: string;
+  entityType: WorkflowEntityType;
+  entityId: string;
+  stepOrder: number;
+  stepName: string;
+  status: "Pending";
+  entityCode: string | null;
+  contractId: string | null;
+  contractCode: string | null;
+  customerId: string | null;
+  customerName: string | null;
+  documentSummaryAvailable: boolean;
+  submittedByUserId: string;
+  submittedByUsername: string | null;
+  submittedByFullName: string | null;
+  submittedAt: string;
+}
+
+export interface WorkflowInboxResponse {
+  items: WorkflowInboxItemDto[];
+  pageIndex: number;
+  pageSize: number;
+  totalCount: number;
+  totalPages: number;
+  hasPreviousPage: boolean;
+  hasNextPage: boolean;
+}
+
+export interface WorkflowTimelineStep {
+  stepInstanceId?: string | null;
+  stepDefinitionId?: string;
+  stepOrder: number;
+  stepName: string;
+  status: string;
+  approverUserId?: string;
+  approverUsername?: string | null;
+  approverFullName?: string | null;
+  assigneeUserId?: string;
+  assigneeUsername?: string | null;
+  assigneeFullName?: string | null;
+  plannedAssigneeUserId?: string | null;
+  plannedAssigneeUsername?: string | null;
+  plannedAssigneeFullName?: string | null;
+  actedAt?: string | null;
+  comment?: string | null;
+}
+
+export interface WorkflowTimelineDto {
+  entityType: WorkflowEntityType;
+  entityId: string;
+  workflowInstanceId: string | null;
+  workflowDefinitionCode: string | null;
+  workflowDefinitionName: string | null;
+  instanceStatus: string;
+  currentStepOrder: number | null;
+  completedSteps: WorkflowTimelineStep[];
+  inProgressSteps: WorkflowTimelineStep[];
+  remainingSteps: WorkflowTimelineStep[];
+}
+
+export interface ReviewContractDto {
+  id: string;
+  code: string;
+  customerId: string;
+  customerName: string | null;
+  title: string;
+  effectiveFrom: string;
+  effectiveTo: string;
+  contractValue: number;
+  currency: string;
+  paymentTerms: string | null;
+  serviceTerms: string | null;
+  status: string | number;
+  statusName?: string;
+}
+
+export interface ReviewAddendumDto {
+  id: string;
+  code: string;
+  contractId: string;
+  changeType: string;
+  changeTypeName?: string;
+  description: string | null;
+  effectiveFrom: string;
+  newEffectiveTo: string | null;
+  newPaymentTerms: string | null;
+  status: string | number;
+  statusName?: string;
+}
+
+export interface WorkflowAttachmentDto {
+  id: string;
+  contractId: string;
+  fileName: string;
+  contentType: string;
+  sizeBytes: number;
+  checksum: string | null;
+  isMainDocument: boolean;
+  createdAt: string;
+}
+
+export interface WorkflowDecisionResultDto {
+  workflowInstanceId: string;
+  stepInstanceId: string;
+  historyId: string;
+  action: "Approve" | "Reject" | "RequestRevision";
+  stepStatus: string;
+  workflowStatus: string;
+  currentStepOrder: number | null;
+  currentStepInstanceId: string | null;
+  currentAssigneeUserId: string | null;
+  actedAt: string;
+  completedAt: string | null;
+  cancelledStepInstanceIds: string[];
+}

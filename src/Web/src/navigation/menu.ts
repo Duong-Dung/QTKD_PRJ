@@ -48,7 +48,6 @@ const menu: MenuItem[] = [
     section: "Vận hành",
     icon: "check",
     description: "Theo dõi các bước phê duyệt theo quy trình.",
-    permissions: ["workflow.approve"],
   },
   {
     id: "production",

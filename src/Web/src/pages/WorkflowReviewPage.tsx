@@ -1,0 +1,524 @@
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import {
+  ApiError,
+  getReviewAddendum,
+  getReviewContract,
+  getWorkflowAttachments,
+  getWorkflowTimeline,
+  submitWorkflowDecision,
+} from "../services/api";
+import type {
+  ReviewAddendumDto,
+  ReviewContractDto,
+  WorkflowAttachmentDto,
+  WorkflowEntityType,
+  WorkflowInboxItemDto,
+  WorkflowTimelineDto,
+  WorkflowTimelineStep,
+} from "../types/workflow";
+
+type ReasonAction = "reject" | "request-revision";
+
+interface WorkflowReviewPageProps {
+  onInboxChanged: () => void;
+}
+
+function errorText(error: unknown) {
+  if (error instanceof ApiError || error instanceof Error) return error.message;
+  return "Không thể tải thông tin hồ sơ. Vui lòng thử lại.";
+}
+
+function formatDate(value?: string | null) {
+  if (!value) return "—";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return new Intl.DateTimeFormat("vi-VN", {
+    dateStyle: "medium",
+    timeZone: "Asia/Ho_Chi_Minh",
+  }).format(date);
+}
+
+function formatMoney(value: number, currency: string) {
+  return new Intl.NumberFormat("vi-VN", {
+    style: "currency",
+    currency: currency || "VND",
+    maximumFractionDigits: 0,
+  }).format(value);
+}
+
+function formatSize(bytes: number) {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function statusLabel(status: string) {
+  const labels: Record<string, string> = {
+    NotStarted: "Chưa gửi duyệt",
+    Running: "Đang xử lý",
+    Pending: "Chờ xử lý",
+    Waiting: "Chưa đến lượt",
+    Approved: "Đã duyệt",
+    Rejected: "Đã từ chối",
+    RevisionRequested: "Yêu cầu chỉnh sửa",
+    Cancelled: "Đã hủy",
+  };
+  return labels[status] ?? status;
+}
+
+function statusClass(status: string) {
+  if (status === "Approved") return "bg-green-50 text-green-700";
+  if (status === "Rejected" || status === "Cancelled") return "bg-red-50 text-red-700";
+  if (status === "Pending" || status === "Running") return "bg-amber-50 text-amber-800";
+  if (status === "RevisionRequested") return "bg-orange-50 text-orange-800";
+  return "bg-slate-100 text-slate-600";
+}
+
+function timelineRows(
+  timeline: WorkflowTimelineDto | null,
+  cancelledSteps: WorkflowTimelineStep[],
+): WorkflowTimelineStep[] {
+  if (!timeline) return [];
+  return [
+    ...timeline.completedSteps,
+    ...timeline.inProgressSteps,
+    ...timeline.remainingSteps,
+    ...cancelledSteps,
+  ].sort((a, b) => a.stepOrder - b.stepOrder);
+}
+
+export default function WorkflowReviewPage({ onInboxChanged }: WorkflowReviewPageProps) {
+  const { entityType: routeEntityType = "", entityId = "" } = useParams();
+  const [searchParams] = useSearchParams();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const entityType = routeEntityType as WorkflowEntityType;
+  const workflowInstanceId = searchParams.get("workflowInstanceId") ?? "";
+  const stepInstanceId = searchParams.get("stepInstanceId") ?? "";
+  const contractId = searchParams.get("contractId");
+  const inboxItem = (location.state as { inboxItem?: WorkflowInboxItemDto } | null)?.inboxItem;
+  const supported = entityType === "Contract" || entityType === "Addendum";
+
+  const [contract, setContract] = useState<ReviewContractDto | null>(null);
+  const [addendum, setAddendum] = useState<ReviewAddendumDto | null>(null);
+  const [attachments, setAttachments] = useState<WorkflowAttachmentDto[]>([]);
+  const [timeline, setTimeline] = useState<WorkflowTimelineDto | null>(null);
+  const [cancelledSteps, setCancelledSteps] = useState<WorkflowTimelineStep[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [documentError, setDocumentError] = useState("");
+  const [timelineError, setTimelineError] = useState("");
+  const [attachmentError, setAttachmentError] = useState("");
+  const [decisionError, setDecisionError] = useState("");
+  const [decisionNotice, setDecisionNotice] = useState("");
+  const [reasonAction, setReasonAction] = useState<ReasonAction | null>(null);
+  const [reason, setReason] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+
+  const loadReview = useCallback(async () => {
+    setLoading(true);
+    setDocumentError("");
+    setTimelineError("");
+    setAttachmentError("");
+    setDecisionError("");
+
+    const timelineTask = getWorkflowTimeline(entityType, entityId)
+      .then(setTimeline)
+      .catch((error: unknown) => setTimelineError(errorText(error)));
+
+    try {
+      if (entityType === "Contract") {
+        const document = await getReviewContract(entityId);
+        setContract(document);
+        setAddendum(null);
+        try {
+          setAttachments(await getWorkflowAttachments(entityId));
+        } catch (error) {
+          setAttachments([]);
+          setAttachmentError(errorText(error));
+        }
+      } else if (entityType === "Addendum") {
+        if (!contractId) {
+          throw new Error("Thiếu mã hợp đồng gốc để mở hồ sơ phụ lục.");
+        }
+        const [parent, document] = await Promise.all([
+          getReviewContract(contractId),
+          getReviewAddendum(contractId, entityId),
+        ]);
+        setContract(parent);
+        setAddendum(document);
+        try {
+          setAttachments(await getWorkflowAttachments(contractId, entityId));
+        } catch (error) {
+          setAttachments([]);
+          setAttachmentError(errorText(error));
+        }
+      } else {
+        setContract(null);
+        setAddendum(null);
+        setDocumentError(
+          "Màn hình chi tiết hiện hỗ trợ Hợp đồng và Phụ lục. API nghiệp vụ cho loại hồ sơ này chưa được nối vào giao diện.",
+        );
+      }
+    } catch (error) {
+      setContract(null);
+      setAddendum(null);
+      setDocumentError(errorText(error));
+    } finally {
+      await timelineTask;
+      setLoading(false);
+    }
+  }, [contractId, entityId, entityType]);
+
+  useEffect(() => {
+    void loadReview();
+  }, [loadReview]);
+
+  const rows = useMemo(
+    () => timelineRows(timeline, cancelledSteps),
+    [cancelledSteps, timeline],
+  );
+  const hasDecisionIds = Boolean(workflowInstanceId && stepInstanceId);
+  const canDecide =
+    supported &&
+    hasDecisionIds &&
+    timeline?.instanceStatus === "Running" &&
+    timeline.inProgressSteps.some((step) => step.stepInstanceId === stepInstanceId);
+
+  async function sendDecision(action: "approve" | ReasonAction, comment?: string) {
+    if (!workflowInstanceId || !stepInstanceId) {
+      setDecisionError("Thiếu thông tin bước duyệt. Hãy quay lại hộp thư và mở hồ sơ từ danh sách.");
+      return;
+    }
+
+    setSubmitting(true);
+    setDecisionError("");
+    setDecisionNotice("");
+    try {
+      const result = await submitWorkflowDecision(
+        workflowInstanceId,
+        stepInstanceId,
+        action,
+        comment,
+      );
+      onInboxChanged();
+      const notice =
+        action === "approve"
+          ? "Đã ghi nhận phê duyệt."
+          : action === "reject"
+            ? "Đã từ chối hồ sơ. Quy trình này đã kết thúc."
+            : "Đã gửi yêu cầu chỉnh sửa. Người lập hồ sơ có thể cập nhật và trình duyệt lại.";
+      setDecisionNotice(notice);
+      await loadReview();
+      if (result.cancelledStepInstanceIds.length > 0) {
+        const cancelledIds = new Set(result.cancelledStepInstanceIds);
+        setCancelledSteps(
+          (timeline?.remainingSteps ?? [])
+            .filter((step) => step.stepInstanceId && cancelledIds.has(step.stepInstanceId))
+            .map((step) => ({ ...step, status: "Cancelled" })),
+        );
+      } else {
+        setCancelledSteps([]);
+      }
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 403) {
+        setDecisionError(
+          "Bạn không còn được giao xử lý bước này hoặc tài khoản không có quyền. Danh sách hồ sơ sẽ được làm mới.",
+        );
+      } else if (error instanceof ApiError && error.status === 409) {
+        setDecisionError(
+          "Hồ sơ đã được xử lý hoặc thay đổi bởi người khác. Thông tin bên dưới đã được tải lại; hãy quay về hộp thư để tiếp tục.",
+        );
+      } else if (error instanceof ApiError && error.status === 422) {
+        setDecisionError(
+          `Chưa thể xử lý hồ sơ này: ${error.message}`,
+        );
+      } else {
+        setDecisionError(errorText(error));
+      }
+      if (error instanceof ApiError && (error.status === 403 || error.status === 409)) {
+        await loadReview();
+        onInboxChanged();
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  function openReasonDialog(action: ReasonAction) {
+    if (action === "reject" && !window.confirm(
+      "Từ chối sẽ kết thúc quy trình hiện tại và không thể gửi lại hồ sơ này. Bạn có chắc chắn muốn tiếp tục?",
+    )) {
+      return;
+    }
+    setReason("");
+    setDecisionError("");
+    setReasonAction(action);
+  }
+
+  async function submitReason(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const trimmed = reason.trim();
+    if (!trimmed) return;
+    const action = reasonAction;
+    if (!action) return;
+    setReasonAction(null);
+    await sendDecision(action, trimmed);
+  }
+
+  const title =
+    addendum?.code ??
+    contract?.code ??
+    inboxItem?.entityCode ??
+    `${entityType} · ${entityId.slice(0, 8)}`;
+  const documentStatus =
+    addendum?.statusName ??
+    contract?.statusName ??
+    String(addendum?.status ?? contract?.status ?? "—");
+
+  return (
+    <div className="space-y-6 animate-fadeIn">
+      <header className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <button type="button" onClick={() => navigate("/approvals")} className="mb-2 text-sm font-semibold text-blue-700 hover:underline">
+            ← Hồ sơ cần tôi xử lý
+          </button>
+          <p className="text-xs font-semibold uppercase tracking-wider text-blue-700">
+            {entityType === "Addendum" ? "Phụ lục hợp đồng" : entityType === "Contract" ? "Hợp đồng" : entityType}
+          </p>
+          <h1 className="mt-1 text-2xl font-extrabold text-slate-900">{title}</h1>
+          <p className="mt-1 text-sm text-slate-600">
+            {inboxItem?.stepName ? `${inboxItem.stepName} · ` : ""}
+            {inboxItem?.submittedByFullName
+              ? `Gửi bởi ${inboxItem.submittedByFullName} · `
+              : ""}
+            {inboxItem?.submittedAt ? formatDate(inboxItem.submittedAt) : ""}
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <span className={`rounded-full px-3 py-1.5 text-xs font-semibold ${statusClass(timeline?.instanceStatus ?? "Running")}`}>
+            {statusLabel(timeline?.instanceStatus ?? "Running")}
+          </span>
+          <button type="button" onClick={() => void loadReview()} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50">
+            Làm mới
+          </button>
+        </div>
+      </header>
+
+      {decisionNotice && <div className="rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-800">{decisionNotice}</div>}
+      {decisionError && (
+        <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800">
+          {decisionError}
+          <button type="button" onClick={() => navigate("/approvals")} className="ml-2 font-semibold underline">Về hộp thư</button>
+        </div>
+      )}
+      {!hasDecisionIds && (
+        <div role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+          Thiếu thông tin bước chờ xử lý. Hãy quay về hộp thư và mở hồ sơ từ dòng được giao cho bạn.
+        </div>
+      )}
+      {documentError && (
+        <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800">
+          {documentError}
+          <button type="button" onClick={() => void loadReview()} className="ml-2 font-semibold underline">Thử lại</button>
+        </div>
+      )}
+      {loading ? (
+        <div className="rounded-xl border border-slate-200 bg-white p-12 text-center text-slate-500">Đang tải nội dung hồ sơ…</div>
+      ) : (
+        <>
+          {(contract || addendum) && (
+            <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+                <h2 className="text-lg font-bold text-slate-900">Nội dung hồ sơ</h2>
+                <span className={`rounded-full px-3 py-1 text-xs font-semibold ${statusClass(documentStatus)}`}>
+                  {statusLabel(documentStatus)}
+                </span>
+              </div>
+              {contract && (
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Info label="Số hợp đồng" value={contract.code} />
+                  <Info label="Khách hàng" value={contract.customerName ?? inboxItem?.customerName ?? "—"} />
+                  <Info label="Tiêu đề" value={contract.title} />
+                  <Info label="Giá trị" value={formatMoney(contract.contractValue, contract.currency)} />
+                  <Info label="Ngày hiệu lực" value={`${formatDate(contract.effectiveFrom)} – ${formatDate(contract.effectiveTo)}`} />
+                  <Info label="Điều khoản thanh toán" value={contract.paymentTerms ?? "—"} />
+                  <Info label="Điều khoản dịch vụ" value={contract.serviceTerms ?? "—"} wide />
+                </div>
+              )}
+              {addendum && (
+                <div className="mt-4 grid gap-4 sm:grid-cols-2">
+                  <Info label="Mã phụ lục" value={addendum.code} />
+                  <Info label="Hợp đồng gốc" value={contract?.code ?? inboxItem?.contractCode ?? "—"} />
+                  <Info label="Loại điều chỉnh" value={addendum.changeTypeName ?? addendum.changeType} />
+                  <Info label="Ngày hiệu lực" value={formatDate(addendum.effectiveFrom)} />
+                  <Info label="Ngày kết thúc mới" value={formatDate(addendum.newEffectiveTo)} />
+                  <Info label="Điều khoản thanh toán mới" value={addendum.newPaymentTerms ?? "—"} />
+                  <Info label="Nội dung điều chỉnh" value={addendum.description ?? "—"} wide />
+                </div>
+              )}
+            </section>
+          )}
+
+          <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+            <div className="mb-4 flex items-center justify-between border-b border-slate-100 pb-3">
+              <div>
+                <h2 className="text-lg font-bold text-slate-900">Tệp đính kèm</h2>
+                <p className="mt-1 text-xs text-slate-500">Tài liệu gắn với hồ sơ đang được xem xét.</p>
+              </div>
+              <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-600">{attachments.length} tệp</span>
+            </div>
+            {attachmentError ? (
+              <div role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+                Không thể tải danh sách tệp: {attachmentError}
+                <p className="mt-1 text-xs">API hiện có thể chỉ cho chủ hồ sơ xem tệp. Hãy cập nhật quyền đọc tệp cho người được giao duyệt.</p>
+              </div>
+            ) : attachments.length ? (
+              <ul className="divide-y divide-slate-100">
+                {attachments.map((file) => (
+                  <li key={file.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
+                    <div className="min-w-0">
+                      <p className="truncate font-medium text-slate-800">{file.fileName}</p>
+                      <p className="mt-0.5 text-xs text-slate-500">
+                        {file.contentType} · {formatSize(file.sizeBytes)} · {formatDate(file.createdAt)}
+                        {file.isMainDocument ? " · Tài liệu chính" : ""}
+                      </p>
+                    </div>
+                    <span className="text-xs text-slate-400">Tải tệp chưa được API hỗ trợ</span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="rounded-lg bg-slate-50 p-4 text-sm text-slate-500">
+                {loading ? "Đang tải tệp…" : "Không có tệp đính kèm hoặc API chưa trả về danh sách tệp."}
+              </p>
+            )}
+          </section>
+
+          <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+            <div className="mb-4 border-b border-slate-100 pb-3">
+              <h2 className="text-lg font-bold text-slate-900">Lịch sử duyệt</h2>
+              <p className="mt-1 text-xs text-slate-500">
+                {timeline?.workflowDefinitionName ?? "Quy trình phê duyệt"} · {statusLabel(timeline?.instanceStatus ?? "NotStarted")}
+              </p>
+            </div>
+            {timelineError ? (
+              <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{timelineError}</p>
+            ) : rows.length ? (
+              <ol className="space-y-3">
+                {rows.map((step, index) => {
+                  const actor =
+                    step.approverFullName ??
+                    step.assigneeFullName ??
+                    step.plannedAssigneeFullName ??
+                    step.approverUsername ??
+                    step.assigneeUsername ??
+                    step.plannedAssigneeUsername;
+                  return (
+                    <li key={step.stepInstanceId ?? `${step.stepOrder}-${index}`} className="relative flex gap-3">
+                      <span className="mt-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-blue-50 text-xs font-bold text-blue-800">{step.stepOrder}</span>
+                      <div className="min-w-0 flex-1 rounded-lg border border-slate-200 p-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <p className="font-semibold text-slate-800">{step.stepName}</p>
+                          <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${statusClass(step.status)}`}>{statusLabel(step.status)}</span>
+                        </div>
+                        <p className="mt-1 text-xs text-slate-500">
+                          {actor ? `Người xử lý: ${actor}` : "Chưa có thông tin người xử lý"}
+                          {step.actedAt ? ` · ${formatDate(step.actedAt)}` : ""}
+                        </p>
+                        {step.comment && <p className="mt-2 whitespace-pre-wrap text-sm text-slate-700">{step.comment}</p>}
+                      </div>
+                    </li>
+                  );
+                })}
+              </ol>
+            ) : (
+              <p className="rounded-lg bg-slate-50 p-4 text-sm text-slate-500">Chưa có lịch sử hoặc tiến độ duyệt.</p>
+            )}
+          </section>
+
+          {canDecide && (
+            <section className="flex flex-wrap justify-end gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() => void sendDecision("approve")}
+                className="rounded-lg bg-green-700 px-5 py-2.5 text-sm font-bold text-white hover:bg-green-800 disabled:opacity-50"
+              >
+                {submitting ? "Đang gửi…" : "Duyệt"}
+              </button>
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() => openReasonDialog("request-revision")}
+                className="rounded-lg border border-amber-400 bg-amber-50 px-5 py-2.5 text-sm font-bold text-amber-900 hover:bg-amber-100 disabled:opacity-50"
+              >
+                Yêu cầu chỉnh sửa
+              </button>
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() => openReasonDialog("reject")}
+                className="rounded-lg bg-red-700 px-5 py-2.5 text-sm font-bold text-white hover:bg-red-800 disabled:opacity-50"
+              >
+                Từ chối
+              </button>
+            </section>
+          )}
+          {supported && timeline?.instanceStatus === "Running" && !canDecide && !decisionError && (
+            <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+              Bước hiện tại không còn chờ xử lý trong phiên này. Hãy quay lại hộp thư và làm mới danh sách.
+            </div>
+          )}
+        </>
+      )}
+
+      {reasonAction && (
+        <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/50 p-4">
+          <form onSubmit={submitReason} className="w-full max-w-lg space-y-4 rounded-2xl bg-white p-6 shadow-2xl">
+            <div>
+              <h2 className="text-lg font-bold text-slate-900">
+                {reasonAction === "reject" ? "Từ chối hồ sơ" : "Yêu cầu chỉnh sửa"}
+              </h2>
+              <p className="mt-1 text-sm text-slate-600">
+                {reasonAction === "reject"
+                  ? "Từ chối sẽ kết thúc quy trình hiện tại. Vui lòng ghi rõ lý do."
+                  : "Vui lòng nêu rõ nội dung cần bổ sung hoặc chỉnh sửa."}
+              </p>
+            </div>
+            <label className="block text-sm font-semibold text-slate-700">
+              Lý do bắt buộc
+              <textarea
+                autoFocus
+                required
+                minLength={1}
+                maxLength={1000}
+                rows={5}
+                value={reason}
+                onChange={(event) => setReason(event.target.value)}
+                className="mt-1.5 w-full resize-y rounded-lg border border-slate-300 px-3 py-2 font-normal focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-100"
+                placeholder="Nhập lý do (tối đa 1000 ký tự)"
+              />
+              <span className="mt-1 block text-right text-xs font-normal text-slate-400">{reason.length}/1000</span>
+            </label>
+            <div className="flex justify-end gap-3 border-t border-slate-100 pt-4">
+              <button type="button" onClick={() => setReasonAction(null)} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700">Hủy</button>
+              <button type="submit" disabled={!reason.trim() || submitting} className={`rounded-lg px-4 py-2 text-sm font-semibold text-white disabled:opacity-50 ${reasonAction === "reject" ? "bg-red-700 hover:bg-red-800" : "bg-amber-700 hover:bg-amber-800"}`}>
+                {reasonAction === "reject" ? "Xác nhận từ chối" : "Gửi yêu cầu chỉnh sửa"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Info({ label, value, wide = false }: { label: string; value: string; wide?: boolean }) {
+  return (
+    <div className={wide ? "sm:col-span-2" : ""}>
+      <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">{label}</p>
+      <p className="mt-1 whitespace-pre-wrap text-sm text-slate-900">{value}</p>
+    </div>
+  );
+}

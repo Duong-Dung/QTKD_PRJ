@@ -6,7 +6,16 @@ import type {
   RoleDto,
   UserDto,
 } from "../types/identity";
-import type { WorkflowDefinitionDto } from "../types/workflow";
+import type {
+  ReviewAddendumDto,
+  ReviewContractDto,
+  WorkflowAttachmentDto,
+  WorkflowDecisionResultDto,
+  WorkflowDefinitionDto,
+  WorkflowEntityType,
+  WorkflowInboxResponse,
+  WorkflowTimelineDto,
+} from "../types/workflow";
 
 const API_BASE_URL = (
   import.meta.env.VITE_API_BASE_URL ?? "http://localhost:5210"
@@ -266,6 +275,68 @@ export function getWorkflowAssigneeCount(query: {
   if (query.departmentId) params.set("departmentId", query.departmentId);
   return apiRequest<number | { count: number }>(
     `/api/v1/workflow/count-assignees?${params.toString()}`,
+  );
+}
+
+export function getWorkflowInbox(query: {
+  pageIndex: number;
+  pageSize: number;
+  entityType?: WorkflowEntityType;
+}) {
+  const params = new URLSearchParams({
+    pageIndex: String(query.pageIndex),
+    pageSize: String(query.pageSize),
+  });
+  if (query.entityType) params.set("entityType", query.entityType);
+  return apiRequest<WorkflowInboxResponse>(
+    `/api/v1/workflow/inbox?${params.toString()}`,
+  );
+}
+
+export function getWorkflowTimeline(
+  entityType: WorkflowEntityType,
+  entityId: string,
+) {
+  return apiRequest<WorkflowTimelineDto>(
+    `/api/v1/workflow/${entityType}/${entityId}/timeline`,
+  );
+}
+
+export function getReviewContract(id: string) {
+  return apiRequest<ReviewContractDto>(`/api/v1/contracts/${id}`);
+}
+
+export function getReviewAddendum(contractId: string, addendumId: string) {
+  return apiRequest<ReviewAddendumDto>(
+    `/api/v1/contracts/${contractId}/addenda/${addendumId}`,
+  );
+}
+
+export function getWorkflowAttachments(
+  contractId: string,
+  addendumId?: string,
+) {
+  const path = addendumId
+    ? `/api/v1/contracts/${contractId}/addenda/${addendumId}/attachments`
+    : `/api/v1/contracts/${contractId}/attachments`;
+  return apiRequest<WorkflowAttachmentDto[]>(path);
+}
+
+export function submitWorkflowDecision(
+  workflowInstanceId: string,
+  stepInstanceId: string,
+  action: "approve" | "reject" | "request-revision",
+  comment?: string,
+) {
+  return apiRequest<WorkflowDecisionResultDto>(
+    `/api/v1/workflow/${workflowInstanceId}/${action}`,
+    {
+      method: "POST",
+      body: JSON.stringify({
+        stepInstanceId,
+        ...(comment === undefined ? {} : { comment }),
+      }),
+    },
   );
 }
 
