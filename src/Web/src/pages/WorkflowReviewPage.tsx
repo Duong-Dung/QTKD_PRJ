@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { ArrowLeft } from "lucide-react";
 import {
   ApiError,
   getReviewAddendum,
@@ -279,21 +280,27 @@ export default function WorkflowReviewPage({ onInboxChanged }: WorkflowReviewPag
   return (
     <div className="space-y-6 animate-fadeIn">
       <header className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <button type="button" onClick={() => navigate("/approvals")} className="mb-2 text-sm font-semibold text-blue-700 hover:underline">
-            ← Hồ sơ cần tôi xử lý
+        <div className="flex min-w-0 items-start gap-3">
+          <button
+            type="button"
+            onClick={() => navigate("/approvals")}
+            aria-label="Quay lại hồ sơ cần xử lý"
+            title="Quay lại"
+            className="mt-1 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 shadow-sm transition hover:bg-slate-50 hover:text-slate-900"
+          >
+            <ArrowLeft className="h-4 w-4" />
           </button>
-          <p className="text-xs font-semibold uppercase tracking-wider text-blue-700">
-            {entityType === "Addendum" ? "Phụ lục hợp đồng" : entityType === "Contract" ? "Hợp đồng" : entityType}
-          </p>
-          <h1 className="mt-1 text-2xl font-extrabold text-slate-900">{title}</h1>
-          <p className="mt-1 text-sm text-slate-600">
-            {inboxItem?.stepName ? `${inboxItem.stepName} · ` : ""}
-            {inboxItem?.submittedByFullName
-              ? `Gửi bởi ${inboxItem.submittedByFullName} · `
-              : ""}
-            {inboxItem?.submittedAt ? formatDate(inboxItem.submittedAt) : ""}
-          </p>
+          <div className="min-w-0">
+            <p className="text-xs font-bold uppercase tracking-[0.14em] text-blue-700">
+              {entityType === "Addendum" ? "Phụ lục hợp đồng" : entityType === "Contract" ? "Hợp đồng" : entityType}
+            </p>
+            <h1 className="mt-1 break-words text-2xl font-extrabold leading-tight text-slate-900">{title}</h1>
+            <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-slate-600">
+              {inboxItem?.stepName && <span className="font-medium text-slate-700">{inboxItem.stepName}</span>}
+              {inboxItem?.submittedByFullName && <span>Gửi bởi {inboxItem.submittedByFullName}</span>}
+              {inboxItem?.submittedAt && <span>{formatDate(inboxItem.submittedAt)}</span>}
+            </div>
+          </div>
         </div>
         <div className="flex items-center gap-2">
           <span className={`rounded-full px-3 py-1.5 text-xs font-semibold ${statusClass(timeline?.instanceStatus ?? "Running")}`}>
@@ -328,15 +335,18 @@ export default function WorkflowReviewPage({ onInboxChanged }: WorkflowReviewPag
       ) : (
         <>
           {(contract || addendum) && (
-            <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-              <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-                <h2 className="text-lg font-bold text-slate-900">Nội dung hồ sơ</h2>
+            <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm md:p-6">
+              <div className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
+                <div>
+                  <h2 className="text-lg font-bold text-slate-900">Nội dung hồ sơ</h2>
+                  <p className="mt-1 text-xs text-slate-500">Thông tin chính của tài liệu đang được trình duyệt.</p>
+                </div>
                 <span className={`rounded-full px-3 py-1 text-xs font-semibold ${statusClass(documentStatus)}`}>
                   {statusLabel(documentStatus)}
                 </span>
               </div>
               {contract && (
-                <div className="grid gap-4 sm:grid-cols-2">
+                <div className="grid gap-3 sm:grid-cols-2">
                   <Info label="Số hợp đồng" value={contract.code} />
                   <Info label="Khách hàng" value={contract.customerName ?? inboxItem?.customerName ?? "—"} />
                   <Info label="Tiêu đề" value={contract.title} />
@@ -347,7 +357,7 @@ export default function WorkflowReviewPage({ onInboxChanged }: WorkflowReviewPag
                 </div>
               )}
               {addendum && (
-                <div className="mt-4 grid gap-4 sm:grid-cols-2">
+                <div className="grid gap-3 sm:grid-cols-2">
                   <Info label="Mã phụ lục" value={addendum.code} />
                   <Info label="Hợp đồng gốc" value={contract?.code ?? inboxItem?.contractCode ?? "—"} />
                   <Info label="Loại điều chỉnh" value={addendum.changeTypeName ?? addendum.changeType} />
@@ -516,9 +526,9 @@ export default function WorkflowReviewPage({ onInboxChanged }: WorkflowReviewPag
 
 function Info({ label, value, wide = false }: { label: string; value: string; wide?: boolean }) {
   return (
-    <div className={wide ? "sm:col-span-2" : ""}>
-      <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">{label}</p>
-      <p className="mt-1 whitespace-pre-wrap text-sm text-slate-900">{value}</p>
+    <div className={`${wide ? "sm:col-span-2" : ""} min-w-0 rounded-lg border border-slate-100 bg-slate-50/70 p-3.5`}>
+      <p className="text-[11px] font-bold uppercase tracking-[0.08em] text-slate-500">{label}</p>
+      <p className="mt-1.5 break-words whitespace-pre-wrap text-sm leading-relaxed text-slate-900">{value}</p>
     </div>
   );
 }

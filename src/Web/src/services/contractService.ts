@@ -151,6 +151,8 @@ export function mapBackendDtoToContract(dto: BackendContractDto, attachments: At
     status: parseContractStatus(dto.status, dto.statusName),
     ownerName: 'Cán bộ phụ trách',
     ownerId: dto.ownerUserId,
+    cancelledReason: dto.cancelledReason,
+    cancelledAt: dto.cancelledAt,
     attachments,
     createdAt: dto.createdAt,
     updatedAt: dto.updatedAt,

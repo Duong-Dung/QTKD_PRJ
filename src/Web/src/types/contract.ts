@@ -79,6 +79,8 @@ export interface Contract {
   ownerName: string;
   ownerId?: string;
   currentAssignee?: string;
+  cancelledReason?: string;
+  cancelledAt?: string;
   attachments: Attachment[];
   createdAt: string;
   updatedAt?: string;

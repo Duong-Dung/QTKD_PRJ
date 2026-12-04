@@ -1,6 +1,6 @@
-import React, { useState, useMemo, useRef, useEffect } from 'react';
+import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react';
 import {
-  ChevronLeft,
+  ArrowLeft,
   ChevronRight,
   UploadCloud,
   FileText,
@@ -32,14 +32,32 @@ import {
   Lock,
 } from 'lucide-react';
 import type { Contract, Customer, Attachment, ContractStatus } from '../types/contract';
-import { ApiError } from '../services/api';
+import type { WorkflowTimelineDto } from '../types/workflow';
+import { ApiError, getWorkflowTimeline } from '../services/api';
 import { generateIdempotencyKey } from '../services/contractService';
 import { ContractAddendaTab } from './ContractAddendaTab';
 import { StatusBadge } from './StatusBadge';
+import { WorkflowApprovalStepper } from './WorkflowApprovalStepper';
 
 export interface SubmitErrorState {
   message: string;
   missingConditions: string[];
+}
+
+interface ContractEditSnapshot {
+  code: string;
+  title: string;
+  contractType: string;
+  selectedCustomerId: string;
+  effectiveFrom: string;
+  effectiveTo: string;
+  contractValue: number;
+  currency: string;
+  paymentTermDays: string;
+  paymentCycle: string;
+  paymentTerms: string;
+  serviceTerms: string;
+  attachments: Attachment[];
 }
 
 interface ContractFormProps {
@@ -131,14 +149,100 @@ export const ContractForm: React.FC<ContractFormProps> = ({
   const [reasonText, setReasonText] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isUploadingFiles, setIsUploadingFiles] = useState(false);
+  const [showDiscardEditConfirm, setShowDiscardEditConfirm] = useState(false);
 
   // Detail Tab state
   const [detailTab, setDetailTab] = useState<'info' | 'workflow' | 'annexes' | 'files' | 'history'>('info');
+
+  // Workflow Timeline state (TASK-60 / TASK-59)
+  const [timeline, setTimeline] = useState<WorkflowTimelineDto | null>(null);
+  const [isLoadingTimeline, setIsLoadingTimeline] = useState(false);
+  const [timelineError, setTimelineError] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const detailFileInputRef = useRef<HTMLInputElement>(null);
   const submitIdempotencyKeyRef = useRef<string | null>(null);
   const isSubmittingRef = useRef(false);
+  const getEditSnapshot = (): ContractEditSnapshot => ({
+    code,
+    title,
+    contractType,
+    selectedCustomerId,
+    effectiveFrom,
+    effectiveTo,
+    contractValue,
+    currency,
+    paymentTermDays,
+    paymentCycle,
+    paymentTerms,
+    serviceTerms,
+    attachments: attachments.map((attachment) => ({ ...attachment })),
+  });
+
+  const editBaselineRef = useRef<ContractEditSnapshot | null>(
+    mode === 'detail' ? null : getEditSnapshot()
+  );
+
+  const getEditSnapshotKey = (snapshot: ContractEditSnapshot) =>
+    JSON.stringify({
+      ...snapshot,
+      attachments: snapshot.attachments.map(({ rawFile, ...attachment }) => ({
+        ...attachment,
+        rawFile: rawFile
+          ? [rawFile.name, rawFile.size, rawFile.type, rawFile.lastModified]
+          : null,
+      })),
+    });
+
+  const beginEditing = () => {
+    editBaselineRef.current = getEditSnapshot();
+    setIsEditing(true);
+    setCurrentStep(1);
+  };
+
+  const discardEditsAndReturn = () => {
+    const baseline = editBaselineRef.current;
+    if (baseline) {
+      setCode(baseline.code);
+      setTitle(baseline.title);
+      setContractType(baseline.contractType);
+      setSelectedCustomerId(baseline.selectedCustomerId);
+      setEffectiveFrom(baseline.effectiveFrom);
+      setEffectiveTo(baseline.effectiveTo);
+      setContractValue(baseline.contractValue);
+      setCurrency(baseline.currency);
+      setPaymentTermDays(baseline.paymentTermDays);
+      setPaymentCycle(baseline.paymentCycle);
+      setPaymentTerms(baseline.paymentTerms);
+      setServiceTerms(baseline.serviceTerms);
+      setAttachments(baseline.attachments.map((attachment) => ({ ...attachment })));
+    }
+    editBaselineRef.current = null;
+    setShowDiscardEditConfirm(false);
+    setStep1Error(null);
+    setStep2Error(null);
+    setGeneralError(null);
+    if (mode === 'detail') {
+      setIsEditing(false);
+      setCurrentStep(1);
+    } else {
+      onBack();
+    }
+  };
+
+  const requestLeaveEditing = () => {
+    const baseline = editBaselineRef.current;
+    const hasUnsavedChanges =
+      baseline !== null && getEditSnapshotKey(getEditSnapshot()) !== getEditSnapshotKey(baseline);
+
+    if (hasUnsavedChanges) {
+      setShowDiscardEditConfirm(true);
+      return;
+    }
+
+    if (mode === 'detail') discardEditsAndReturn();
+    else onBack();
+  };
 
   // Đồng bộ hóa khi contract prop thay đổi từ ngoài vào
   useEffect(() => {
@@ -171,6 +275,36 @@ export const ContractForm: React.FC<ContractFormProps> = ({
     setSubmitComment('');
     submitIdempotencyKeyRef.current = null;
   }, [contract?.id]);
+
+  const loadTimeline = useCallback(async () => {
+    const contractId = contract?.id;
+    const isUuid =
+      typeof contractId === 'string' &&
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(contractId);
+
+    if (mode !== 'detail' || isEditing || !contractId || !isUuid) {
+      setTimeline(null);
+      setTimelineError(null);
+      return;
+    }
+
+    setIsLoadingTimeline(true);
+    setTimelineError(null);
+    try {
+      const data = await getWorkflowTimeline('Contract', contractId);
+      setTimeline(data);
+    } catch (err) {
+      setTimelineError(
+        err instanceof Error ? err.message : 'Không thể tải tiến độ phê duyệt hợp đồng.'
+      );
+    } finally {
+      setIsLoadingTimeline(false);
+    }
+  }, [mode, isEditing, contract?.id, contract?.status, contract?.updatedAt]);
+
+  useEffect(() => {
+    void loadTimeline();
+  }, [loadTimeline]);
 
   // Kiểm tra khách hàng có đang hoạt động (hỗ trợ cả 'Active', 1, và statusName)
   const isCustomerActive = (c?: Customer | null) => {
@@ -616,11 +750,18 @@ export const ContractForm: React.FC<ContractFormProps> = ({
     const isApproved = contract.status === 'Approved' || contract.status === 'Active';
     const isRejected = contract.status === 'Rejected';
 
+    const activeTimelineStep = timeline?.inProgressSteps?.[0];
+    const lastCompletedStep = timeline?.completedSteps?.[timeline.completedSteps.length - 1];
+    const activeAssigneeLabel = activeTimelineStep
+      ? `${activeTimelineStep.assigneeFullName || activeTimelineStep.assigneeUsername || 'Người duyệt'} (Bước ${activeTimelineStep.stepOrder}: ${activeTimelineStep.stepName})`
+      : lastCompletedStep && !isDraft
+      ? `${lastCompletedStep.approverFullName || lastCompletedStep.approverUsername || 'Người xử lý'} (Bước ${lastCompletedStep.stepOrder}: ${lastCompletedStep.stepName})`
+      : null;
+
     const currentAssignee =
+      activeAssigneeLabel ||
       contract.currentAssignee ||
-      (isUnderReview
-        ? 'Pháp chế – Lê C (Chuyên viên rà soát)'
-        : isDraft
+      (isDraft
         ? 'Chuyên viên Kinh doanh (Bản nháp)'
         : contract.ownerName || 'Hệ thống');
 
@@ -641,10 +782,11 @@ export const ContractForm: React.FC<ContractFormProps> = ({
           <button
             type="button"
             onClick={onBack}
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#4B5563] hover:text-[#111827] transition-colors"
+            aria-label="Quay lại"
+            title="Quay lại"
+            className="p-2 rounded-lg border border-[#E5E7EB] bg-white text-[#4B5563] hover:text-[#111827] hover:bg-[#F3F4F6] transition-colors"
           >
-            <ChevronLeft className="w-4 h-4" />
-            <span>Quay lại danh sách hợp đồng</span>
+            <ArrowLeft className="w-4 h-4" />
           </button>
 
           <div className="flex items-center gap-2">
@@ -691,8 +833,7 @@ export const ContractForm: React.FC<ContractFormProps> = ({
                     disabled={isSubmitting || isUploadingFiles}
                     onClick={() => {
                       setSubmitError(null);
-                      setIsEditing(true);
-                      setCurrentStep(1);
+                      beginEditing();
                     }}
                     className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#2563EB] hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed text-xs font-semibold text-white shadow-sm transition-all"
                   >
@@ -783,8 +924,7 @@ export const ContractForm: React.FC<ContractFormProps> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    setIsEditing(true);
-                    setCurrentStep(1);
+                    beginEditing();
                   }}
                   className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#2563EB] hover:bg-blue-700 text-xs font-semibold text-white shadow-sm transition-all"
                 >
@@ -815,8 +955,7 @@ export const ContractForm: React.FC<ContractFormProps> = ({
           renderSubmitErrorBanner({
             onEdit: () => {
               setSubmitError(null);
-              setIsEditing(true);
-              setCurrentStep(1);
+              beginEditing();
             },
             onAttachments: () => {
               setDetailTab('files');
@@ -1055,124 +1194,16 @@ export const ContractForm: React.FC<ContractFormProps> = ({
               </div>
             )}
 
-            {/* Tab 2: Tiến độ phê duyệt */}
+            {/* Tab 2: Tiến độ phê duyệt (TASK-60) */}
             {detailTab === 'workflow' && (
-              <div className="max-w-2xl mx-auto py-4">
-                <h3 className="text-sm font-bold text-[#111827] mb-6 flex items-center gap-2">
-                  <ShieldCheck className="w-4 h-4 text-[#2563EB]" />
-                  Tiến trình phê duyệt đa cấp (Kinh doanh → Pháp chế → Ban Giám đốc)
-                </h3>
-
-                <div className="relative pl-8 space-y-8 before:absolute before:left-3.5 before:top-3 before:bottom-3 before:w-0.5 before:bg-[#E5E7EB]">
-                  {/* Step 1: Kinh doanh */}
-                  <div className="relative">
-                    <span className="absolute -left-8 top-0 w-7 h-7 rounded-full bg-[#16A34A] text-white flex items-center justify-center text-xs font-bold shadow-sm">
-                      ✓
-                    </span>
-                    <div className="bg-white p-4 rounded-lg border border-[#E5E7EB] shadow-sm">
-                      <div className="flex items-center justify-between">
-                        <span className="font-semibold text-xs text-[#111827]">
-                          1. Bộ phận Kinh doanh – Khởi tạo &amp; Gửi trình duyệt
-                        </span>
-                        <span className="text-[11px] font-medium text-[#16A34A] bg-emerald-50 px-2 py-0.5 rounded">
-                          Đã hoàn thành
-                        </span>
-                      </div>
-                      <p className="text-xs text-[#4B5563] mt-1.5">
-                        Người thực hiện: <strong>{contract.ownerName || 'Chuyên viên Kinh doanh'}</strong> • {contract.createdAt || '08:30'}
-                      </p>
-                      <p className="text-xs text-[#111827] mt-2 p-2.5 rounded bg-[#F8FAFC] border border-[#E5E7EB]">
-                        "Đã hoàn thiện thông tin pháp nhân khách hàng, bảng giá dịch vụ thỏa thuận và đính kèm dự thảo hợp đồng."
-                      </p>
-                    </div>
-                  </div>
-
-                  {/* Step 2: Pháp chế */}
-                  <div className="relative">
-                    <span
-                      className={`absolute -left-8 top-0 w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold shadow-sm ${
-                        isApproved
-                          ? 'bg-[#16A34A] text-white'
-                          : isUnderReview
-                          ? 'bg-[#2563EB] text-white animate-pulse'
-                          : isRevision
-                          ? 'bg-[#D97706] text-white'
-                          : isRejected
-                          ? 'bg-[#DC2626] text-white'
-                          : 'bg-white border-2 border-[#9CA3AF] text-[#9CA3AF]'
-                      }`}
-                    >
-                      {isApproved ? '✓' : isUnderReview ? '◐' : isRevision ? '!' : '2'}
-                    </span>
-                    <div className="bg-white p-4 rounded-lg border border-[#E5E7EB] shadow-sm">
-                      <div className="flex items-center justify-between">
-                        <span className="font-semibold text-xs text-[#111827]">
-                          2. Ban Pháp chế – Rà soát điều khoản &amp; Rủi ro pháp lý
-                        </span>
-                        <span
-                          className={`text-[11px] font-medium px-2 py-0.5 rounded ${
-                            isApproved
-                              ? 'bg-emerald-50 text-[#16A34A]'
-                              : isUnderReview
-                              ? 'bg-cyan-50 text-[#0891B2]'
-                              : isRevision
-                              ? 'bg-amber-50 text-[#D97706]'
-                              : 'bg-[#F3F4F6] text-[#4B5563]'
-                          }`}
-                        >
-                          {isApproved
-                            ? 'Đã duyệt rà soát'
-                            : isUnderReview
-                            ? 'Đang thụ lý rà soát'
-                            : isRevision
-                            ? 'Yêu cầu chỉnh sửa'
-                            : 'Chờ chuyển bước'}
-                        </span>
-                      </div>
-                      <p className="text-xs text-[#4B5563] mt-1.5">
-                        Người phụ trách: <strong>Pháp chế – Lê C</strong>
-                      </p>
-                      {isUnderReview && (
-                        <p className="text-xs text-[#0891B2] mt-2 p-2.5 rounded bg-cyan-50/50 border border-cyan-200">
-                          Đang tiến hành đối chiếu thẩm quyền ký kết và kiểm tra quy định bảo lãnh thanh toán.
-                        </p>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Step 3: Ban Giám đốc */}
-                  <div className="relative">
-                    <span
-                      className={`absolute -left-8 top-0 w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold shadow-sm ${
-                        isApproved
-                          ? 'bg-[#16A34A] text-white'
-                          : 'bg-white border-2 border-[#9CA3AF] text-[#9CA3AF]'
-                      }`}
-                    >
-                      {isApproved ? '✓' : '3'}
-                    </span>
-                    <div className="bg-white p-4 rounded-lg border border-[#E5E7EB] shadow-sm">
-                      <div className="flex items-center justify-between">
-                        <span className="font-semibold text-xs text-[#111827]">
-                          3. Ban Giám đốc – Phê duyệt &amp; Ký ban hành
-                        </span>
-                        <span
-                          className={`text-[11px] font-medium px-2 py-0.5 rounded ${
-                            isApproved
-                              ? 'bg-emerald-50 text-[#16A34A]'
-                              : 'bg-[#F3F4F6] text-[#4B5563]'
-                          }`}
-                        >
-                          {isApproved ? 'Đã ký phê duyệt' : 'Chờ hoàn tất bước 2'}
-                        </span>
-                      </div>
-                      <p className="text-xs text-[#4B5563] mt-1.5">
-                        Thẩm quyền: <strong>Trần Giám Đốc (TGĐ)</strong>
-                      </p>
-                    </div>
-                  </div>
-                </div>
-              </div>
+              <WorkflowApprovalStepper
+                timeline={timeline}
+                isLoading={isLoadingTimeline}
+                error={timelineError}
+                fallbackReason={contract.cancelledReason}
+                variant="detailed"
+                onRefresh={() => void loadTimeline()}
+              />
             )}
 
             {/* Tab 3: Phụ lục hợp đồng */}
@@ -1379,35 +1410,16 @@ export const ContractForm: React.FC<ContractFormProps> = ({
   return (
     <div className="flex-1 flex flex-col space-y-6">
       {/* Top Breadcrumb & Action */}
-      <div className="flex items-center justify-between">
+      <div className="flex items-center">
         <button
           type="button"
-          onClick={() => {
-            if (mode === 'detail') {
-              setIsEditing(false); // Quay lại xem chi tiết
-            } else {
-              onBack(); // Quay lại danh sách
-            }
-          }}
-          className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#4B5563] hover:text-[#111827] transition-colors"
+          onClick={requestLeaveEditing}
+          aria-label="Quay lại"
+          title="Quay lại"
+          className="p-2 rounded-lg border border-[#E5E7EB] bg-white text-[#4B5563] hover:text-[#111827] hover:bg-[#F3F4F6] transition-colors"
         >
-          <ChevronLeft className="w-4 h-4" />
-          <span>Hợp đồng</span>
-          <span className="text-[#9CA3AF]">/</span>
-          <span className="text-[#111827]">
-            {mode === 'create' ? 'Tạo hợp đồng mới' : `Chỉnh sửa hợp đồng: ${code}`}
-          </span>
+          <ArrowLeft className="w-4 h-4" />
         </button>
-
-        {mode === 'detail' && (
-          <button
-            type="button"
-            onClick={() => setIsEditing(false)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#E5E7EB] bg-white text-xs font-semibold text-[#4B5563] hover:bg-[#F3F4F6] transition-colors"
-          >
-            <span>Hủy chỉnh sửa (Xem chi tiết)</span>
-          </button>
-        )}
       </div>
 
       {/* Stepper Header (Figma Section 3.4.2) */}
@@ -1717,16 +1729,15 @@ export const ContractForm: React.FC<ContractFormProps> = ({
 
             {/* Step 1 Actions */}
             <div className="pt-4 border-t border-[#E5E7EB] flex items-center justify-between">
-              <button
-                type="button"
-                onClick={() => {
-                  if (mode === 'detail') setIsEditing(false);
-                  else onBack();
-                }}
-                className="px-4 py-2 border border-[#E5E7EB] text-xs font-semibold text-[#4B5563] hover:bg-[#F3F4F6] rounded-lg transition-colors"
-              >
-                {mode === 'detail' ? 'Hủy chỉnh sửa' : 'Hủy'}
-              </button>
+              {mode === 'create' && (
+                <button
+                  type="button"
+                  onClick={onBack}
+                  className="px-4 py-2 border border-[#E5E7EB] text-xs font-semibold text-[#4B5563] hover:bg-[#F3F4F6] rounded-lg transition-colors"
+                >
+                  Hủy
+                </button>
+              )}
 
               <div className="flex items-center gap-2.5">
                 <button
@@ -1743,7 +1754,7 @@ export const ContractForm: React.FC<ContractFormProps> = ({
                   onClick={handleProceedStep1}
                   className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#2563EB] hover:bg-blue-700 text-xs font-semibold text-white rounded-lg shadow-sm transition-all"
                 >
-                  <span>Tiếp theo: Điều khoản</span>
+                  <span>Tiếp theo</span>
                   <ChevronRight className="w-4 h-4" />
                 </button>
               </div>
@@ -1831,10 +1842,11 @@ export const ContractForm: React.FC<ContractFormProps> = ({
               <button
                 type="button"
                 onClick={() => setCurrentStep(1)}
-                className="inline-flex items-center gap-1.5 px-4 py-2 border border-[#E5E7EB] text-xs font-semibold text-[#4B5563] hover:bg-[#F3F4F6] rounded-lg transition-colors"
+                aria-label="Quay lại"
+                title="Quay lại"
+                className="p-2 border border-[#E5E7EB] text-[#4B5563] hover:text-[#111827] hover:bg-[#F3F4F6] rounded-lg transition-colors"
               >
-                <ChevronLeft className="w-4 h-4" />
-                <span>Quay lại bước 1</span>
+                <ArrowLeft className="w-4 h-4" />
               </button>
 
               <div className="flex items-center gap-2.5">
@@ -1852,7 +1864,7 @@ export const ContractForm: React.FC<ContractFormProps> = ({
                   onClick={handleProceedStep2}
                   className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#2563EB] hover:bg-blue-700 text-xs font-semibold text-white rounded-lg shadow-sm transition-all"
                 >
-                  <span>Tiếp theo: Đính kèm tệp</span>
+                  <span>Tiếp theo</span>
                   <ChevronRight className="w-4 h-4" />
                 </button>
               </div>
@@ -1985,10 +1997,11 @@ export const ContractForm: React.FC<ContractFormProps> = ({
                 type="button"
                 disabled={isSubmitting || isUploadingFiles}
                 onClick={() => setCurrentStep(2)}
-                className="inline-flex items-center gap-1.5 px-4 py-2 border border-[#E5E7EB] text-xs font-semibold text-[#4B5563] hover:bg-[#F3F4F6] disabled:opacity-50 disabled:cursor-not-allowed rounded-lg transition-colors"
+                aria-label="Quay lại"
+                title="Quay lại"
+                className="p-2 border border-[#E5E7EB] text-[#4B5563] hover:text-[#111827] hover:bg-[#F3F4F6] disabled:opacity-50 disabled:cursor-not-allowed rounded-lg transition-colors"
               >
-                <ChevronLeft className="w-4 h-4" />
-                <span>Quay lại bước 2</span>
+                <ArrowLeft className="w-4 h-4" />
               </button>
 
               <div className="flex items-center gap-2.5">
@@ -2027,6 +2040,42 @@ export const ContractForm: React.FC<ContractFormProps> = ({
 
       {/* Confirmation Modal (Figma Frame Contract/Submit-Confirm #11) */}
       {renderSubmitConfirmModal()}
+
+      {showDiscardEditConfirm && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="discard-edit-title"
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-900/50 p-4"
+        >
+          <div className="w-full max-w-md space-y-4 rounded-xl border border-[#E5E7EB] bg-white p-6 shadow-2xl">
+            <div>
+              <h2 id="discard-edit-title" className="text-base font-bold text-[#111827]">
+                Bỏ các thay đổi chưa lưu?
+              </h2>
+              <p className="mt-2 text-sm leading-relaxed text-[#4B5563]">
+                Bạn đã chỉnh sửa thông tin hồ sơ. Nếu quay lại, các thay đổi này sẽ bị hủy.
+              </p>
+            </div>
+            <div className="flex flex-wrap justify-end gap-2 border-t border-[#E5E7EB] pt-4">
+              <button
+                type="button"
+                onClick={() => setShowDiscardEditConfirm(false)}
+                className="rounded-lg border border-[#E5E7EB] px-4 py-2 text-xs font-semibold text-[#4B5563] hover:bg-[#F3F4F6]"
+              >
+                Tiếp tục chỉnh sửa
+              </button>
+              <button
+                type="button"
+                onClick={discardEditsAndReturn}
+                className="rounded-lg bg-[#2563EB] px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700"
+              >
+                Bỏ thay đổi và quay lại
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
