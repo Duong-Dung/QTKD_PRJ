@@ -39,6 +39,7 @@ public static class IdentityModuleExtensions
         services.AddScoped<IPasswordHasher, PasswordHasher>();
         services.AddScoped<IJwtTokenService, JwtTokenService>();
         services.AddScoped<IAuthService, AuthService>();
+        services.AddScoped<IUserDirectoryLookup, UserDirectoryLookup>();
         services.AddScoped<IdentityDbSeeder>();
 
         // 4. Cấu hình Xác thực JWT Bearer (TASK-18)

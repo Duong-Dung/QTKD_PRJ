@@ -2,6 +2,9 @@ using Microsoft.EntityFrameworkCore;
 using Qtkd.Api.Persistence;
 using Qtkd.BuildingBlocks.Persistence;
 using Qtkd.Modules.Identity.Services;
+using Qtkd.Modules.Payments.Persistence;
+using Qtkd.Modules.Pricing.Persistence;
+using Qtkd.Modules.Production.Persistence;
 
 namespace Qtkd.Api.Extensions;
 
@@ -31,6 +34,9 @@ public static class PersistenceExtensions
         using var scope = app.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<QtkdDbContext>();
         db.Database.Migrate();
+        scope.ServiceProvider.GetRequiredService<PricingDbContext>().Database.Migrate();
+        scope.ServiceProvider.GetRequiredService<ProductionDbContext>().Database.Migrate();
+        scope.ServiceProvider.GetRequiredService<PaymentsDbContext>().Database.Migrate();
 
         // Tự động khởi tạo dữ liệu mẫu cho Identity nếu chưa có (TASK-14 / TASK-18)
         var seeder = scope.ServiceProvider.GetService<IdentityDbSeeder>();
@@ -55,6 +61,9 @@ public static class PersistenceExtensions
         using var scope = app.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<QtkdDbContext>();
         await QtkdDataSeeder.SeedAsync(db);
+
+        var pricingDb = scope.ServiceProvider.GetRequiredService<PricingDbContext>();
+        await PricingDbSeeder.SeedAsync(pricingDb);
         return app;
     }
 }

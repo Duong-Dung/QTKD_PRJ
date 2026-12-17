@@ -23,11 +23,22 @@ public class PaymentsDbContext : ModuleDbContext
         {
             entity.ToTable("payment_statements");
             entity.HasIndex(s => s.StatementNumber).IsUnique();
+            entity.HasIndex(s => new { s.ContractId, s.PeriodId })
+                .IsUnique()
+                .HasFilter("status <> 'Cancelled'")
+                .HasDatabaseName("ix_payment_statements_active_contract_period");
+
             entity.Property(s => s.StatementNumber).HasMaxLength(100).IsRequired();
+            entity.Property(s => s.PeriodCode).HasMaxLength(50);
+            entity.Property(s => s.PeriodName).HasMaxLength(150);
             entity.Property(s => s.TotalAmount).HasPrecision(18, 2);
             entity.Property(s => s.VatAmount).HasPrecision(18, 2);
             entity.Property(s => s.GrandTotal).HasPrecision(18, 2);
             entity.Property(s => s.Status).HasConversion<string>().HasMaxLength(30);
+            entity.Property(s => s.ReconciledByName).HasMaxLength(150);
+            entity.Property(s => s.CustomerConfirmationNote).HasMaxLength(1000);
+            entity.Property(s => s.CancelReason).HasMaxLength(1000);
+            entity.Property(s => s.CancelledByName).HasMaxLength(150);
 
             entity.HasMany(s => s.Lines)
                 .WithOne(l => l.Statement)

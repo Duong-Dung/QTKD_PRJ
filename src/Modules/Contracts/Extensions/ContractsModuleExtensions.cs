@@ -24,6 +24,7 @@ public static class ContractsModuleExtensions
         // Đăng ký Service nghiệp vụ
         services.AddScoped<IContractCodeGenerator, ContractCodeGenerator>();
         services.AddScoped<IContractService, ContractService>();
+        services.AddScoped<IContractLookupService, ContractLookupService>();
 
         return services;
     }

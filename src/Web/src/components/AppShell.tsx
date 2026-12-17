@@ -8,6 +8,7 @@ import CustomersPage from "../pages/CustomersPage";
 import UsersPage from "../pages/UsersPage";
 import ProfilePage from "../pages/ProfilePage";
 import ContractsPage from "../pages/ContractsPage";
+import Sprint3ModuleWorkspacePage from "../pages/Sprint3ModuleWorkspacePage";
 
 interface NotificationItem {
   id: string;
@@ -491,11 +492,23 @@ export default function AppShell() {
               }
             />
             <Route path="/contracts" element={<ContractsPage />} />
+            <Route
+              path="/pricing"
+              element={<Sprint3ModuleWorkspacePage mode="pricing" />}
+            />
+            <Route
+              path="/production"
+              element={<Sprint3ModuleWorkspacePage mode="production" />}
+            />
+            <Route
+              path="/payments"
+              element={<Sprint3ModuleWorkspacePage mode="payments" />}
+            />
             <Route path="/users" element={<UsersPage />} />
             {visibleMenu
               .filter(
                 (item) =>
-                  !["overview", "customers", "contracts", "users"].includes(
+                  !["overview", "customers", "contracts", "pricing", "production", "payments", "users"].includes(
                     item.id,
                   ),
               )
