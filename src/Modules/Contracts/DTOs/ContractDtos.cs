@@ -1,4 +1,4 @@
-using Qtkd.Modules.Contracts.Entities;
+﻿using Qtkd.Modules.Contracts.Entities;
 
 namespace Qtkd.Modules.Contracts.DTOs;
 
@@ -22,6 +22,7 @@ public class CreateContractRequest
     /// Tiêu đề hoặc trích yếu hợp đồng
     /// </summary>
     public string Title { get; set; } = string.Empty;
+    public string? ContractType { get; set; }
 
     /// <summary>
     /// Ngày bắt đầu có hiệu lực
@@ -70,6 +71,7 @@ public class ContractDto
     public string? CustomerName { get; set; }
     public string? CustomerCode { get; set; }
     public string Title { get; set; } = string.Empty;
+    public string? ContractType { get; set; }
     public DateOnly EffectiveFrom { get; set; }
     public DateOnly EffectiveTo { get; set; }
     public decimal ContractValue { get; set; }
@@ -109,6 +111,7 @@ public class GetContractsQuery
 public class UpdateContractRequest
 {
     public string Title { get; set; } = string.Empty;
+    public string? ContractType { get; set; }
     public DateOnly EffectiveFrom { get; set; }
     public DateOnly EffectiveTo { get; set; }
     public decimal ContractValue { get; set; }

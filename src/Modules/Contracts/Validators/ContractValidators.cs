@@ -1,4 +1,4 @@
-using FluentValidation;
+﻿using FluentValidation;
 using Qtkd.Modules.Contracts.DTOs;
 using Qtkd.Modules.Contracts.Entities;
 
@@ -116,6 +116,10 @@ public class CreateContractValidator : AbstractValidator<CreateContractRequest>
             .MaximumLength(30).WithMessage("Mã hợp đồng không được vượt quá 30 ký tự.")
             .When(x => !string.IsNullOrWhiteSpace(x.Code));
 
+        RuleFor(x => x.ContractType)
+            .MaximumLength(100).WithMessage("Loại hợp đồng không được vượt quá 100 ký tự.")
+            .When(x => !string.IsNullOrWhiteSpace(x.ContractType));
+
         ContractValidationRules.ApplyCoreContractRules(
             this,
             x => x.Title,
@@ -136,6 +140,10 @@ public class UpdateContractValidator : AbstractValidator<UpdateContractRequest>
 {
     public UpdateContractValidator()
     {
+        RuleFor(x => x.ContractType)
+            .MaximumLength(100).WithMessage("Loại hợp đồng không được vượt quá 100 ký tự.")
+            .When(x => !string.IsNullOrWhiteSpace(x.ContractType));
+
         ContractValidationRules.ApplyCoreContractRules(
             this,
             x => x.Title,

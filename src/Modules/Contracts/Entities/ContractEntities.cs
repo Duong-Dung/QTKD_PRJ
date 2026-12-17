@@ -1,4 +1,4 @@
-using Qtkd.BuildingBlocks.Common;
+﻿using Qtkd.BuildingBlocks.Common;
 
 namespace Qtkd.Modules.Contracts.Entities;
 
@@ -28,6 +28,7 @@ public class Contract : AuditableEntity
     public string Code { get; set; } = string.Empty;
     public Guid CustomerId { get; set; }
     public string Title { get; set; } = string.Empty;
+    public string? ContractType { get; set; }
     public DateOnly EffectiveFrom { get; set; }
     public DateOnly EffectiveTo { get; set; }
     public decimal ContractValue { get; set; }

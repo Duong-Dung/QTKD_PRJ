@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+﻿import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
   ArrowLeft,
@@ -282,7 +282,7 @@ export const CustomerForm: React.FC<CustomerFormProps> = ({
   };
 
   return (
-    <div className="max-w-[1200px] mx-auto pb-24">
+    <div className="w-full pb-24">
       {/* Top Page Title & Back Action */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
         <div className="flex items-start gap-3">
@@ -342,24 +342,22 @@ export const CustomerForm: React.FC<CustomerFormProps> = ({
                     <h2 className="text-base font-semibold text-[#111827]">
                       01. Thông tin định danh &amp; Doanh nghiệp
                     </h2>
-                    <p className="text-xs text-[#4B5563]">
-                      {mode === 'create'
-                        ? 'Mã khách hàng được hệ thống tự cấp (KH-YYYY-XXXX); mã số thuế là duy nhất'
-                        : 'Mã số thuế là duy nhất trên toàn hệ thống'}
-                    </p>
+                    {mode !== 'create' && (
+                      <p className="text-xs text-[#4B5563]">
+                        Mã số thuế là duy nhất trên toàn hệ thống
+                      </p>
+                    )}
                   </div>
                 </div>
 
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-[#EFF6FF] border border-[#DBEAFE] px-3 py-1 text-xs font-medium text-[#1E3A8A]">
-                  <Lock className="w-3.5 h-3.5" />
-                  {mode === 'create' ? (
-                    <span>Hệ thống tự cấp mã (KH-YYYY-XXXX)</span>
-                  ) : (
+                {mode !== 'create' && (
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-[#EFF6FF] border border-[#DBEAFE] px-3 py-1 text-xs font-medium text-[#1E3A8A]">
+                    <Lock className="w-3.5 h-3.5" />
                     <span>
                       Mã KH: <strong className="font-mono">{values.code}</strong>
                     </span>
-                  )}
-                </span>
+                  </span>
+                )}
               </div>
 
               <div className="p-6 grid grid-cols-1 md:grid-cols-3 gap-5">
@@ -736,8 +734,8 @@ export const CustomerForm: React.FC<CustomerFormProps> = ({
         </div>
 
         {/* Sticky Bottom Action Bar */}
-        <div className="fixed bottom-0 left-0 lg:left-60 right-0 z-10 bg-white/95 backdrop-blur border-t border-[#E5E7EB] px-6 lg:px-8 py-3.5">
-          <div className="max-w-[1200px] mx-auto flex flex-wrap items-center justify-between gap-3">
+        <div className="fixed bottom-0 left-0 lg:left-64 right-0 z-10 bg-white/95 backdrop-blur border-t border-[#E5E7EB] px-6 lg:px-8 py-3.5">
+          <div className="w-full flex flex-wrap items-center justify-between gap-3">
             <div className="text-xs text-[#4B5563]">
               Các trường có dấu <span className="text-[#DC2626] font-semibold">*</span> là bắt buộc.
             </div>

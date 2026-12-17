@@ -1,4 +1,4 @@
-import { apiRequest } from './api';
+﻿import { apiRequest } from './api';
 import type { PagedResult } from '../types/identity';
 import type {
   AddendumChangeType,
@@ -16,6 +16,7 @@ export interface BackendContractDto {
   customerName?: string;
   customerCode?: string;
   title: string;
+  contractType?: string;
   effectiveFrom: string;
   effectiveTo: string;
   contractValue: number;
@@ -47,6 +48,7 @@ export interface CreateContractPayload {
   code?: string;
   customerId: string;
   title: string;
+  contractType?: string;
   effectiveFrom: string;
   effectiveTo: string;
   contractValue: number;
@@ -58,6 +60,7 @@ export interface CreateContractPayload {
 
 export interface UpdateContractPayload {
   title: string;
+  contractType?: string;
   effectiveFrom: string;
   effectiveTo: string;
   contractValue: number;
@@ -139,6 +142,7 @@ export function mapBackendDtoToContract(dto: BackendContractDto, attachments: At
     id: dto.id,
     code: dto.code,
     title: dto.title,
+    contractType: dto.contractType,
     customerId: dto.customerId,
     customerName: dto.customerName || 'Khách hàng',
     customerTaxCode: dto.customerCode || '',

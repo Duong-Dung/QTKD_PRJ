@@ -7,6 +7,7 @@ public sealed class WorkflowInboxQuery
     [Range(1, int.MaxValue)] public int PageIndex { get; set; } = 1;
     [Range(1, 100)] public int PageSize { get; set; } = 20;
     public string? EntityType { get; set; }
+    public string View { get; set; } = "Pending";
 }
 
 public sealed class WorkflowInboxItemDto
@@ -28,4 +29,5 @@ public sealed class WorkflowInboxItemDto
     public string? SubmittedByUsername { get; init; }
     public string? SubmittedByFullName { get; init; }
     public DateTimeOffset SubmittedAt { get; init; }
+    public DateTimeOffset? ActedAt { get; init; }
 }

@@ -183,6 +183,7 @@ export default function ContractsPage() {
           code: contractData.code || undefined,
           customerId: contractData.customerId!,
           title: contractData.title!,
+          contractType: contractData.contractType,
           effectiveFrom: contractData.effectiveFrom!,
           effectiveTo: contractData.effectiveTo!,
           contractValue: contractData.contractValue || 0,
@@ -254,6 +255,7 @@ export default function ContractsPage() {
         // 5.4. Cập nhật hợp đồng trên PostgreSQL (TASK-61)
         const updatedDto = await contractService.updateContract(selectedContract.id, {
           title: contractData.title ?? selectedContract.title,
+          contractType: contractData.contractType ?? selectedContract.contractType,
           effectiveFrom: contractData.effectiveFrom ?? selectedContract.effectiveFrom,
           effectiveTo: contractData.effectiveTo ?? selectedContract.effectiveTo,
           contractValue: contractData.contractValue ?? selectedContract.contractValue,

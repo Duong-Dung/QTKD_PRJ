@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+﻿import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -70,7 +70,6 @@ export const CustomerDetail: React.FC<CustomerDetailProps> = ({
   const navigate = useNavigate();
   const [customer, setCustomer] = useState<CustomerDto>(initialCustomer);
   const [activeTab, setActiveTab] = useState<DetailTab>('overview');
-  const [isRefreshing, setIsRefreshing] = useState(false);
   const [refreshError, setRefreshError] = useState<string | null>(null);
 
   // Contracts associated with this customer (Figma Section 3.3.3)
@@ -84,7 +83,6 @@ export const CustomerDetail: React.FC<CustomerDetailProps> = ({
 
   useEffect(() => {
     const controller = new AbortController();
-    setIsRefreshing(true);
     setRefreshError(null);
 
     customerService
@@ -97,9 +95,6 @@ export const CustomerDetail: React.FC<CustomerDetailProps> = ({
         if (err instanceof ApiError) {
           setRefreshError(err.message);
         }
-      })
-      .finally(() => {
-        setIsRefreshing(false);
       });
 
     return () => controller.abort();
@@ -141,38 +136,19 @@ export const CustomerDetail: React.FC<CustomerDetailProps> = ({
   const isSuspended = status === 'Suspended';
 
   return (
-    <div className="max-w-[1200px] mx-auto space-y-6">
+    <div className="w-full space-y-6">
       {/* Header */}
       <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-        <div className="flex items-start gap-3">
+        <div className="flex items-start">
           <button
             type="button"
             onClick={onBack}
             aria-label="Quay lại danh sách"
-            className="mt-0.5 p-2 rounded-lg border border-[#E5E7EB] bg-white text-[#4B5563] hover:text-[#111827] hover:bg-[#F3F4F6] transition-colors"
+            title="Quay lại danh sách"
+            className="p-2 rounded-lg border border-[#E5E7EB] bg-white text-[#4B5563] hover:text-[#111827] hover:bg-[#F3F4F6] transition-colors"
           >
             <ArrowLeft className="w-4 h-4" />
           </button>
-          <div>
-            <div className="flex items-center gap-3 flex-wrap">
-              <h1 className="text-[22px] leading-[30px] font-semibold text-[#111827]">
-                <span className="font-mono text-[#1E3A8A]">{customer.code}</span>
-                {' — '}
-                {customer.name}
-              </h1>
-              <StatusBadge status={status} />
-              {isRefreshing && (
-                <span className="inline-flex items-center gap-1 text-xs text-[#9CA3AF]">
-                  <RefreshCw className="w-3 h-3 animate-spin" />
-                  Đang đồng bộ
-                </span>
-              )}
-            </div>
-            <p className="text-sm text-[#4B5563] mt-0.5">
-              Mã số thuế:{' '}
-              <span className="font-mono font-medium text-[#111827]">{customer.taxCode}</span>
-            </p>
-          </div>
         </div>
 
         <div className="flex items-center gap-3 self-start md:self-auto">

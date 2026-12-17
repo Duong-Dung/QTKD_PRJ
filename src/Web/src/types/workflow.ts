@@ -34,7 +34,7 @@ export interface WorkflowInboxItemDto {
   entityId: string;
   stepOrder: number;
   stepName: string;
-  status: "Pending";
+  status: string;
   entityCode: string | null;
   contractId: string | null;
   contractCode: string | null;
@@ -45,6 +45,7 @@ export interface WorkflowInboxItemDto {
   submittedByUsername: string | null;
   submittedByFullName: string | null;
   submittedAt: string;
+  actedAt: string | null;
 }
 
 export interface WorkflowInboxResponse {

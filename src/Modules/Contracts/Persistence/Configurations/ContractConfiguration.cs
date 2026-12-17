@@ -1,4 +1,4 @@
-using Microsoft.EntityFrameworkCore;
+﻿using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using Qtkd.BuildingBlocks.Persistence;
 using Qtkd.Modules.Contracts.Entities;
@@ -19,6 +19,7 @@ public class ContractConfiguration : IEntityTypeConfiguration<Contract>
         builder.HasKey(x => x.Id);
         builder.Property(x => x.Code).HasMaxLength(30).IsRequired();
         builder.Property(x => x.Title).HasMaxLength(250).IsRequired();
+        builder.Property(x => x.ContractType).HasMaxLength(100);
         builder.Property(x => x.ContractValue).HasPrecision(18, 2).IsRequired();
         builder.Property(x => x.Currency).HasColumnType("char(3)").IsRequired().HasDefaultValue("VND");
         builder.Property(x => x.Status).HasConversion<string>().HasMaxLength(30).IsRequired();

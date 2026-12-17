@@ -51,7 +51,7 @@ public class WorkflowController : ControllerBase
     public async Task<IActionResult> RequestRevision(Guid id, WorkflowDecisionRequest request, CancellationToken ct) =>
         Ok(await _decisions.DecideAsync(id, ActorId(), WorkflowAction.RequestRevision, request, ct));
 
-    /// <summary>TASK-51: Pending steps assigned to the active JWT user; no admin bypass.</summary>
+    /// <summary>Current pending assignments or completed decisions for the active JWT user; no admin bypass.</summary>
     [Authorize]
     [HttpGet("inbox")]
     [ProducesResponseType(typeof(PagedResult<WorkflowInboxItemDto>), StatusCodes.Status200OK)]

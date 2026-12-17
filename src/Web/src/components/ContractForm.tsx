@@ -103,7 +103,7 @@ export const ContractForm: React.FC<ContractFormProps> = ({
   // Form Fields
   const [code, setCode] = useState(contract?.code || '');
   const [title, setTitle] = useState(contract?.title || '');
-  const [contractType, setContractType] = useState(contract?.contractType || 'Dịch vụ cảng');
+  const [contractType, setContractType] = useState(contract?.contractType || (mode === 'create' ? 'Dịch vụ cảng' : ''));
   const [selectedCustomerId, setSelectedCustomerId] = useState(contract?.customerId || initialCustomerId || '');
   const [effectiveFrom, setEffectiveFrom] = useState(contract?.effectiveFrom ? contract.effectiveFrom.split('T')[0] : '');
   const [effectiveTo, setEffectiveTo] = useState(contract?.effectiveTo ? contract.effectiveTo.split('T')[0] : '');
@@ -240,7 +240,7 @@ export const ContractForm: React.FC<ContractFormProps> = ({
     if (contract) {
       setCode(contract.code || '');
       setTitle(contract.title || '');
-      setContractType(contract.contractType || 'Dịch vụ cảng');
+      setContractType(contract.contractType || '');
       setSelectedCustomerId(contract.customerId || '');
       setEffectiveFrom(contract.effectiveFrom ? contract.effectiveFrom.split('T')[0] : '');
       setEffectiveTo(contract.effectiveTo ? contract.effectiveTo.split('T')[0] : '');
@@ -473,6 +473,16 @@ export const ContractForm: React.FC<ContractFormProps> = ({
       setGeneralError('Vui lòng nhập tên hợp đồng trước khi lưu nháp.');
       return;
     }
+    if (!contractType.trim()) {
+      setGeneralError('Vui lòng chọn loại hợp đồng trước khi lưu.');
+      setCurrentStep(1);
+      return;
+    }
+    if (!contractType.trim()) {
+      setGeneralError('Vui lòng chọn loại hợp đồng trước khi lưu.');
+      setCurrentStep(1);
+      return;
+    }
     if (isSubmittingRef.current) return;
     setGeneralError(null);
     setSubmitError(null);
@@ -509,6 +519,12 @@ export const ContractForm: React.FC<ContractFormProps> = ({
   };
 
   const handleConfirmSubmitApproval = async () => {
+    if (!contractType.trim()) {
+      setGeneralError('Vui lòng chọn loại hợp đồng trước khi gửi duyệt.');
+      setCurrentStep(1);
+      setShowSubmitConfirmModal(false);
+      return;
+    }
     if (isSubmittingRef.current) return;
     isSubmittingRef.current = true;
     setIsSubmitting(true);
@@ -665,11 +681,6 @@ export const ContractForm: React.FC<ContractFormProps> = ({
             <h3 id="submit-confirm-title" className="text-base font-bold text-[#111827]">
               Xác nhận gửi trình duyệt hợp đồng?
             </h3>
-            <p className="text-xs text-[#4B5563] leading-relaxed">
-              Hồ sơ hợp đồng <strong>{displayCode}</strong> sẽ được chuyển sang trạng thái{' '}
-              <strong className="text-[#2563EB]">Đang rà soát (Under Review)</strong> theo luồng{' '}
-              <strong>Quản lý Kinh doanh → Pháp chế → Ban Giám đốc</strong>. Sau khi gửi, hồ sơ sẽ khóa chỉnh sửa trực tiếp.
-            </p>
           </div>
 
           <div className="p-3 rounded-lg bg-[#F8FAFC] border border-[#E5E7EB] text-xs text-[#4B5563] space-y-1">
@@ -869,7 +880,7 @@ export const ContractForm: React.FC<ContractFormProps> = ({
                 </span>
                 <span>•</span>
                 <span>
-                  Loại HĐ: <strong>{contract.contractType || 'Dịch vụ cảng'}</strong>
+                  Loại HĐ: <strong>{contract.contractType || 'Chưa phân loại'}</strong>
                 </span>
                 <span>•</span>
                 <span>
@@ -1549,6 +1560,8 @@ export const ContractForm: React.FC<ContractFormProps> = ({
                     onChange={(e) => setContractType(e.target.value)}
                     className="w-full px-3 py-2 border border-[#E5E7EB] bg-white rounded-lg text-xs font-medium text-[#111827] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
                   >
+                    <option value="">Chọn loại hợp đồng</option>
+                    <option value="">Chọn loại hợp đồng</option>
                     <option value="Dịch vụ cảng">Dịch vụ cảng biển</option>
                     <option value="Vận chuyển hàng hóa">Vận chuyển hàng hóa</option>
                     <option value="Kho bãi & lưu kho">Kho bãi &amp; lưu kho bãi</option>

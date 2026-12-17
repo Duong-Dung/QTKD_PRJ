@@ -39,6 +39,10 @@ export default function UsersPage() {
   const [form, setForm] = useState<UserForm>(emptyForm);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState("");
+  const [userToLock, setUserToLock] = useState<UserDto | null>(null);
+  const [lockReason, setLockReason] = useState("");
+  const [locking, setLocking] = useState(false);
+  const [lockError, setLockError] = useState("");
 
   const departments = useMemo(() => {
     const available = new Map<string, DepartmentDto>();
@@ -185,16 +189,34 @@ export default function UsersPage() {
 
   async function toggleUserStatus(user: UserDto) {
     const isActive = user.isActive !== false;
+    if (isActive) {
+      setUserToLock(user);
+      setLockReason("");
+      setLockError("");
+      return;
+    }
     const action = isActive ? "khóa" : "mở khóa";
     if (!window.confirm(`Bạn có chắc muốn ${action} tài khoản ${user.username}?`)) return;
-    const reason = isActive
-      ? window.prompt("Lý do khóa tài khoản (không bắt buộc):") ?? ""
-      : "";
     try {
-      await updateUserStatus(user.id, !isActive, reason || undefined);
+      await updateUserStatus(user.id, true);
       await loadUsers();
     } catch (requestError) {
       setError(getErrorMessage(requestError));
+    }
+  }
+
+  async function confirmLockUser() {
+    if (!userToLock) return;
+    setLocking(true);
+    setLockError("");
+    try {
+      await updateUserStatus(userToLock.id, false, lockReason.trim() || undefined);
+      setUserToLock(null);
+      await loadUsers();
+    } catch (requestError) {
+      setLockError(getErrorMessage(requestError));
+    } finally {
+      setLocking(false);
     }
   }
 
@@ -347,6 +369,40 @@ export default function UsersPage() {
               <button type="submit" disabled={saving} className="rounded-lg bg-blue-800 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{saving ? "Đang lưu…" : "Lưu"}</button>
             </div>
           </form>
+        </div>
+      )}
+
+      {userToLock && (
+        <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/50 p-4" role="presentation">
+          <section
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="lock-user-title"
+            aria-describedby="lock-user-description"
+            className="w-full max-w-md space-y-5 rounded-2xl bg-white p-6 shadow-2xl"
+          >
+            <div>
+              <h2 id="lock-user-title" className="text-lg font-bold text-slate-900">Xác nhận khóa tài khoản</h2>
+              <p id="lock-user-description" className="mt-2 text-sm leading-6 text-slate-600">
+                Bạn có chắc muốn khóa tài khoản <strong className="text-slate-900">@{userToLock.username}</strong>? Người dùng sẽ không thể đăng nhập cho đến khi được mở khóa.
+              </p>
+            </div>
+            <label className="block text-sm font-medium text-slate-700">
+              Lý do khóa <span className="font-normal text-slate-400">(không bắt buộc)</span>
+              <textarea
+                value={lockReason}
+                onChange={(event) => setLockReason(event.target.value)}
+                rows={3}
+                maxLength={500}
+                className="mt-1.5 w-full resize-y rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
+              />
+            </label>
+            {lockError && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{lockError}</p>}
+            <div className="flex justify-end gap-3 border-t border-slate-100 pt-4">
+              <button type="button" disabled={locking} onClick={() => setUserToLock(null)} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 disabled:opacity-50">Hủy</button>
+              <button type="button" disabled={locking} onClick={() => void confirmLockUser()} className="rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-50">{locking ? "Đang khóa…" : "Khóa tài khoản"}</button>
+            </div>
+          </section>
         </div>
       )}
     </div>

@@ -46,7 +46,7 @@ export default function WorkflowInboxPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const [entityType, setEntityType] = useState<WorkflowEntityType | "">("");
-  const [status, setStatus] = useState<"all" | "Pending">("all");
+  const [view, setView] = useState<"Pending" | "History">("Pending");
   const [pageIndex, setPageIndex] = useState(1);
   const [reloadIndex, setReloadIndex] = useState(0);
   const [result, setResult] = useState<WorkflowInboxResponse | null>(null);
@@ -68,6 +68,7 @@ export default function WorkflowInboxPage() {
     getWorkflowInbox({
       pageIndex,
       pageSize,
+      view,
       ...(entityType ? { entityType } : {}),
     })
       .then((response) => {
@@ -86,7 +87,7 @@ export default function WorkflowInboxPage() {
     return () => {
       active = false;
     };
-  }, [entityType, pageIndex, reloadIndex]);
+  }, [entityType, pageIndex, reloadIndex, view]);
 
   function openItem(item: WorkflowInboxItemDto) {
     const params = new URLSearchParams({
@@ -100,8 +101,8 @@ export default function WorkflowInboxPage() {
   }
 
   const items = result?.items ?? [];
-  const visibleItems =
-    status === "Pending" ? items.filter((item) => item.status === "Pending") : items;
+  const visibleItems = items;
+  const viewLabel = view === "Pending" ? "Chờ tôi phê duyệt" : "Lịch sử đã xét duyệt";
 
   return (
     <div className="space-y-6 animate-fadeIn">
@@ -111,11 +112,8 @@ export default function WorkflowInboxPage() {
             Hộp thư phê duyệt
           </p>
           <h1 className="mt-1 text-2xl font-extrabold text-slate-900">
-            Hồ sơ cần tôi xử lý
+            Phê duyệt
           </h1>
-          <p className="mt-1 text-sm text-slate-600">
-            Chỉ hiển thị bước đang chờ được giao cho tài khoản hiện tại.
-          </p>
         </div>
         <button
           type="button"
@@ -143,7 +141,23 @@ export default function WorkflowInboxPage() {
         </div>
       )}
 
-      <section className="grid gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm md:grid-cols-[minmax(240px,1fr)_minmax(200px,0.7fr)_auto]">
+      <div className="flex flex-wrap gap-2 rounded-xl border border-slate-200 bg-white p-2 shadow-sm" role="tablist" aria-label="Danh sách hồ sơ phê duyệt">
+        {([
+          ["Pending", "Chờ tôi phê duyệt"],
+          ["History", "Lịch sử đã xét duyệt"],
+        ] as const).map(([key, label]) => (
+          <button
+            key={key}
+            type="button"
+            role="tab"
+            aria-selected={view === key}
+            onClick={() => { setView(key); setPageIndex(1); }}
+            className={view === key ? "rounded-lg bg-blue-900 px-4 py-2 text-sm font-semibold text-white shadow-sm" : "rounded-lg px-4 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-100"}
+          >{label}</button>
+        ))}
+      </div>
+
+      <section className="grid gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm md:grid-cols-[minmax(240px,1fr)_auto]">
         <label className="text-xs font-semibold text-slate-600">
           Loại hồ sơ
           <select
@@ -161,22 +175,8 @@ export default function WorkflowInboxPage() {
             ))}
           </select>
         </label>
-        <label className="text-xs font-semibold text-slate-600">
-          Trạng thái
-          <select
-            value={status}
-            onChange={(event) => setStatus(event.target.value as "all" | "Pending")}
-            className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal text-slate-900"
-          >
-            <option value="all">Tất cả hồ sơ được giao</option>
-            <option value="Pending">Đang chờ xử lý</option>
-          </select>
-          <span className="mt-1 block font-normal text-slate-400">
-            API inbox hiện chỉ trả các hồ sơ đang chờ xử lý.
-          </span>
-        </label>
         <div className="self-end pb-2 text-xs text-slate-500">
-          {result ? `${result.totalCount} hồ sơ chờ xử lý` : " "}
+          {result ? String(result.totalCount) + " hồ sơ" : " "}
         </div>
       </section>
 
@@ -187,9 +187,9 @@ export default function WorkflowInboxPage() {
               <tr>
                 <th className="px-5 py-3">Hồ sơ</th>
                 <th className="px-4 py-3">Khách hàng</th>
-                <th className="px-4 py-3">Bước hiện tại</th>
+                <th className="px-4 py-3">{view === "Pending" ? "Bước hiện tại" : "Bước đã xử lý"}</th>
                 <th className="px-4 py-3">Người gửi</th>
-                <th className="px-5 py-3">Ngày gửi</th>
+                <th className="px-5 py-3">{view === "Pending" ? "Ngày gửi" : "Ngày xử lý"}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -233,22 +233,28 @@ export default function WorkflowInboxPage() {
                     <td className="px-4 py-4 text-slate-700">{item.customerName ?? "Chưa có thông tin khách hàng"}</td>
                     <td className="px-4 py-4">
                       <p className="font-medium text-slate-800">{item.stepName}</p>
-                      <span className="mt-1 inline-flex rounded-full bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-800">Chờ xử lý</span>
+                      <span className={view === "Pending" ? "mt-1 inline-flex rounded-full bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-800" : item.status === "Approved" ? "mt-1 inline-flex rounded-full bg-green-50 px-2 py-0.5 text-xs font-semibold text-green-800" : item.status === "Rejected" ? "mt-1 inline-flex rounded-full bg-red-50 px-2 py-0.5 text-xs font-semibold text-red-800" : "mt-1 inline-flex rounded-full bg-orange-50 px-2 py-0.5 text-xs font-semibold text-orange-800"}>
+                        {view === "Pending" ? "Chờ xử lý" : item.status === "Approved" ? "Đã duyệt" : item.status === "Rejected" ? "Đã từ chối" : "Yêu cầu chỉnh sửa"}
+                      </span>
                     </td>
                     <td className="px-4 py-4 text-slate-700">
                       {item.submittedByFullName ?? item.submittedByUsername ?? "Không rõ"}
                     </td>
-                    <td className="px-5 py-4 whitespace-nowrap text-slate-600">{formatDate(item.submittedAt)}</td>
+                    <td className="px-5 py-4 whitespace-nowrap text-slate-600">{formatDate(view === "History" ? item.actedAt ?? item.submittedAt : item.submittedAt)}</td>
                   </tr>
                 ))
               ) : (
                 <tr>
                   <td colSpan={5} className="px-5 py-14 text-center">
-                    <p className="font-semibold text-slate-800">Bạn không có hồ sơ nào cần xử lý</p>
+                    <p className="font-semibold text-slate-800">{view === "Pending" ? "Không có hồ sơ đang chờ bạn phê duyệt" : "Chưa có hồ sơ nào trong lịch sử xét duyệt"}</p>
                     <p className="mt-1 text-sm text-slate-500">
                       {entityType
-                        ? `Không có hồ sơ ${entityLabel(entityType).toLocaleLowerCase("vi")} đang chờ bạn.`
-                        : "Các hồ sơ được giao sẽ xuất hiện tại đây."}
+                        ? view === "Pending"
+                          ? "Không có " + entityLabel(entityType).toLocaleLowerCase("vi") + " đang đến lượt bạn."
+                          : "Chưa có " + entityLabel(entityType).toLocaleLowerCase("vi") + " trong lịch sử của bạn."
+                        : view === "Pending"
+                          ? "Hồ sơ sẽ xuất hiện khi đến lượt tài khoản này phê duyệt."
+                          : "Các quyết định bạn đã thực hiện sẽ xuất hiện tại đây."}
                     </p>
                   </td>
                 </tr>

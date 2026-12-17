@@ -51,6 +51,7 @@ export function StandaloneContractApp() {
         id: `c-${Date.now()}`,
         code: data.code || `HD-2026-${String(contracts.length + 1).padStart(4, '0')}`,
         title: data.title || '',
+        contractType: data.contractType,
         customerId: data.customerId || '',
         customerName: data.customerName || '',
         customerTaxCode: data.customerTaxCode || '',

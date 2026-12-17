@@ -6,6 +6,7 @@ import {
   getReviewAddendum,
   getReviewContract,
   getWorkflowAttachments,
+  downloadWorkflowAttachment,
   getWorkflowTimeline,
   submitWorkflowDecision,
 } from "../services/api";
@@ -113,6 +114,7 @@ export default function WorkflowReviewPage({ onInboxChanged }: WorkflowReviewPag
   const [decisionError, setDecisionError] = useState("");
   const [decisionNotice, setDecisionNotice] = useState("");
   const [reasonAction, setReasonAction] = useState<ReasonAction | null>(null);
+  const [showRejectConfirmation, setShowRejectConfirmation] = useState(false);
   const [reason, setReason] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
@@ -247,9 +249,8 @@ export default function WorkflowReviewPage({ onInboxChanged }: WorkflowReviewPag
   }
 
   function openReasonDialog(action: ReasonAction) {
-    if (action === "reject" && !window.confirm(
-      "Từ chối sẽ kết thúc quy trình hiện tại và không thể gửi lại hồ sơ này. Bạn có chắc chắn muốn tiếp tục?",
-    )) {
+    if (action === "reject") {
+      setShowRejectConfirmation(true);
       return;
     }
     setReason("");
@@ -381,7 +382,6 @@ export default function WorkflowReviewPage({ onInboxChanged }: WorkflowReviewPag
             {attachmentError ? (
               <div role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
                 Không thể tải danh sách tệp: {attachmentError}
-                <p className="mt-1 text-xs">API hiện có thể chỉ cho chủ hồ sơ xem tệp. Hãy cập nhật quyền đọc tệp cho người được giao duyệt.</p>
               </div>
             ) : attachments.length ? (
               <ul className="divide-y divide-slate-100">
@@ -394,7 +394,28 @@ export default function WorkflowReviewPage({ onInboxChanged }: WorkflowReviewPag
                         {file.isMainDocument ? " · Tài liệu chính" : ""}
                       </p>
                     </div>
-                    <span className="text-xs text-slate-400">Tải tệp chưa được API hỗ trợ</span>
+                    <button
+                      type="button"
+                      className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                      onClick={async () => {
+                        if (!contractId) return;
+                        try {
+                          const blob = await downloadWorkflowAttachment(
+                            contractId,
+                            file.id,
+                            entityType === "Addendum" ? entityId : undefined,
+                          );
+                          const url = URL.createObjectURL(blob);
+                          const link = document.createElement("a");
+                          link.href = url;
+                          link.download = file.fileName;
+                          link.click();
+                          window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+                        } catch (error) {
+                          setAttachmentError(errorText(error));
+                        }
+                      }}
+                    >Tải tệp</button>
                   </li>
                 ))}
               </ul>
@@ -518,6 +539,45 @@ export default function WorkflowReviewPage({ onInboxChanged }: WorkflowReviewPag
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {showRejectConfirmation && (
+        <div className="fixed inset-0 z-[90] flex items-center justify-center bg-slate-950/50 p-4">
+          <section
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="reject-confirm-title"
+            aria-describedby="reject-confirm-description"
+            className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl"
+          >
+            <div className="flex items-start gap-4">
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-red-100 text-xl font-bold text-red-700" aria-hidden="true">!</div>
+              <div>
+                <h2 id="reject-confirm-title" className="text-lg font-bold text-slate-900">Xác nhận từ chối hồ sơ</h2>
+                <p id="reject-confirm-description" className="mt-2 text-sm leading-6 text-slate-600">
+                  Từ chối sẽ kết thúc quy trình hiện tại và hồ sơ không thể được gửi lại. Bạn có chắc chắn muốn tiếp tục?
+                </p>
+              </div>
+            </div>
+            <div className="mt-6 flex justify-end gap-3 border-t border-slate-100 pt-4">
+              <button
+                type="button"
+                onClick={() => setShowRejectConfirmation(false)}
+                className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+              >Hủy</button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowRejectConfirmation(false);
+                  setReason("");
+                  setDecisionError("");
+                  setReasonAction("reject");
+                }}
+                className="rounded-lg bg-red-700 px-4 py-2 text-sm font-semibold text-white hover:bg-red-800"
+              >Tiếp tục từ chối</button>
+            </div>
+          </section>
         </div>
       )}
     </div>

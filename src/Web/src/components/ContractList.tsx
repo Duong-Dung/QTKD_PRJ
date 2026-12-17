@@ -32,7 +32,6 @@ export const ContractList: React.FC<ContractListProps> = ({
   isLoading,
   onRefresh,
 }) => {
-  const [activeTab, setActiveTab] = useState<'all' | 'Draft' | 'PendingApproval' | 'Approved'>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [typeFilter, setTypeFilter] = useState<string>('all');
@@ -55,29 +54,15 @@ export const ContractList: React.FC<ContractListProps> = ({
   // Bộ lọc dữ liệu
   const filteredContracts = useMemo(() => {
     return contracts.filter((contract) => {
-      // Lọc theo Tab
-      if (activeTab === 'Draft' && contract.status !== 'Draft') return false;
-      if (
-        activeTab === 'PendingApproval' &&
-        contract.status !== 'PendingApproval' &&
-        contract.status !== 'Submitted' &&
-        contract.status !== 'UnderReview'
-      )
-        return false;
-      if (
-        activeTab === 'Approved' &&
-        contract.status !== 'Approved' &&
-        contract.status !== 'Active'
-      )
-        return false;
-
       // Lọc theo Dropdown Trạng thái
       if (statusFilter !== 'all' && contract.status !== statusFilter) {
         return false;
       }
 
       // Lọc theo Loại hợp đồng
-      if (typeFilter !== 'all' && contract.contractType && contract.contractType !== typeFilter) {
+      const contractType = contract.contractType?.trim();
+      if (typeFilter === '__unclassified__' && contractType) return false;
+      if (typeFilter !== 'all' && typeFilter !== '__unclassified__' && contractType !== typeFilter) {
         return false;
       }
 
@@ -92,7 +77,7 @@ export const ContractList: React.FC<ContractListProps> = ({
       }
       return true;
     });
-  }, [contracts, activeTab, statusFilter, typeFilter, searchQuery]);
+  }, [contracts, statusFilter, typeFilter, searchQuery]);
 
   // Phân trang
   const totalPages = Math.ceil(filteredContracts.length / pageSize) || 1;
@@ -191,66 +176,6 @@ export const ContractList: React.FC<ContractListProps> = ({
 
       {/* Main Content Area */}
       <div className="bg-white rounded-xl border border-[#E5E7EB] shadow-sm flex flex-col flex-1 overflow-hidden">
-        {/* Tabs Bar */}
-        <div className="border-b border-[#E5E7EB] px-6 flex items-center gap-6 overflow-x-auto">
-          <button
-            type="button"
-            onClick={() => {
-              setActiveTab('all');
-              setCurrentPage(1);
-            }}
-            className={`py-3.5 text-xs font-semibold border-b-2 whitespace-nowrap transition-colors ${
-              activeTab === 'all'
-                ? 'border-[#2563EB] text-[#2563EB]'
-                : 'border-transparent text-[#4B5563] hover:text-[#111827]'
-            }`}
-          >
-            Tất cả hợp đồng ({stats.total})
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setActiveTab('Draft');
-              setCurrentPage(1);
-            }}
-            className={`py-3.5 text-xs font-semibold border-b-2 whitespace-nowrap transition-colors ${
-              activeTab === 'Draft'
-                ? 'border-[#2563EB] text-[#2563EB]'
-                : 'border-transparent text-[#4B5563] hover:text-[#111827]'
-            }`}
-          >
-            Bản nháp ({stats.draft})
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setActiveTab('PendingApproval');
-              setCurrentPage(1);
-            }}
-            className={`py-3.5 text-xs font-semibold border-b-2 whitespace-nowrap transition-colors ${
-              activeTab === 'PendingApproval'
-                ? 'border-[#2563EB] text-[#2563EB]'
-                : 'border-transparent text-[#4B5563] hover:text-[#111827]'
-            }`}
-          >
-            Chờ duyệt ({stats.pending})
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setActiveTab('Approved');
-              setCurrentPage(1);
-            }}
-            className={`py-3.5 text-xs font-semibold border-b-2 whitespace-nowrap transition-colors ${
-              activeTab === 'Approved'
-                ? 'border-[#2563EB] text-[#2563EB]'
-                : 'border-transparent text-[#4B5563] hover:text-[#111827]'
-            }`}
-          >
-            Đã phê duyệt ({stats.approved})
-          </button>
-        </div>
-
         {/* Filter and Search Bar (Figma Section 2.5: Search + Filter chip + Reset) */}
         <div className="p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-[#E5E7EB] bg-[#F8FAFC]">
           <div className="flex flex-1 items-center gap-3">
@@ -295,9 +220,10 @@ export const ContractList: React.FC<ContractListProps> = ({
                 setTypeFilter(e.target.value);
                 setCurrentPage(1);
               }}
-              className="hidden sm:block px-3 py-2 border border-[#E5E7EB] bg-white rounded-lg text-xs font-medium text-[#4B5563] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
+              className="block px-3 py-2 border border-[#E5E7EB] bg-white rounded-lg text-xs font-medium text-[#4B5563] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
             >
               <option value="all">Tất cả loại dịch vụ</option>
+              <option value="__unclassified__">Chưa phân loại</option>
               <option value="Dịch vụ cảng">Dịch vụ cảng</option>
               <option value="Vận chuyển hàng hóa">Vận chuyển hàng hóa</option>
               <option value="Kho bãi & lưu kho">Kho bãi & lưu kho</option>
@@ -365,7 +291,7 @@ export const ContractList: React.FC<ContractListProps> = ({
                           {contract.title || 'Hợp đồng dịch vụ logistics'}
                         </p>
                         <span className="text-[11px] text-[#4B5563]">
-                          {contract.contractType || 'Dịch vụ cảng & logistics'}
+                          {contract.contractType || 'Chưa phân loại'}
                         </span>
                       </td>
 

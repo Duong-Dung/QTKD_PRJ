@@ -72,13 +72,11 @@ export default function LoginPage() {
             <div className="art-card__bottom"><span>KẾT NỐI VẬN HÀNH</span><strong>QTKD WORKSPACE</strong></div>
           </div>
           <div className="art-card art-card--float"><span className="float-icon">🚢</span><div><strong>Cảng &amp; Kho ICD</strong><small>Dịch vụ · Khai thác cảng</small></div><span className="float-check">✓</span></div>
-          <div className="art-annotation"><span /> FIGMA SPEC DESIGN COMPLIANT</div>
         </div>
 
         <div className="login-visual__footer">
           <span>© 2026 ABC Logistics Solution</span>
           <span className="footer-dash" />
-          <span>Thiết kế theo chuẩn Figma Design Pack QTKD.</span>
         </div>
       </section>
 
@@ -146,83 +144,6 @@ export default function LoginPage() {
               {isSubmitting ? <><span className="button-spinner" /> Đang xác thực…</> : <>Đăng nhập hệ thống <Icon name="arrow" size={17} /></>}
             </button>
           </form>
-
-          {/* Quick-fill Test User Accounts */}
-          <div style={{ marginTop: "1.25rem", paddingTop: "1rem", borderTop: "1px dashed #e2e8f0", fontSize: "0.82rem" }}>
-            <div style={{ fontWeight: 600, color: "#1e3a8a", marginBottom: "0.5rem" }}>
-              Tài khoản mẫu (Bấm để điền nhanh &amp; đăng nhập):
-            </div>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.4rem" }}>
-              <button
-                type="button"
-                style={{
-                  fontSize: "0.75rem",
-                  padding: "0.4rem 0.6rem",
-                  borderRadius: "6px",
-                  border: "1px solid #bfdbfe",
-                  background: "#eff6ff",
-                  color: "#1e3a8a",
-                  textAlign: "left",
-                  fontWeight: 600,
-                  cursor: "pointer",
-                }}
-                onClick={() => { setUsername("nv_kinhdoanh"); setPassword("Password123!"); setError(""); }}
-              >
-                📋 Chuyên viên KD
-              </button>
-              <button
-                type="button"
-                style={{
-                  fontSize: "0.75rem",
-                  padding: "0.4rem 0.6rem",
-                  borderRadius: "6px",
-                  border: "1px solid #bfdbfe",
-                  background: "#eff6ff",
-                  color: "#1e3a8a",
-                  textAlign: "left",
-                  fontWeight: 600,
-                  cursor: "pointer",
-                }}
-                onClick={() => { setUsername("tp_kinhdoanh"); setPassword("Password123!"); setError(""); }}
-              >
-                💼 Trưởng phòng KD
-              </button>
-              <button
-                type="button"
-                style={{
-                  fontSize: "0.75rem",
-                  padding: "0.4rem 0.6rem",
-                  borderRadius: "6px",
-                  border: "1px solid #bfdbfe",
-                  background: "#eff6ff",
-                  color: "#1e3a8a",
-                  textAlign: "left",
-                  fontWeight: 600,
-                  cursor: "pointer",
-                }}
-                onClick={() => { setUsername("giamdoc"); setPassword("Password123!"); setError(""); }}
-              >
-                👔 Ban Giám đốc
-              </button>
-              <button
-                type="button"
-                style={{
-                  fontSize: "0.75rem",
-                  padding: "0.4rem 0.6rem",
-                  borderRadius: "6px",
-                  border: "1px solid #bfdbfe",
-                  background: "#eff6ff",
-                  color: "#1e3a8a",
-                  textAlign: "left",
-                  fontWeight: 600,
-                  cursor: "pointer",
-                }}
-                onClick={() => { setUsername("admin"); setPassword("Password123!"); setError(""); }}
-              >
-                🔑 Quản trị hệ thống
-              </button>
-            </div>
-          </div>
 
           <div className="login-security">
             <Icon name="lock" size={15} />

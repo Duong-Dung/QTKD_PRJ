@@ -281,11 +281,13 @@ export function getWorkflowAssigneeCount(query: {
 export function getWorkflowInbox(query: {
   pageIndex: number;
   pageSize: number;
+  view: "Pending" | "History";
   entityType?: WorkflowEntityType;
 }) {
   const params = new URLSearchParams({
     pageIndex: String(query.pageIndex),
     pageSize: String(query.pageSize),
+    view: query.view,
   });
   if (query.entityType) params.set("entityType", query.entityType);
   return apiRequest<WorkflowInboxResponse>(
@@ -320,6 +322,23 @@ export function getWorkflowAttachments(
     ? `/api/v1/contracts/${contractId}/addenda/${addendumId}/attachments`
     : `/api/v1/contracts/${contractId}/attachments`;
   return apiRequest<WorkflowAttachmentDto[]>(path);
+}
+
+export async function downloadWorkflowAttachment(contractId: string, attachmentId: string, addendumId?: string) {
+  const path = addendumId
+    ? `/api/v1/contracts/${contractId}/addenda/${addendumId}/attachments/${attachmentId}`
+    : `/api/v1/contracts/${contractId}/attachments/${attachmentId}`;
+  const send = () => fetch(`${API_BASE_URL}${path}`, {
+    headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
+  });
+  let response = await send();
+  if (response.status === 401) {
+    const refreshed = await requestRefresh();
+    if (refreshed) response = await send();
+    else { clearSession(); onSessionExpired?.(); }
+  }
+  if (!response.ok) throw await readError(response);
+  return response.blob();
 }
 
 export function submitWorkflowDecision(

@@ -328,7 +328,7 @@ export const CustomerWorkspace: React.FC<CustomerWorkspaceProps> = ({
   const visiblePages = getVisiblePages(pageIndex, totalPages);
 
   return (
-    <div className="max-w-[1200px] mx-auto space-y-6">
+    <div className="w-full space-y-6">
       {/* Page Title & Primary CTA */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>

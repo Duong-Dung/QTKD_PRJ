@@ -36,7 +36,7 @@ export default function AppShell() {
 
   const refreshInboxCount = useCallback(async () => {
     try {
-      const inbox = await getWorkflowInbox({ pageIndex: 1, pageSize: 1 });
+      const inbox = await getWorkflowInbox({ pageIndex: 1, pageSize: 1, view: "Pending" });
       setInboxCount(inbox.totalCount);
     } catch {
       setInboxCount(null);
@@ -112,6 +112,12 @@ export default function AppShell() {
   }
 
   const sections = [...new Set(visibleMenu.map((item) => item.section))];
+  if (user.roles.includes("ADMIN")) {
+    const adminSectionOrder = ["Không gian làm việc", "Quản trị", "Kinh doanh", "Vận hành"];
+    sections.sort(
+      (a, b) => adminSectionOrder.indexOf(a) - adminSectionOrder.indexOf(b),
+    );
+  }
   const roleLabels: Record<string, string> = {
     ADMIN: "Quản trị viên",
     DIRECTOR: "Ban Giám đốc",
@@ -139,9 +145,9 @@ export default function AppShell() {
         />
       )}
 
-      {/* 1. SIDEBAR NAVIGATION: 240px Fixed, Figma primary/700 Deep Navy branding */}
+      {/* 1. SIDEBAR NAVIGATION: fixed workspace navigation */}
       <aside
-        className={`fixed inset-y-0 left-0 z-50 w-60 bg-white border-r border-[#E5E7EB] flex flex-col justify-between transition-transform duration-300 ease-in-out lg:translate-x-0 ${
+        className={`fixed inset-y-0 left-0 z-50 w-64 bg-white border-r border-[#E5E7EB] flex flex-col justify-between transition-transform duration-300 ease-in-out lg:translate-x-0 ${
           sidebarOpen ? "translate-x-0 shadow-2xl" : "-translate-x-full"
         }`}
       >
@@ -243,30 +249,10 @@ export default function AppShell() {
         </div>
 
         {/* Sidebar Footer */}
-        <div className="p-3 border-t border-[#E5E7EB] space-y-2">
-          <div className="p-2.5 rounded-lg bg-[#F3F4F6] border border-[#E5E7EB] flex items-center gap-2.5">
-            <span className="w-7 h-7 rounded-md bg-[#DBEAFE] text-[#2563EB] font-bold flex items-center justify-center text-xs shrink-0">
-              ?
-            </span>
-            <div className="min-w-0 flex-1">
-              <p className="text-xs font-semibold text-[#111827]">Hỗ trợ kỹ thuật</p>
-              <p className="text-[10px] text-[#4B5563] truncate">
-                support@abclogistics.vn
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center justify-between text-[11px] text-[#9CA3AF] px-1">
-            <span>ABC LOGISTICS</span>
-            <span className="font-mono text-[10px] bg-white border border-[#E5E7EB] px-1.5 py-0.5 rounded text-[#4B5563]">
-              Sprint 01
-            </span>
-          </div>
-        </div>
       </aside>
 
       {/* 2. MAIN APP CONTENT AREA */}
-      <div className="flex-1 flex flex-col min-w-0 lg:ml-60">
+      <div className="flex-1 flex flex-col min-w-0 lg:ml-64">
         {/* STICKY TOPBAR: 64px height, Figma specs Section 3.1 & 3.2.1 */}
         <header className="sticky top-0 z-30 h-16 bg-white border-b border-[#E5E7EB] px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
@@ -507,8 +493,8 @@ export default function AppShell() {
           </div>
         </header>
 
-        {/* 3. MAIN ROUTE VIEW - max-w-[1200px] as specified in Figma Section 2.3 */}
-        <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-[1200px] w-full mx-auto">
+        {/* 3. MAIN ROUTE VIEW - use available workspace width */}
+        <main className="flex-1 min-w-0 w-full p-4 sm:p-5 lg:p-6">
           <Routes>
             <Route path="/" element={<Navigate to="/overview" replace />} />
             <Route

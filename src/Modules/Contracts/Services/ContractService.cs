@@ -1,4 +1,4 @@
-using FluentValidation;
+﻿using FluentValidation;
 using FluentValidation.Results;
 using Microsoft.EntityFrameworkCore;
 using Qtkd.BuildingBlocks.Common;
@@ -78,6 +78,7 @@ public class ContractService : IContractService
             Code = code,
             CustomerId = customer.Id,
             Title = request.Title.Trim(),
+            ContractType = NormalizeContractType(request.ContractType),
             EffectiveFrom = request.EffectiveFrom,
             EffectiveTo = request.EffectiveTo,
             ContractValue = request.ContractValue,
@@ -185,6 +186,10 @@ public class ContractService : IContractService
         }
 
         contract.Title = request.Title.Trim();
+        if (!string.IsNullOrWhiteSpace(request.ContractType))
+        {
+            contract.ContractType = request.ContractType.Trim();
+        }
         contract.EffectiveFrom = request.EffectiveFrom;
         contract.EffectiveTo = request.EffectiveTo;
         contract.ContractValue = request.ContractValue;
@@ -482,6 +487,9 @@ public class ContractService : IContractService
         return candidate ?? Guid.Empty;
     }
 
+    private static string? NormalizeContractType(string? contractType) =>
+        string.IsNullOrWhiteSpace(contractType) ? null : contractType.Trim();
+
     private static void ThrowIfValidationFailed(ValidationResult validationResult, string message)
     {
         if (validationResult.IsValid)
@@ -505,6 +513,7 @@ public class ContractService : IContractService
             CustomerName = customer?.Name,
             CustomerCode = customer?.Code,
             Title = c.Title,
+            ContractType = c.ContractType,
             EffectiveFrom = c.EffectiveFrom,
             EffectiveTo = c.EffectiveTo,
             ContractValue = c.ContractValue,

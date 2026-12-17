@@ -45,6 +45,11 @@ namespace Qtkd.Api.Migrations
                         .HasColumnType("character varying(30)")
                         .HasColumnName("code");
 
+                    b.Property<string>("ContractType")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("contract_type");
+
                     b.Property<decimal>("ContractValue")
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)")
@@ -764,6 +769,499 @@ namespace Qtkd.Api.Migrations
                     b.ToTable("user_roles", "public");
                 });
 
+            modelBuilder.Entity("Qtkd.Modules.Pricing.Entities.PriceItem", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<decimal?>("MinQuantity")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("min_quantity");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("note");
+
+                    b.Property<Guid>("PriceListId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("price_list_id");
+
+                    b.Property<uint>("RowVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.Property<Guid?>("ServiceCatalogItemId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("service_catalog_item_id");
+
+                    b.Property<string>("ServiceCode")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("service_code");
+
+                    b.Property<string>("ServiceName")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("service_name");
+
+                    b.Property<string>("Unit")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("unit");
+
+                    b.Property<Guid?>("UnitOfMeasureId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("unit_of_measure_id");
+
+                    b.Property<decimal>("UnitPrice")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("unit_price");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<decimal>("VatRate")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(5, 4)
+                        .HasColumnType("numeric(5,4)")
+                        .HasDefaultValue(0.10m)
+                        .HasColumnName("vat_rate");
+
+                    b.HasKey("Id")
+                        .HasName("pk_price_items");
+
+                    b.HasIndex("ServiceCatalogItemId")
+                        .HasDatabaseName("ix_price_items_service_catalog_item_id");
+
+                    b.HasIndex("UnitOfMeasureId")
+                        .HasDatabaseName("ix_price_items_unit_of_measure_id");
+
+                    b.HasIndex("PriceListId", "ServiceCode")
+                        .IsUnique()
+                        .HasDatabaseName("uq_price_items_price_list_id_service_code");
+
+                    b.ToTable("price_items", "public", t =>
+                        {
+                            t.HasCheckConstraint("ck_price_items_min_quantity", "min_quantity IS NULL OR min_quantity >= 0");
+
+                            t.HasCheckConstraint("ck_price_items_unit_price", "unit_price >= 0");
+
+                            t.HasCheckConstraint("ck_price_items_vat_rate", "vat_rate >= 0 AND vat_rate <= 1");
+                        });
+                });
+
+            modelBuilder.Entity("Qtkd.Modules.Pricing.Entities.PriceList", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("code");
+
+                    b.Property<Guid>("ContractId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("contract_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("char(3)")
+                        .HasDefaultValue("VND")
+                        .HasColumnName("currency");
+
+                    b.Property<Guid?>("CustomerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("customer_id");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("description");
+
+                    b.Property<bool>("IsUsed")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_used");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("name");
+
+                    b.Property<Guid?>("PreviousVersionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("previous_version_id");
+
+                    b.Property<string>("RejectionReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("rejection_reason");
+
+                    b.Property<uint>("RowVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.Property<string>("Scope")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("scope");
+
+                    b.Property<string>("ServiceCategory")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("service_category");
+
+                    b.Property<Guid?>("ServiceCategoryId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("service_category_id");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("status");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.Property<DateOnly>("ValidFrom")
+                        .HasColumnType("date")
+                        .HasColumnName("valid_from");
+
+                    b.Property<DateOnly>("ValidTo")
+                        .HasColumnType("date")
+                        .HasColumnName("valid_to");
+
+                    b.Property<int>("Version")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(1)
+                        .HasColumnName("version");
+
+                    b.HasKey("Id")
+                        .HasName("pk_price_lists");
+
+                    b.HasIndex("ContractId")
+                        .HasDatabaseName("ix_price_lists_contract_id");
+
+                    b.HasIndex("CustomerId")
+                        .HasDatabaseName("ix_price_lists_customer_id");
+
+                    b.HasIndex("PreviousVersionId")
+                        .HasDatabaseName("ix_price_lists_previous_version_id");
+
+                    b.HasIndex("ServiceCategoryId")
+                        .HasDatabaseName("ix_price_lists_service_category_id");
+
+                    b.HasIndex("Code", "Version")
+                        .IsUnique()
+                        .HasDatabaseName("uq_price_lists_code_version");
+
+                    b.HasIndex("Scope", "Status", "ValidFrom", "ValidTo")
+                        .HasDatabaseName("ix_price_lists_scope_status_dates");
+
+                    b.ToTable("price_lists", "public", t =>
+                        {
+                            t.HasCheckConstraint("ck_price_lists_scope", "scope IN ('Customer', 'Contract', 'ServiceCategory')");
+
+                            t.HasCheckConstraint("ck_price_lists_scope_target", "contract_id IS NOT NULL AND ((scope = 'Customer' AND customer_id IS NOT NULL) OR (scope = 'Contract') OR (scope = 'ServiceCategory' AND (service_category_id IS NOT NULL OR length(btrim(service_category)) > 0)))");
+
+                            t.HasCheckConstraint("ck_price_lists_status", "status IN ('Draft', 'Submitted', 'Approved', 'Rejected', 'Effective', 'Superseded', 'Expired', 'RevisionRequested')");
+
+                            t.HasCheckConstraint("ck_price_lists_valid_dates", "valid_from <= valid_to");
+
+                            t.HasCheckConstraint("ck_price_lists_version", "version >= 1");
+                        });
+                });
+
+            modelBuilder.Entity("Qtkd.Modules.Pricing.Entities.ServiceCatalogItem", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("code");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<string>("DefaultUnit")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("default_unit");
+
+                    b.Property<decimal>("DefaultUnitPrice")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("default_unit_price");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("description");
+
+                    b.Property<bool>("IsActive")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("is_active");
+
+                    b.Property<bool>("IsRequiredForBilling")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_required_for_billing");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("name");
+
+                    b.Property<uint>("RowVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.Property<Guid>("ServiceCategoryId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("service_category_id");
+
+                    b.Property<Guid>("UnitOfMeasureId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("unit_of_measure_id");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.Property<decimal>("VatRate")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(5, 4)
+                        .HasColumnType("numeric(5,4)")
+                        .HasDefaultValue(0.10m)
+                        .HasColumnName("vat_rate");
+
+                    b.HasKey("Id")
+                        .HasName("pk_service_catalog_items");
+
+                    b.HasIndex("Code")
+                        .IsUnique()
+                        .HasDatabaseName("uq_service_catalog_items_code");
+
+                    b.HasIndex("ServiceCategoryId")
+                        .HasDatabaseName("ix_service_catalog_items_service_category_id");
+
+                    b.HasIndex("UnitOfMeasureId")
+                        .HasDatabaseName("ix_service_catalog_items_unit_of_measure_id");
+
+                    b.ToTable("service_catalog_items", "public", t =>
+                        {
+                            t.HasCheckConstraint("ck_service_catalog_items_default_unit_price", "default_unit_price >= 0");
+
+                            t.HasCheckConstraint("ck_service_catalog_items_vat_rate", "vat_rate >= 0 AND vat_rate <= 1");
+                        });
+                });
+
+            modelBuilder.Entity("Qtkd.Modules.Pricing.Entities.ServiceCategory", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("code");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("description");
+
+                    b.Property<int>("DisplayOrder")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("display_order");
+
+                    b.Property<bool>("IsActive")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("is_active");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)")
+                        .HasColumnName("name");
+
+                    b.Property<uint>("RowVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.HasKey("Id")
+                        .HasName("pk_service_categories");
+
+                    b.HasIndex("Code")
+                        .IsUnique()
+                        .HasDatabaseName("uq_service_categories_code");
+
+                    b.HasIndex("IsActive")
+                        .HasDatabaseName("ix_service_categories_is_active");
+
+                    b.ToTable("service_categories", "public", t =>
+                        {
+                            t.HasCheckConstraint("ck_service_categories_display_order", "display_order >= 0");
+                        });
+                });
+
+            modelBuilder.Entity("Qtkd.Modules.Pricing.Entities.UnitOfMeasure", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("code");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("description");
+
+                    b.Property<bool>("IsActive")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("is_active");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("name");
+
+                    b.Property<uint>("RowVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.Property<string>("Symbol")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("symbol");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.HasKey("Id")
+                        .HasName("pk_units_of_measure");
+
+                    b.HasIndex("Code")
+                        .IsUnique()
+                        .HasDatabaseName("uq_units_of_measure_code");
+
+                    b.HasIndex("IsActive")
+                        .HasDatabaseName("ix_units_of_measure_is_active");
+
+                    b.ToTable("units_of_measure", "public");
+                });
+
             modelBuilder.Entity("Qtkd.Modules.Workflow.Entities.IdempotencyRecord", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1372,6 +1870,86 @@ namespace Qtkd.Api.Migrations
                     b.Navigation("User");
                 });
 
+            modelBuilder.Entity("Qtkd.Modules.Pricing.Entities.PriceItem", b =>
+                {
+                    b.HasOne("Qtkd.Modules.Pricing.Entities.PriceList", "PriceList")
+                        .WithMany("Items")
+                        .HasForeignKey("PriceListId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_price_items_price_lists_price_list_id");
+
+                    b.HasOne("Qtkd.Modules.Pricing.Entities.ServiceCatalogItem", "ServiceCatalogItem")
+                        .WithMany("PriceItems")
+                        .HasForeignKey("ServiceCatalogItemId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_price_items_service_catalog_item_id");
+
+                    b.HasOne("Qtkd.Modules.Pricing.Entities.UnitOfMeasure", "UnitOfMeasure")
+                        .WithMany("PriceItems")
+                        .HasForeignKey("UnitOfMeasureId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_price_items_unit_of_measure_id");
+
+                    b.Navigation("PriceList");
+
+                    b.Navigation("ServiceCatalogItem");
+
+                    b.Navigation("UnitOfMeasure");
+                });
+
+            modelBuilder.Entity("Qtkd.Modules.Pricing.Entities.PriceList", b =>
+                {
+                    b.HasOne("Qtkd.Modules.Contracts.Entities.Contract", null)
+                        .WithMany()
+                        .HasForeignKey("ContractId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_price_lists_contracts_contract_id");
+
+                    b.HasOne("Qtkd.Modules.Customers.Entities.Customer", null)
+                        .WithMany()
+                        .HasForeignKey("CustomerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_price_lists_customers_customer_id");
+
+                    b.HasOne("Qtkd.Modules.Pricing.Entities.PriceList", "PreviousVersion")
+                        .WithMany("NextVersions")
+                        .HasForeignKey("PreviousVersionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_price_lists_previous_version_id");
+
+                    b.HasOne("Qtkd.Modules.Pricing.Entities.ServiceCategory", "Category")
+                        .WithMany("PriceLists")
+                        .HasForeignKey("ServiceCategoryId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_price_lists_service_category_id");
+
+                    b.Navigation("Category");
+
+                    b.Navigation("PreviousVersion");
+                });
+
+            modelBuilder.Entity("Qtkd.Modules.Pricing.Entities.ServiceCatalogItem", b =>
+                {
+                    b.HasOne("Qtkd.Modules.Pricing.Entities.ServiceCategory", "ServiceCategory")
+                        .WithMany("Services")
+                        .HasForeignKey("ServiceCategoryId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_service_catalog_items_service_category_id");
+
+                    b.HasOne("Qtkd.Modules.Pricing.Entities.UnitOfMeasure", "UnitOfMeasure")
+                        .WithMany("Services")
+                        .HasForeignKey("UnitOfMeasureId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_service_catalog_items_unit_of_measure_id");
+
+                    b.Navigation("ServiceCategory");
+
+                    b.Navigation("UnitOfMeasure");
+                });
+
             modelBuilder.Entity("Qtkd.Modules.Workflow.Entities.IdempotencyRecord", b =>
                 {
                     b.HasOne("Qtkd.Modules.Identity.Entities.User", null)
@@ -1528,6 +2106,32 @@ namespace Qtkd.Api.Migrations
                     b.Navigation("RefreshTokens");
 
                     b.Navigation("UserRoles");
+                });
+
+            modelBuilder.Entity("Qtkd.Modules.Pricing.Entities.PriceList", b =>
+                {
+                    b.Navigation("Items");
+
+                    b.Navigation("NextVersions");
+                });
+
+            modelBuilder.Entity("Qtkd.Modules.Pricing.Entities.ServiceCatalogItem", b =>
+                {
+                    b.Navigation("PriceItems");
+                });
+
+            modelBuilder.Entity("Qtkd.Modules.Pricing.Entities.ServiceCategory", b =>
+                {
+                    b.Navigation("PriceLists");
+
+                    b.Navigation("Services");
+                });
+
+            modelBuilder.Entity("Qtkd.Modules.Pricing.Entities.UnitOfMeasure", b =>
+                {
+                    b.Navigation("PriceItems");
+
+                    b.Navigation("Services");
                 });
 
             modelBuilder.Entity("Qtkd.Modules.Workflow.Entities.WorkflowDefinition", b =>

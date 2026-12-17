@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+﻿import React, { useEffect, useState } from 'react';
 import {
   AlertCircle,
   Calendar,
@@ -121,6 +121,7 @@ export const ContractAddendaTab: React.FC<ContractAddendaTabProps> = ({
   };
 
   const handleOpenForm = () => {
+    if (!canCreateAddendum) return;
     resetForm();
     setIsFormOpen(true);
   };
@@ -138,6 +139,7 @@ export const ContractAddendaTab: React.FC<ContractAddendaTabProps> = ({
 
   const handleCreateAddendum = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!canCreateAddendum) return;
     setFormApiError(null);
     setIsSubmitting(true);
 
@@ -194,27 +196,21 @@ export const ContractAddendaTab: React.FC<ContractAddendaTabProps> = ({
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={handleOpenForm}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#2563EB] text-white text-xs font-semibold shadow-sm hover:bg-blue-700 transition-colors self-start sm:self-auto"
+        <span
+          title={canCreateAddendum ? 'Tạo phụ lục mới' : 'Chỉ tạo được phụ lục khi hợp đồng ở trạng thái Đã phê duyệt (Approved) hoặc Đang hiệu lực (Active).'}
+          className="self-start sm:self-auto"
         >
-          <Plus className="w-3.5 h-3.5" />
-          <span>Tạo phụ lục mới</span>
-        </button>
+          <button
+            type="button"
+            onClick={handleOpenForm}
+            disabled={!canCreateAddendum}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#2563EB] text-white text-xs font-semibold shadow-sm hover:bg-blue-700 transition-colors disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-500 disabled:shadow-none disabled:hover:bg-slate-300"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>Tạo phụ lục mới</span>
+          </button>
+        </span>
       </div>
-
-      {/* Rule CTR-07 Hint */}
-      {!canCreateAddendum && (
-        <div className="rounded-lg bg-amber-50 border border-amber-200 px-4 py-3 text-xs text-amber-800 flex items-start gap-2.5">
-          <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-          <span>
-            Theo quy tắc <strong>CTR-07</strong>, chỉ hợp đồng ở trạng thái{' '}
-            <strong>Đã phê duyệt (Approved)</strong> hoặc{' '}
-            <strong>Đang hiệu lực (Active)</strong> mới được phép tạo phụ lục mới.
-          </span>
-        </div>
-      )}
 
       {/* Action-level API Error Banner (e.g., submit addendum 422) */}
       {actionApiError && (
