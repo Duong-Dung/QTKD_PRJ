@@ -522,6 +522,7 @@ public class ContractService : IContractService
             ServiceTerms = c.ServiceTerms,
             Status = c.Status,
             OwnerUserId = c.OwnerUserId,
+            PaymentOwnerUserId = c.PaymentOwnerUserId,
             RevisionOfContractId = c.RevisionOfContractId,
             CancelledReason = c.CancelledReason,
             CancelledAt = c.CancelledAt,

@@ -40,7 +40,11 @@ public static class QtkdDataSeeder
         public static readonly Guid UserNvKinhDoanh = Guid.Parse("019318a0-0400-7000-8000-000000000400");
         public static readonly Guid UserTpPhapChe = Guid.Parse("019318a0-0500-7000-8000-000000000500");
         public static readonly Guid UserTpKetoan = Guid.Parse("019318a0-0600-7000-8000-000000000600");
+        public static readonly Guid UserNvKetoan1 = Guid.Parse("019318a0-0601-7000-8000-000000000601");
+        public static readonly Guid UserNvKetoan2 = Guid.Parse("019318a0-0602-7000-8000-000000000602");
         public static readonly Guid UserNvKhaiThac = Guid.Parse("019318a0-0700-7000-8000-000000000700");
+        public static readonly Guid UserTpKhaiThac = Guid.Parse("019318a0-0701-7000-8000-000000000701");
+        public static readonly Guid UserNvKhaiThac2 = Guid.Parse("019318a0-0702-7000-8000-000000000702");
 
         // Khách hàng mẫu (Sample Customers)
         public static readonly Guid CustomerBienDong = Guid.Parse("019318a0-0800-7000-8000-000000000800");
@@ -348,11 +352,59 @@ public static class QtkdDataSeeder
             (
                 new User
                 {
+                    Id = Ids.UserNvKetoan1,
+                    Username = "nv_ketoan_1",
+                    FullName = "Nguyễn Kế Toán 1",
+                    Email = "staff1.tc@qtkd.com",
+                    Phone = "0906000011",
+                    IsActive = true
+                },
+                "STAFF", "TCKT"
+            ),
+            (
+                new User
+                {
+                    Id = Ids.UserNvKetoan2,
+                    Username = "nv_ketoan_2",
+                    FullName = "Trần Kế Toán 2",
+                    Email = "staff2.tc@qtkd.com",
+                    Phone = "0906000012",
+                    IsActive = true
+                },
+                "STAFF", "TCKT"
+            ),
+            (
+                new User
+                {
                     Id = Ids.UserNvKhaiThac,
                     Username = "nv_khaithac",
                     FullName = "Vũ Khai Thác",
                     Email = "staff.kt@qtkd.com",
                     Phone = "0907000007",
+                    IsActive = true
+                },
+                "STAFF", "KT"
+            ),
+            (
+                new User
+                {
+                    Id = Ids.UserTpKhaiThac,
+                    Username = "tp_khaithac",
+                    FullName = "Lý Trưởng Phòng Khai Thác",
+                    Email = "manager.kt@qtkd.com",
+                    Phone = "0907000011",
+                    IsActive = true
+                },
+                "MANAGER", "KT"
+            ),
+            (
+                new User
+                {
+                    Id = Ids.UserNvKhaiThac2,
+                    Username = "nv_khaithac_2",
+                    FullName = "Bùi Nhân Viên Khai Thác 2",
+                    Email = "staff2.kt@qtkd.com",
+                    Phone = "0907000012",
                     IsActive = true
                 },
                 "STAFF", "KT"

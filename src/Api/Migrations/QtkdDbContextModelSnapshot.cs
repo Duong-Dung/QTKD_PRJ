@@ -86,6 +86,10 @@ namespace Qtkd.Api.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("owner_user_id");
 
+                    b.Property<Guid?>("PaymentOwnerUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("payment_owner_user_id");
+
                     b.Property<string>("PaymentTerms")
                         .HasColumnType("text")
                         .HasColumnName("payment_terms");
@@ -136,6 +140,9 @@ namespace Qtkd.Api.Migrations
 
                     b.HasIndex("OwnerUserId")
                         .HasDatabaseName("ix_contracts_owner_user_id");
+
+                    b.HasIndex("PaymentOwnerUserId")
+                        .HasDatabaseName("ix_contracts_payment_owner_user_id");
 
                     b.HasIndex("RevisionOfContractId")
                         .HasDatabaseName("ix_contracts_revision_of_contract_id");

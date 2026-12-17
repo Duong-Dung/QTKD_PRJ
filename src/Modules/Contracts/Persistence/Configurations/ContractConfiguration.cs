@@ -46,6 +46,7 @@ public class ContractConfiguration : IEntityTypeConfiguration<Contract>
         builder.HasIndex(x => x.Code).IsUnique().HasDatabaseName("uq_contracts_code");
         builder.HasIndex(x => x.CustomerId).HasDatabaseName("ix_contracts_customer_id");
         builder.HasIndex(x => x.OwnerUserId).HasDatabaseName("ix_contracts_owner_user_id");
+        builder.HasIndex(x => x.PaymentOwnerUserId).HasDatabaseName("ix_contracts_payment_owner_user_id");
         builder.HasIndex(x => x.RevisionOfContractId).HasDatabaseName("ix_contracts_revision_of_contract_id");
     }
 }
