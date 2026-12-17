@@ -25,10 +25,25 @@ public partial class AddPaymentOwnerUserIdToContracts : Migration
             schema: "public",
             table: "contracts",
             column: "payment_owner_user_id");
+
+        migrationBuilder.AddForeignKey(
+            name: "fk_contracts_users_payment_owner_user_id",
+            schema: "public",
+            table: "contracts",
+            column: "payment_owner_user_id",
+            principalSchema: "public",
+            principalTable: "users",
+            principalColumn: "id",
+            onDelete: ReferentialAction.Restrict);
     }
 
     protected override void Down(MigrationBuilder migrationBuilder)
     {
+        migrationBuilder.DropForeignKey(
+            name: "fk_contracts_users_payment_owner_user_id",
+            schema: "public",
+            table: "contracts");
+
         migrationBuilder.DropIndex(
             name: "ix_contracts_payment_owner_user_id",
             schema: "public",

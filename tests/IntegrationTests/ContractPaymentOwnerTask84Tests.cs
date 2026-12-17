@@ -1,6 +1,9 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
 using Qtkd.Api.Persistence;
+using Qtkd.BuildingBlocks.Persistence;
 using Qtkd.Modules.Contracts.Persistence;
 
 namespace Qtkd.IntegrationTests;
@@ -31,6 +34,24 @@ public class ContractPaymentOwnerTask84Tests(QtkdWebApplicationFactory factory)
             .FirstOrDefault(i => i.Properties.Any(p => p.Name == nameof(Qtkd.Modules.Contracts.Entities.Contract.PaymentOwnerUserId)));
         Assert.NotNull(index);
         Assert.Equal("ix_contracts_payment_owner_user_id", index!.GetDatabaseName());
+    }
+
+    [Fact]
+    public void QtkdDbContext_ShouldHaveNoPendingModelChanges_AndGeneratePaymentOwnerMigrationSql()
+    {
+        var options = new DbContextOptionsBuilder<QtkdDbContext>();
+        PostgresDbContextOptions.Configure(
+            options,
+            PostgresDbContextOptions.FallbackConnectionString,
+            "public");
+
+        using var db = new QtkdDbContext(options.Options);
+        Assert.False(db.Database.HasPendingModelChanges());
+
+        var sql = db.GetService<IMigrator>().GenerateScript();
+        Assert.Contains("payment_owner_user_id", sql);
+        Assert.Contains("ix_contracts_payment_owner_user_id", sql);
+        Assert.Contains("fk_contracts_users_payment_owner_user_id", sql);
     }
 
     [Fact]

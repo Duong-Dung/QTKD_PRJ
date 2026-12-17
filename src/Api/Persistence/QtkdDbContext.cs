@@ -76,6 +76,13 @@ public class QtkdDbContext : ModuleDbContext
             .OnDelete(DeleteBehavior.Restrict)
             .HasConstraintName("fk_contracts_users_owner_user_id");
 
+        modelBuilder.Entity<Contract>()
+            .HasOne<User>()
+            .WithMany()
+            .HasForeignKey(x => x.PaymentOwnerUserId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("fk_contracts_users_payment_owner_user_id");
+
         modelBuilder.Entity<ContractAddendum>()
             .HasOne<User>()
             .WithMany()
