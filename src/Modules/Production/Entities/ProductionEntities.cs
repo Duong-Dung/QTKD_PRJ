@@ -12,15 +12,14 @@ public class ProductionPeriod : AuditableEntity
     public DateTimeOffset? LockedAt { get; set; }
     public string? LockedBy { get; set; }
 
-    public ICollection<ProductionRecord> Records { get; set; } = new List<ProductionRecord>();
 }
 
 public class ProductionRecord : AuditableEntity
 {
-    public Guid PeriodId { get; set; }
-    public ProductionPeriod? Period { get; set; }
-
     public Guid ContractId { get; set; }
+    public Guid ServiceCatalogItemId { get; set; }
+    public Guid UnitOfMeasureId { get; set; }
+    public DateOnly OccurredOn { get; set; }
     public Guid CustomerId { get; set; }
     public string ServiceCode { get; set; } = string.Empty;
     public decimal Quantity { get; set; }

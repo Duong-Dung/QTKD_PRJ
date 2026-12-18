@@ -2,6 +2,9 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Qtkd.Modules.Production.Persistence;
+using Qtkd.Modules.Production.Services;
+using Qtkd.BuildingBlocks.Persistence;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Qtkd.Modules.Production.Extensions;
 
@@ -13,10 +16,10 @@ public static class ProductionModuleExtensions
             ?? "Host=localhost;Port=5432;Database=qtkd_db;Username=postgres;Password=postgres";
 
         services.AddDbContext<ProductionDbContext>(options =>
-            options.UseNpgsql(connectionString, npgsql =>
-            {
-                npgsql.MigrationsHistoryTable("__EFMigrationsHistory", "production");
-            }));
+            PostgresDbContextOptions.Configure(options, connectionString));
+        services.AddScoped<ProductionService>();
+        services.TryAddSingleton<TimeProvider>(TimeProvider.System);
+        services.TryAddScoped<IProductionPeriodGuard, UnavailableProductionPeriodGuard>();
 
         return services;
     }
