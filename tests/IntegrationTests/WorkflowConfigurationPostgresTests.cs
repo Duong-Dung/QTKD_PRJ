@@ -185,6 +185,13 @@ public class WorkflowConfigurationPostgresTests : IClassFixture<PostgresWorkflow
     [PostgresWorkflowFact]
     public async Task FailedSecondSave_RollsBackDeactivation_AndAllNewRows()
     {
+        // TASK-91 seeds an active workflow. This isolated scenario needs its own active definition.
+        using (var setup = fixture.Factory.Services.CreateScope())
+        {
+            var workflow = setup.ServiceProvider.GetRequiredService<WorkflowDbContext>();
+            await workflow.WorkflowDefinitions.Where(x => x.EntityType == WorkflowEntityType.PaymentStatement && x.IsActive)
+                .ExecuteUpdateAsync(set => set.SetProperty(x => x.IsActive, false));
+        }
         var saved = await CreateAsync(Draft(true, "PaymentStatement"));
         var oldId = Guid.Parse(saved["id"]!.GetValue<string>());
         var code = saved["code"]!.GetValue<string>();

@@ -190,7 +190,8 @@ public static class QtkdDataSeeder
             new() { Code = "production.manage", Module = "Production", Description = "Ghi nhận sản lượng Khai thác" },
             new() { Code = "production.unlock", Module = "Production", Description = "Mở khóa kỳ sản lượng với lý do và nhật ký" },
             new() { Code = "pricing.manage", Module = "Pricing", Description = "Quản lý biểu giá dịch vụ" },
-            new() { Code = "payment.manage", Module = "Payments", Description = "Quản lý bảng thanh toán đối soát" }
+            new() { Code = "payment.manage", Module = "Payments", Description = "Quản lý bảng thanh toán đối soát" },
+            new() { Code = "payment.reconcile", Module = "Payments", Description = "Khai thác đối soát với khách hàng" }
         };
 
         var toAddPerms = permissions.Where(p => !existingCodes.Contains(p.Code)).ToList();
@@ -240,14 +241,14 @@ public static class QtkdDataSeeder
                 "contract.create", "contract.read", "contract.update", "contract.submit", "contract.approve", "contract.reject",
                 "customer.create", "customer.read", "customer.update",
                 "workflow.read", "workflow.approve", "workflow.reject",
-                "pricing.manage", "payment.manage", "production.manage", "contract.assign_accountant");
+                "pricing.manage", "payment.manage", "payment.reconcile", "production.manage", "contract.assign_accountant");
 
         // 4. STAFF: Soạn thảo hợp đồng, gửi duyệt, quản lý khách hàng
         if (rolesMap.TryGetValue("STAFF", out var staffId))
             Assign(staffId,
                 "contract.create", "contract.read", "contract.update", "contract.submit",
                 "customer.create", "customer.read", "customer.update",
-                "workflow.read", "production.manage");
+                "workflow.read", "production.manage", "payment.reconcile");
 
         if (rolePermsToAdd.Count > 0)
         {
@@ -623,7 +624,28 @@ public static class QtkdDataSeeder
             await context.SaveChangesAsync();
         }
 
-        // TASK-75: seed only when no active/custom workflow or matching seed version exists.
+        // TASK-91 / TASK-75: preserve active custom workflows and disabled seed versions.
+        if (!await context.WorkflowDefinitions.AnyAsync(w =>
+            (w.EntityType == WorkflowEntityType.PaymentStatement && w.IsActive)
+            || (w.Code == "PAYMENT_STATEMENT_APPROVAL" && w.Version == 1)))
+        {
+            context.WorkflowDefinitions.Add(new WorkflowDefinition
+            {
+                Code = "PAYMENT_STATEMENT_APPROVAL", EntityType = WorkflowEntityType.PaymentStatement,
+                Name = "Quy trình duyệt bảng thanh toán", Version = 1, IsActive = true,
+                Steps =
+                [
+                    new() { StepOrder = 1, Name = "Quản lý Kế toán", AssigneeType = AssigneeType.RoleInDepartment,
+                        AssigneeRoleId = managerRoleId, AssigneeDepartmentId = deptsMap["TCKT"],
+                        OnReject = OnRejectAction.RevisionRequested },
+                    new() { StepOrder = 2, Name = "Ban Giám đốc", AssigneeType = AssigneeType.RoleInDepartment,
+                        AssigneeRoleId = directorRoleId, AssigneeDepartmentId = banGiamDocDeptId,
+                        OnReject = OnRejectAction.Rejected }
+                ]
+            });
+            await context.SaveChangesAsync();
+        }
+
         var hasPriceListWorkflow = await context.WorkflowDefinitions.AnyAsync(w =>
             (w.EntityType == WorkflowEntityType.PriceList && w.IsActive)
             || (w.Code == "PRICELIST_APPROVAL" && w.Version == 1));
