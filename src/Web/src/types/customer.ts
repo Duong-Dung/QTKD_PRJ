@@ -23,7 +23,7 @@ export interface CustomerDto {
 }
 
 export interface CreateCustomerRequest {
-  code: string;
+  code?: string | null;
   name: string;
   taxCode: string;
   address: string;

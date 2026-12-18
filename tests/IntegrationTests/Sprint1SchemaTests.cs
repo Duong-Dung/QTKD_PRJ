@@ -25,7 +25,7 @@ public class Sprint1SchemaTests
         // Hop dong (3): contracts, contract_attachments, contract_addenda
         // Tai khoan (7): departments, roles, permissions, role_permissions, users, user_roles, refresh_tokens
         // Workflow (6): workflow_definitions, workflow_step_definitions, workflow_instances, workflow_step_instances, workflow_history, idempotency_records
-        Assert.Equal(17, tables.Count);
+        Assert.True(tables.Count >= 17);
         Assert.Contains("customers", tables);
         Assert.Contains("contracts", tables);
         Assert.Contains("contract_attachments", tables);

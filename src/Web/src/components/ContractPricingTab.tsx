@@ -42,7 +42,7 @@ export const ContractPricingTab: React.FC<ContractPricingTabProps> = ({
   onNotify,
 }) => {
   const [priceLists, setPriceLists] = useState<PriceListDto[]>([]);
-  const [catalog, setCatalog] = useState<PricingCatalogDto>({ services: [], units: [] });
+  const [catalog, setCatalog] = useState<PricingCatalogDto>({ categories: [], services: [], units: [] });
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [isLoading, setIsLoading] = useState(false);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
@@ -56,7 +56,7 @@ export const ContractPricingTab: React.FC<ContractPricingTabProps> = ({
   const [modalMode, setModalMode] = useState<'create' | 'edit' | 'version' | null>(null);
   const [editingTarget, setEditingTarget] = useState<PriceListDto | null>(null);
   const [formName, setFormName] = useState('');
-  const [formCategory, setFormCategory] = useState('Dịch vụ cảng');
+  const [formCategory, setFormCategory] = useState('PORT_HANDLING');
   const [formValidFrom, setFormValidFrom] = useState(defaultValidFrom);
   const [formValidTo, setFormValidTo] = useState(defaultValidTo);
   const [formItems, setFormItems] = useState<PriceItemRequest[]>([]);
@@ -106,8 +106,7 @@ export const ContractPricingTab: React.FC<ContractPricingTabProps> = ({
           serviceCategory: formCategory,
           validFrom: formValidFrom,
           validTo: formValidTo,
-          excludeId: modalMode === 'edit' ? editingTarget?.id : undefined,
-          excludeVersionGroupId: modalMode === 'version' ? editingTarget?.versionGroupId : undefined,
+          excludeId: modalMode !== 'create' ? editingTarget?.id : undefined,
         });
         if (!cancelled) {
           setOverlapWarning(res.hasOverlap ? res : null);
@@ -125,16 +124,17 @@ export const ContractPricingTab: React.FC<ContractPricingTabProps> = ({
 
   const openCreateModal = () => {
     const firstSvc = catalog.services[0];
+    const firstCat = catalog.categories[0];
     setModalMode('create');
     setEditingTarget(null);
     setFormName(`Bảng giá ${contractCode}`);
-    setFormCategory(firstSvc?.serviceCategory ?? 'Dịch vụ cảng');
+    setFormCategory(firstCat?.code ?? firstSvc?.serviceCategoryCode ?? 'PORT_HANDLING');
     setFormValidFrom(defaultValidFrom);
     setFormValidTo(defaultValidTo);
     setFormItems(
       firstSvc
-        ? [{ serviceCode: firstSvc.code, unit: firstSvc.defaultUnit, unitPrice: 0 }]
-        : [{ serviceCode: 'CONT', unit: 'container', unitPrice: 0 }],
+        ? [{ serviceCode: firstSvc.code, unit: firstSvc.defaultUnit, unitPrice: firstSvc.defaultUnitPrice || 0 }]
+        : [{ serviceCode: 'BX_CONT_20', unit: 'Container', unitPrice: 0 }],
     );
     setFormError(null);
     setOverlapWarning(null);
@@ -201,9 +201,9 @@ export const ContractPricingTab: React.FC<ContractPricingTabProps> = ({
     setFormItems((prev) => [
       ...prev,
       {
-        serviceCode: nextSvc?.code ?? 'CONT',
-        unit: nextSvc?.defaultUnit ?? 'container',
-        unitPrice: 0,
+        serviceCode: nextSvc?.code ?? 'BX_CONT_20',
+        unit: nextSvc?.defaultUnit ?? 'Container',
+        unitPrice: nextSvc?.defaultUnitPrice ?? 0,
       },
     ]);
   };
@@ -595,9 +595,12 @@ export const ContractPricingTab: React.FC<ContractPricingTabProps> = ({
                   disabled={modalMode === 'version'}
                   className="w-full h-9 px-3 rounded-lg border border-[#E5E7EB] bg-white disabled:bg-slate-100"
                 >
-                  {DEFAULT_CATEGORIES.map((c) => (
-                    <option key={c} value={c}>
-                      {c}
+                  {(catalog.categories.length > 0
+                    ? catalog.categories.map((c) => ({ code: c.code, name: c.name }))
+                    : DEFAULT_CATEGORIES.map((c) => ({ code: c, name: c }))
+                  ).map((c) => (
+                    <option key={c.code} value={c.code}>
+                      {c.name}
                     </option>
                   ))}
                 </select>
@@ -683,8 +686,8 @@ export const ContractPricingTab: React.FC<ContractPricingTabProps> = ({
                         className="w-full h-8 px-2 rounded border border-[#E5E7EB] bg-white text-xs"
                       >
                         {catalog.units.map((u) => (
-                          <option key={u.code} value={u.code}>
-                            {u.code}
+                          <option key={u.code} value={u.name}>
+                            {u.name}
                           </option>
                         ))}
                       </select>

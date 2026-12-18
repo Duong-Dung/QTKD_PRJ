@@ -30,6 +30,35 @@ export interface Attachment {
   checksum?: string;
 }
 
+export type AddendumChangeType =
+  | 'PriceChange'
+  | 'ExtendTerm'
+  | 'PaymentTerms'
+  | 'AddService';
+
+export interface ContractAddendum {
+  id: string;
+  code: string;
+  contractId: string;
+  ownerUserId: string;
+  changeType: AddendumChangeType;
+  description?: string;
+  effectiveFrom: string; // YYYY-MM-DD
+  newEffectiveTo?: string; // YYYY-MM-DD
+  newPaymentTerms?: string;
+  status: ContractStatus;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export interface CreateAddendumPayload {
+  changeType: AddendumChangeType;
+  description?: string;
+  effectiveFrom: string;
+  newEffectiveTo?: string;
+  newPaymentTerms?: string;
+}
+
 export interface Contract {
   id: string;
   code: string;
@@ -50,6 +79,8 @@ export interface Contract {
   ownerName: string;
   ownerId?: string;
   currentAssignee?: string;
+  cancelledReason?: string;
+  cancelledAt?: string;
   attachments: Attachment[];
   createdAt: string;
   updatedAt?: string;

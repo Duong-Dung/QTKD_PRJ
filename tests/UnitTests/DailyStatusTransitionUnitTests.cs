@@ -22,52 +22,52 @@ public class DailyStatusTransitionUnitTests
     {
         await using var db = CreateDbContext();
         var contractId = Guid.NewGuid();
-        var groupId = Guid.NewGuid();
+        var v1Id = Guid.NewGuid();
 
         var oldEffective = new PriceList
         {
-            Id = groupId,
-            Code = "BG-01-v1",
+            Id = v1Id,
+            Code = "BG-01",
             Name = "Bảng giá v1",
+            Scope = PriceListScope.Contract,
             ContractId = contractId,
-            ServiceCategory = "Dịch vụ cảng",
+            ServiceCategory = "PORT_HANDLING",
             ValidFrom = new DateOnly(2026, 1, 1),
             ValidTo = new DateOnly(2026, 12, 31),
             Version = 1,
-            VersionGroupId = groupId,
             Status = PriceListStatus.Effective
         };
 
-        var newApprovedSameGroup = new PriceList
+        var newApprovedSameChain = new PriceList
         {
             Id = Guid.NewGuid(),
-            Code = "BG-01-v2",
+            Code = "BG-01",
             Name = "Bảng giá v2",
+            Scope = PriceListScope.Contract,
             ContractId = contractId,
-            ServiceCategory = "Dịch vụ cảng",
+            ServiceCategory = "PORT_HANDLING",
             ValidFrom = new DateOnly(2026, 6, 1),
             ValidTo = new DateOnly(2026, 12, 31),
             Version = 2,
-            VersionGroupId = groupId,
-            PreviousVersionId = groupId,
+            PreviousVersionId = v1Id,
             Status = PriceListStatus.Approved
         };
 
         var expiringEffective = new PriceList
         {
             Id = Guid.NewGuid(),
-            Code = "BG-02-v1",
+            Code = "BG-02",
             Name = "Bảng giá hết hạn",
+            Scope = PriceListScope.Contract,
             ContractId = contractId,
-            ServiceCategory = "Kho bãi",
+            ServiceCategory = "WAREHOUSE",
             ValidFrom = new DateOnly(2026, 1, 1),
             ValidTo = new DateOnly(2026, 5, 31),
             Version = 1,
-            VersionGroupId = Guid.NewGuid(),
             Status = PriceListStatus.Effective
         };
 
-        db.PriceLists.AddRange(oldEffective, newApprovedSameGroup, expiringEffective);
+        db.PriceLists.AddRange(oldEffective, newApprovedSameChain, expiringEffective);
         await db.SaveChangesAsync();
 
         var handler = new PriceListStatusTransitionHandler(db, NullLogger<PriceListStatusTransitionHandler>.Instance);
@@ -77,7 +77,7 @@ public class DailyStatusTransitionUnitTests
 
         Assert.Equal(3, updatedCount);
         Assert.Equal(PriceListStatus.Superseded, (await db.PriceLists.FindAsync(oldEffective.Id))!.Status);
-        Assert.Equal(PriceListStatus.Effective, (await db.PriceLists.FindAsync(newApprovedSameGroup.Id))!.Status);
+        Assert.Equal(PriceListStatus.Effective, (await db.PriceLists.FindAsync(newApprovedSameChain.Id))!.Status);
         Assert.Equal(PriceListStatus.Expired, (await db.PriceLists.FindAsync(expiringEffective.Id))!.Status);
     }
 

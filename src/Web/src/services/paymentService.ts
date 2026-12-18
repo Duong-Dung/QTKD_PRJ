@@ -1,9 +1,6 @@
-import { apiRequest } from './api';
-import type {
-  CreatePaymentStatementRequest,
-  PaymentStatementDto,
-  WorkflowTimelineDto,
-} from '../types/payment';
+import { apiRequest, getWorkflowTimeline } from './api';
+import type { CreatePaymentStatementRequest, PaymentStatementDto } from '../types/payment';
+import type { WorkflowTimelineDto } from '../types/workflow';
 
 export const paymentService = {
   async getByContract(contractId: string): Promise<PaymentStatementDto[]> {
@@ -48,12 +45,8 @@ export const paymentService = {
   },
 
   async getWorkflowTimeline(statementId: string): Promise<WorkflowTimelineDto | null> {
-    const qs = new URLSearchParams({
-      entityType: 'PaymentStatement',
-      entityId: statementId,
-    });
     try {
-      return await apiRequest<WorkflowTimelineDto>(`/api/v1/workflow/timeline?${qs.toString()}`);
+      return await getWorkflowTimeline('PaymentStatement', statementId);
     } catch {
       return null;
     }

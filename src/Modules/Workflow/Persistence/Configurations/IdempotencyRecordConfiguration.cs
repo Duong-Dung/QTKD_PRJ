@@ -20,5 +20,6 @@ public class IdempotencyRecordConfiguration : IEntityTypeConfiguration<Idempoten
             .IsUnique()
             .HasDatabaseName("uq_idempotency_records_user_id_idempotency_key");
         builder.HasIndex(x => x.UserId).HasDatabaseName("ix_idempotency_records_user_id");
+        builder.HasIndex(x => x.ExpiresAt).HasDatabaseName("ix_idempotency_records_expires_at");
     }
 }

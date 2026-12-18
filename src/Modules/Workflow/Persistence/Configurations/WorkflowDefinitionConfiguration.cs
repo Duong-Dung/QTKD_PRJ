@@ -14,12 +14,16 @@ public class WorkflowDefinitionConfiguration : IEntityTypeConfiguration<Workflow
             table.HasCheckConstraint(
                 "ck_workflow_definitions_entity_type",
                 RelationalCheck.InEnum<WorkflowEntityType>("entity_type"));
+            table.HasCheckConstraint(
+                "ck_workflow_definitions_version",
+                "version >= 1");
         });
 
         builder.HasKey(x => x.Id);
         builder.Property(x => x.Code).HasMaxLength(50).IsRequired();
         builder.Property(x => x.EntityType).HasConversion<string>().HasMaxLength(30).IsRequired();
         builder.Property(x => x.Name).HasMaxLength(150).IsRequired();
+        builder.Property(x => x.Version).IsRequired();
         builder.Property(x => x.IsActive).IsRequired();
 
         builder.HasMany(x => x.Steps)

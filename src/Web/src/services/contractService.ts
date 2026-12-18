@@ -1,6 +1,13 @@
-import { apiRequest } from './api';
+﻿import { apiRequest } from './api';
 import type { PagedResult } from '../types/identity';
-import type { Attachment, Contract, ContractStatus } from '../types/contract';
+import type {
+  AddendumChangeType,
+  Attachment,
+  Contract,
+  ContractAddendum,
+  ContractStatus,
+  CreateAddendumPayload,
+} from '../types/contract';
 
 export interface BackendContractDto {
   id: string;
@@ -9,6 +16,7 @@ export interface BackendContractDto {
   customerName?: string;
   customerCode?: string;
   title: string;
+  contractType?: string;
   effectiveFrom: string;
   effectiveTo: string;
   contractValue: number;
@@ -40,6 +48,7 @@ export interface CreateContractPayload {
   code?: string;
   customerId: string;
   title: string;
+  contractType?: string;
   effectiveFrom: string;
   effectiveTo: string;
   contractValue: number;
@@ -47,6 +56,30 @@ export interface CreateContractPayload {
   paymentTerms?: string;
   serviceTerms?: string;
   ownerUserId?: string;
+}
+
+export interface UpdateContractPayload {
+  title: string;
+  contractType?: string;
+  effectiveFrom: string;
+  effectiveTo: string;
+  contractValue: number;
+  currency?: string;
+  paymentTerms?: string;
+  serviceTerms?: string;
+  ownerUserId?: string;
+}
+
+export interface SubmitContractPayload {
+  comment?: string;
+}
+
+export interface ContractSubmitResultDto {
+  contract: BackendContractDto;
+  workflowInstanceId: string;
+  currentStepOrder: number;
+  currentAssigneeUserId: string;
+  isIdempotentReplay: boolean;
 }
 
 export interface GetContractsFilter {
@@ -58,28 +91,50 @@ export interface GetContractsFilter {
   pageSize?: number;
 }
 
+const VALID_CONTRACT_STATUSES: readonly ContractStatus[] = [
+  'Draft',
+  'Submitted',
+  'UnderReview',
+  'PendingApproval',
+  'RevisionRequested',
+  'Approved',
+  'Active',
+  'Rejected',
+  'Cancelled',
+  'Expired',
+  'Superseded',
+];
+
 const STATUS_MAP: Record<number, ContractStatus> = {
   0: 'Draft',
-  1: 'Draft',
-  2: 'Approved',
+  1: 'Submitted',
+  2: 'UnderReview',
   3: 'Approved',
-  4: 'Draft',
-  5: 'Draft',
-  6: 'RevisionRequested',
-  7: 'PendingApproval',
+  4: 'Active',
+  5: 'Expired',
+  6: 'Rejected',
+  7: 'RevisionRequested',
+  8: 'Cancelled',
 };
 
 export function parseContractStatus(status: number | string | undefined, statusName?: string): ContractStatus {
-  if (statusName && ['Draft', 'PendingApproval', 'Approved', 'RevisionRequested'].includes(statusName)) {
+  if (statusName && (VALID_CONTRACT_STATUSES as readonly string[]).includes(statusName)) {
     return statusName as ContractStatus;
   }
   if (typeof status === 'number') {
-    return STATUS_MAP[status] || 'Draft';
+    return STATUS_MAP[status] ?? 'Draft';
   }
-  if (typeof status === 'string' && ['Draft', 'PendingApproval', 'Approved', 'RevisionRequested'].includes(status)) {
+  if (typeof status === 'string' && (VALID_CONTRACT_STATUSES as readonly string[]).includes(status)) {
     return status as ContractStatus;
   }
   return 'Draft';
+}
+
+export function generateIdempotencyKey(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `idem-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`;
 }
 
 export function mapBackendDtoToContract(dto: BackendContractDto, attachments: Attachment[] = []): Contract {
@@ -87,6 +142,7 @@ export function mapBackendDtoToContract(dto: BackendContractDto, attachments: At
     id: dto.id,
     code: dto.code,
     title: dto.title,
+    contractType: dto.contractType,
     customerId: dto.customerId,
     customerName: dto.customerName || 'Khách hàng',
     customerTaxCode: dto.customerCode || '',
@@ -99,6 +155,8 @@ export function mapBackendDtoToContract(dto: BackendContractDto, attachments: At
     status: parseContractStatus(dto.status, dto.statusName),
     ownerName: 'Cán bộ phụ trách',
     ownerId: dto.ownerUserId,
+    cancelledReason: dto.cancelledReason,
+    cancelledAt: dto.cancelledAt,
     attachments,
     createdAt: dto.createdAt,
     updatedAt: dto.updatedAt,
@@ -158,6 +216,34 @@ export const contractService = {
     });
   },
 
+  async updateContract(id: string, payload: UpdateContractPayload): Promise<BackendContractDto> {
+    return apiRequest<BackendContractDto>(`/api/v1/contracts/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async deleteContract(id: string): Promise<void> {
+    await apiRequest<void>(`/api/v1/contracts/${id}`, { method: 'DELETE' });
+  },
+
+  async submitContract(
+    id: string,
+    payload: SubmitContractPayload = {},
+    idempotencyKey: string = generateIdempotencyKey(),
+  ): Promise<ContractSubmitResultDto> {
+    const trimmedComment = payload.comment?.trim();
+    return apiRequest<ContractSubmitResultDto>(`/api/v1/contracts/${id}/submit`, {
+      method: 'POST',
+      headers: {
+        'Idempotency-Key': idempotencyKey,
+      },
+      body: JSON.stringify({
+        comment: trimmedComment ? trimmedComment : undefined,
+      }),
+    });
+  },
+
   async uploadAttachment(contractId: string, file: File, isMainDocument: boolean): Promise<AttachmentResponse> {
     const formData = new FormData();
     formData.append('File', file);
@@ -173,4 +259,104 @@ export const contractService = {
     const list = await apiRequest<AttachmentResponse[]>(`/api/v1/contracts/${contractId}/attachments`);
     return list.map(mapAttachmentResponseToAttachment);
   },
+
+  async getAddenda(contractId: string): Promise<ContractAddendum[]> {
+    const list = await apiRequest<BackendAddendumDto[]>(`/api/v1/contracts/${contractId}/addenda`);
+    return list.map(mapBackendAddendumToModel);
+  },
+
+  async createAddendum(contractId: string, payload: CreateAddendumPayload): Promise<ContractAddendum> {
+    const dto = await apiRequest<BackendAddendumDto>(`/api/v1/contracts/${contractId}/addenda`, {
+      method: 'POST',
+      body: JSON.stringify({
+        changeType: ADDENDUM_CHANGE_TYPE_TO_INT[payload.changeType],
+        description: payload.description?.trim() || undefined,
+        effectiveFrom: payload.effectiveFrom,
+        newEffectiveTo: payload.newEffectiveTo?.trim() || undefined,
+        newPaymentTerms: payload.newPaymentTerms?.trim() || undefined,
+      }),
+    });
+    return mapBackendAddendumToModel(dto);
+  },
+
+  async submitAddendum(
+    contractId: string,
+    addendumId: string,
+    comment?: string,
+    idempotencyKey: string = generateIdempotencyKey(),
+  ): Promise<ContractAddendum> {
+    const trimmedComment = comment?.trim();
+    const dto = await apiRequest<BackendAddendumDto>(
+      `/api/v1/contracts/${contractId}/addenda/${addendumId}/submit`,
+      {
+        method: 'POST',
+        headers: {
+          'Idempotency-Key': idempotencyKey,
+        },
+        body: JSON.stringify({
+          comment: trimmedComment || undefined,
+        }),
+      },
+    );
+    return mapBackendAddendumToModel(dto);
+  },
 };
+
+interface BackendAddendumDto {
+  id: string;
+  code: string;
+  contractId: string;
+  ownerUserId: string;
+  changeType: number | string;
+  changeTypeName?: string;
+  description?: string;
+  effectiveFrom: string;
+  newEffectiveTo?: string;
+  newPaymentTerms?: string;
+  status: number | string;
+  statusName?: string;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+const ADDENDUM_CHANGE_TYPE_MAP: Record<number, AddendumChangeType> = {
+  0: 'PriceChange',
+  1: 'ExtendTerm',
+  2: 'PaymentTerms',
+  3: 'AddService',
+};
+
+const ADDENDUM_CHANGE_TYPE_TO_INT: Record<AddendumChangeType, number> = {
+  PriceChange: 0,
+  ExtendTerm: 1,
+  PaymentTerms: 2,
+  AddService: 3,
+};
+
+function normalizeChangeType(changeType: number | string, changeTypeName?: string): AddendumChangeType {
+  if (typeof changeType === 'number' && ADDENDUM_CHANGE_TYPE_MAP[changeType]) {
+    return ADDENDUM_CHANGE_TYPE_MAP[changeType];
+  }
+  const candidate = (changeTypeName || String(changeType)) as AddendumChangeType;
+  if (candidate in ADDENDUM_CHANGE_TYPE_TO_INT) {
+    return candidate;
+  }
+  return 'PriceChange';
+}
+
+function mapBackendAddendumToModel(dto: BackendAddendumDto): ContractAddendum {
+  return {
+    id: dto.id,
+    code: dto.code,
+    contractId: dto.contractId,
+    ownerUserId: dto.ownerUserId,
+    changeType: normalizeChangeType(dto.changeType, dto.changeTypeName),
+    description: dto.description,
+    effectiveFrom: dto.effectiveFrom,
+    newEffectiveTo: dto.newEffectiveTo,
+    newPaymentTerms: dto.newPaymentTerms,
+    status: parseContractStatus(dto.status, dto.statusName),
+    createdAt: dto.createdAt,
+    updatedAt: dto.updatedAt,
+  };
+}

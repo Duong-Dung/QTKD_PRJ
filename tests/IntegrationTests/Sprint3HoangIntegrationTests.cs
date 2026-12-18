@@ -8,7 +8,6 @@ using Microsoft.Extensions.Options;
 using Qtkd.Api.Persistence;
 using Qtkd.Modules.Contracts.Entities;
 using Qtkd.Modules.Contracts.Persistence;
-using Qtkd.Modules.Customers.Entities;
 using Qtkd.Modules.Customers.Persistence;
 using Qtkd.Modules.Identity.Configuration;
 using Qtkd.Modules.Identity.Constants;
@@ -16,8 +15,8 @@ using Qtkd.Modules.Identity.Entities;
 using Qtkd.Modules.Identity.Services;
 using Qtkd.Modules.Payments.DTOs;
 using Qtkd.Modules.Pricing.DTOs;
-using Qtkd.Modules.Pricing.Persistence;
 using Qtkd.Modules.Production.DTOs;
+using Qtkd.Modules.Workflow.Services;
 
 namespace Qtkd.IntegrationTests;
 
@@ -38,9 +37,6 @@ public class Sprint3HoangIntegrationTests : IClassFixture<QtkdWebApplicationFact
         using var scope = _factory.Services.CreateScope();
         var qtkdDb = scope.ServiceProvider.GetRequiredService<QtkdDbContext>();
         await QtkdDataSeeder.SeedAsync(qtkdDb);
-
-        var pricingDb = scope.ServiceProvider.GetRequiredService<PricingDbContext>();
-        await PricingDbSeeder.SeedAsync(pricingDb);
 
         var contractsDb = scope.ServiceProvider.GetRequiredService<ContractsDbContext>();
         var customersDb = scope.ServiceProvider.GetRequiredService<CustomersDbContext>();
@@ -106,10 +102,10 @@ public class Sprint3HoangIntegrationTests : IClassFixture<QtkdWebApplicationFact
             contractId,
             null,
             "Bảng giá cảng 2026",
-            "Dịch vụ cảng",
+            "PORT_HANDLING",
             new DateOnly(2026, 1, 1),
             new DateOnly(2026, 12, 31),
-            [new PriceItemRequest("CONT", "container", 500_000m)]));
+            [new PriceItemRequest("BX_CONT_20", "Container", 850_000m)]));
         Assert.Equal(HttpStatusCode.Created, createPriceRes.StatusCode);
         var priceList = await createPriceRes.Content.ReadFromJsonAsync<PriceListDto>(JsonOptions);
         Assert.NotNull(priceList);
@@ -200,9 +196,11 @@ public class Sprint3HoangIntegrationTests : IClassFixture<QtkdWebApplicationFact
         var blockedCancelRes = await _client.PostAsJsonAsync($"/api/v1/payments/{pay2.Id}/cancel", new CancelPaymentStatementRequest("Hủy sau submit"));
         Assert.Equal(HttpStatusCode.Conflict, blockedCancelRes.StatusCode);
 
-        // Workflow timeline has 2 steps
-        var timeline = await _client.GetFromJsonAsync<WorkflowTimelineDto>($"/api/v1/workflow/timeline?entityType=PaymentStatement&entityId={pay2.Id}", JsonOptions);
+        // Workflow timeline has 2 steps (Quản lý Kế toán -> Ban Giám đốc)
+        var timeline = await _client.GetFromJsonAsync<WorkflowTimelineDto>($"/api/v1/workflow/PaymentStatement/{pay2.Id}/timeline", JsonOptions);
         Assert.NotNull(timeline);
-        Assert.Equal(2, timeline!.Steps.Count);
+        Assert.Equal("Running", timeline!.InstanceStatus);
+        Assert.Single(timeline.InProgressSteps);
+        Assert.Single(timeline.RemainingSteps);
     }
 }

@@ -52,6 +52,24 @@ public class GlobalExceptionHandler : IExceptionHandler
                 _logger.LogWarning(exception, "Dữ liệu yêu cầu không hợp lệ tại {Path}. TraceId: {TraceId}", httpContext.Request.Path, traceId);
                 break;
 
+            case UnprocessableEntityException unprocEx:
+                httpContext.Response.StatusCode = StatusCodes.Status422UnprocessableEntity;
+                problemDetails.Status = StatusCodes.Status422UnprocessableEntity;
+                problemDetails.Title = unprocEx.Title;
+                problemDetails.Detail = unprocEx.Message;
+                problemDetails.Type = "https://datatracker.ietf.org/doc/html/rfc9110#section-15.5.21";
+                if (unprocEx.Reasons.Count > 0)
+                {
+                    problemDetails.Extensions["missingConditions"] = unprocEx.Reasons;
+                }
+                if (unprocEx.Errors.Count > 0)
+                {
+                    problemDetails.Extensions["errors"] = unprocEx.Errors;
+                }
+                _logger.LogWarning(exception, "Yêu cầu vi phạm điều kiện nghiệp vụ [422] tại {Path}: {Message}. TraceId: {TraceId}",
+                    httpContext.Request.Path, unprocEx.Message, traceId);
+                break;
+
             case AppException appEx:
                 httpContext.Response.StatusCode = (int)appEx.StatusCode;
                 problemDetails.Status = (int)appEx.StatusCode;

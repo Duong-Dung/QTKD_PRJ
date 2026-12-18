@@ -1,7 +1,9 @@
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Qtkd.Modules.Customers.Entities;
+using Qtkd.Modules.Contracts.Entities;
 using Qtkd.Modules.Identity.Entities;
+using Qtkd.Modules.Pricing.Entities;
 using Qtkd.Modules.Workflow.Entities;
 
 namespace Qtkd.Api.Persistence;
@@ -34,6 +36,7 @@ public static class QtkdDataSeeder
         public static readonly Guid UserAdmin = Guid.Parse("019318a0-0100-7000-8000-000000000100");
         public static readonly Guid UserGiamDoc = Guid.Parse("019318a0-0200-7000-8000-000000000200");
         public static readonly Guid UserTpKinhDoanh = Guid.Parse("019318a0-0300-7000-8000-000000000300");
+        public static readonly Guid UserTpKinhDoanh2 = Guid.Parse("019318a0-0301-7000-8000-000000000301");
         public static readonly Guid UserNvKinhDoanh = Guid.Parse("019318a0-0400-7000-8000-000000000400");
         public static readonly Guid UserTpPhapChe = Guid.Parse("019318a0-0500-7000-8000-000000000500");
         public static readonly Guid UserTpKetoan = Guid.Parse("019318a0-0600-7000-8000-000000000600");
@@ -43,13 +46,43 @@ public static class QtkdDataSeeder
         public static readonly Guid CustomerBienDong = Guid.Parse("019318a0-0800-7000-8000-000000000800");
         public static readonly Guid CustomerNamA = Guid.Parse("019318a0-0801-7000-8000-000000000801");
 
-        // Workflow mẫu (Sample Workflow)
+        // Workflow mẫu (Sample Workflow - TASK-42: Kinh doanh (quản lý) -> Pháp chế -> Ban Giám đốc)
         public static readonly Guid WorkflowContractApproval = Guid.Parse("019318a0-0900-7000-8000-000000000900");
+        public static readonly Guid WorkflowStepKinhDoanhReview = Guid.Parse("019318a0-0903-7000-8000-000000000903");
         public static readonly Guid WorkflowStepPhapCheReview = Guid.Parse("019318a0-0901-7000-8000-000000000901");
         public static readonly Guid WorkflowStepGiamDocApprove = Guid.Parse("019318a0-0902-7000-8000-000000000902");
+        public static readonly Guid WorkflowAddendumApproval = Guid.Parse("019318a0-0910-7000-8000-000000000910");
+        public static readonly Guid WorkflowAddendumStepPhapCheReview = Guid.Parse("019318a0-0911-7000-8000-000000000911");
+        public static readonly Guid WorkflowAddendumStepGiamDocApprove = Guid.Parse("019318a0-0912-7000-8000-000000000912");
         public static readonly Guid WorkflowPaymentApproval = Guid.Parse("019318a0-0920-7000-8000-000000000920");
         public static readonly Guid WorkflowPaymentStepKeToanReview = Guid.Parse("019318a0-0921-7000-8000-000000000921");
         public static readonly Guid WorkflowPaymentStepGiamDocApprove = Guid.Parse("019318a0-0922-7000-8000-000000000922");
+
+        // Đơn vị tính chuẩn (Units of Measure - TASK-68)
+        public static readonly Guid UomContainer = Guid.Parse("019318a0-0a01-7000-8000-000000000a01");
+        public static readonly Guid UomTon = Guid.Parse("019318a0-0a02-7000-8000-000000000a02");
+        public static readonly Guid UomTrip = Guid.Parse("019318a0-0a03-7000-8000-000000000a03");
+        public static readonly Guid UomStorageDay = Guid.Parse("019318a0-0a04-7000-8000-000000000a04");
+        public static readonly Guid UomDocument = Guid.Parse("019318a0-0a05-7000-8000-000000000a05");
+
+        // Nhóm / loại dịch vụ (Service Categories - TASK-68)
+        public static readonly Guid ServiceCategoryPortHandling = Guid.Parse("019318a0-0b01-7000-8000-000000000b01");
+        public static readonly Guid ServiceCategoryTransport = Guid.Parse("019318a0-0b02-7000-8000-000000000b02");
+        public static readonly Guid ServiceCategoryWarehouse = Guid.Parse("019318a0-0b03-7000-8000-000000000b03");
+        public static readonly Guid ServiceCategoryCustoms = Guid.Parse("019318a0-0b04-7000-8000-000000000b04");
+        public static readonly Guid ServiceCategoryIntegrated = Guid.Parse("019318a0-0b05-7000-8000-000000000b05");
+
+        // Danh mục dịch vụ chuẩn (Service Catalog Items - TASK-68)
+        public static readonly Guid ServiceBxCont20 = Guid.Parse("019318a0-0c01-7000-8000-000000000c01");
+        public static readonly Guid ServiceBxCont40 = Guid.Parse("019318a0-0c02-7000-8000-000000000c02");
+        public static readonly Guid ServiceVcCont20 = Guid.Parse("019318a0-0c03-7000-8000-000000000c03");
+        public static readonly Guid ServiceVcCont40 = Guid.Parse("019318a0-0c04-7000-8000-000000000c04");
+        public static readonly Guid ServiceVcHangRoi = Guid.Parse("019318a0-0c05-7000-8000-000000000c05");
+        public static readonly Guid ServiceLuuKhoNgay = Guid.Parse("019318a0-0c06-7000-8000-000000000c06");
+        public static readonly Guid ServiceThuTucHq = Guid.Parse("019318a0-0c07-7000-8000-000000000c07");
+
+        // Bảng giá mẫu chuẩn theo nhóm dịch vụ (TASK-68)
+        public static readonly Guid SamplePriceListPort = Guid.Parse("019318a0-0d01-7000-8000-000000000d01");
     }
 
     public const string DefaultPassword = "Password123!";
@@ -65,6 +98,7 @@ public static class QtkdDataSeeder
         await SeedUsersAsync(context);
         await SeedCustomersAsync(context);
         await SeedWorkflowDefinitionsAsync(context);
+        await SeedPricingCatalogAsync(context);
     }
 
     // =========================================================================
@@ -275,6 +309,18 @@ public static class QtkdDataSeeder
             (
                 new User
                 {
+                    Id = Ids.UserTpKinhDoanh2,
+                    Username = "tp_kinhdoanh_2",
+                    FullName = "Đặng Quản Lý Kinh Doanh 2",
+                    Email = "manager2.kd@qtkd.com",
+                    Phone = "0903000008",
+                    IsActive = true
+                },
+                "MANAGER", "KD"
+            ),
+            (
+                new User
+                {
                     Id = Ids.UserNvKinhDoanh,
                     Username = "nv_kinhdoanh",
                     FullName = "Phạm Nhân Viên KD",
@@ -428,7 +474,8 @@ public static class QtkdDataSeeder
     }
 
     // =========================================================================
-    // 7. Seed Quy trình phê duyệt mẫu (Workflow Definition & Steps)
+    // 7. Seed Quy trình phê duyệt mẫu cho Hợp đồng (TASK-14 & TASK-42)
+    //    Luồng chuẩn: Kinh doanh (quản lý) -> Pháp chế -> Ban Giám đốc
     // =========================================================================
     private static async Task SeedWorkflowDefinitionsAsync(QtkdDbContext context)
     {
@@ -437,30 +484,126 @@ public static class QtkdDataSeeder
 
         var managerRoleId = rolesMap.TryGetValue("MANAGER", out var mId) ? mId : (Guid?)null;
         var directorRoleId = rolesMap.TryGetValue("DIRECTOR", out var dId) ? dId : (Guid?)null;
+        var kinhDoanhDeptId = deptsMap.TryGetValue("KD", out var kdId) ? kdId : (Guid?)null;
         var phapCheDeptId = deptsMap.TryGetValue("PC", out var pcId) ? pcId : (Guid?)null;
         var keToanDeptId = deptsMap.TryGetValue("TCKT", out var tcktId) ? tcktId : (Guid?)null;
         var banGiamDocDeptId = deptsMap.TryGetValue("BGD", out var bgdId) ? bgdId : (Guid?)null;
 
-        var contractExists = await context.WorkflowDefinitions
-            .AnyAsync(w => w.Code == "CONTRACT_APPROVAL" && w.Version == 1);
+        var existingWorkflow = await context.WorkflowDefinitions
+            .Include(w => w.Steps)
+            .FirstOrDefaultAsync(w => w.Code == "CONTRACT_APPROVAL" && w.Version == 1);
 
-        if (!contractExists)
+        if (existingWorkflow is null)
         {
-            var workflow = new WorkflowDefinition
+            var hasActiveContractWorkflow = await context.WorkflowDefinitions
+                .AnyAsync(w => w.EntityType == WorkflowEntityType.Contract && w.IsActive);
+
+            if (!hasActiveContractWorkflow)
             {
-                Id = Ids.WorkflowContractApproval,
-                Code = "CONTRACT_APPROVAL",
-                EntityType = WorkflowEntityType.Contract,
-                Name = "Quy trình phê duyệt hợp đồng dịch vụ logistics",
+                var workflow = new WorkflowDefinition
+                {
+                    Id = Ids.WorkflowContractApproval,
+                    Code = "CONTRACT_APPROVAL",
+                    EntityType = WorkflowEntityType.Contract,
+                    Name = "Quy trình phê duyệt hợp đồng dịch vụ logistics",
+                    Version = 1,
+                    IsActive = true,
+                    Steps = new List<WorkflowStepDefinition>
+                    {
+                        new()
+                        {
+                            Id = Ids.WorkflowStepKinhDoanhReview,
+                            StepOrder = 1,
+                            Name = "Quản lý Kinh doanh rà soát & duyệt cấp phòng",
+                            AssigneeType = AssigneeType.RoleInDepartment,
+                            AssigneeRoleId = managerRoleId,
+                            AssigneeDepartmentId = kinhDoanhDeptId,
+                            OnReject = OnRejectAction.RevisionRequested
+                        },
+                        new()
+                        {
+                            Id = Ids.WorkflowStepPhapCheReview,
+                            StepOrder = 2,
+                            Name = "Pháp chế rà soát hồ sơ & pháp lý",
+                            AssigneeType = AssigneeType.RoleInDepartment,
+                            AssigneeRoleId = managerRoleId,
+                            AssigneeDepartmentId = phapCheDeptId,
+                            OnReject = OnRejectAction.RevisionRequested
+                        },
+                        new()
+                        {
+                            Id = Ids.WorkflowStepGiamDocApprove,
+                            StepOrder = 3,
+                            Name = "Ban Giám đốc phê duyệt hợp đồng",
+                            AssigneeType = AssigneeType.RoleInDepartment,
+                            AssigneeRoleId = directorRoleId,
+                            AssigneeDepartmentId = banGiamDocDeptId,
+                            OnReject = OnRejectAction.Rejected
+                        }
+                    }
+                };
+
+                await context.WorkflowDefinitions.AddAsync(workflow);
+                await context.SaveChangesAsync();
+            }
+        }
+        else
+        {
+            // Nâng cấp idempotent nếu DB đã có bản 2 bước từ Sprint 1 -> chuyển sang đủ 3 bước chuẩn Sprint 2
+            // Thực hiện dịch StepOrder theo thứ tự giảm dần để không vi phạm uq_workflow_step_definitions_definition_id_step_order
+            var giamDocStep = existingWorkflow.Steps.FirstOrDefault(s => s.Id == Ids.WorkflowStepGiamDocApprove);
+            if (giamDocStep is not null && giamDocStep.StepOrder != 3)
+            {
+                giamDocStep.StepOrder = 3;
+                await context.SaveChangesAsync();
+            }
+
+            var phapCheStep = existingWorkflow.Steps.FirstOrDefault(s => s.Id == Ids.WorkflowStepPhapCheReview);
+            if (phapCheStep is not null && phapCheStep.StepOrder != 2)
+            {
+                phapCheStep.StepOrder = 2;
+                await context.SaveChangesAsync();
+            }
+
+            var kinhDoanhStep = existingWorkflow.Steps.FirstOrDefault(s => s.Id == Ids.WorkflowStepKinhDoanhReview);
+            if (kinhDoanhStep is null)
+            {
+                await context.WorkflowStepDefinitions.AddAsync(new WorkflowStepDefinition
+                {
+                    Id = Ids.WorkflowStepKinhDoanhReview,
+                    DefinitionId = existingWorkflow.Id,
+                    StepOrder = 1,
+                    Name = "Quản lý Kinh doanh rà soát & duyệt cấp phòng",
+                    AssigneeType = AssigneeType.RoleInDepartment,
+                    AssigneeRoleId = managerRoleId,
+                    AssigneeDepartmentId = kinhDoanhDeptId,
+                    OnReject = OnRejectAction.RevisionRequested
+                });
+                await context.SaveChangesAsync();
+            }
+        }
+
+        var hasAddendumWorkflow = await context.WorkflowDefinitions
+            .AnyAsync(w => (w.Code == "ADDENDUM_APPROVAL" && w.Version == 1)
+                           || (w.EntityType == WorkflowEntityType.Addendum && w.IsActive));
+
+        if (!hasAddendumWorkflow)
+        {
+            var addendumWorkflow = new WorkflowDefinition
+            {
+                Id = Ids.WorkflowAddendumApproval,
+                Code = "ADDENDUM_APPROVAL",
+                EntityType = WorkflowEntityType.Addendum,
+                Name = "Quy trình phê duyệt phụ lục hợp đồng",
                 Version = 1,
                 IsActive = true,
                 Steps = new List<WorkflowStepDefinition>
                 {
                     new()
                     {
-                        Id = Ids.WorkflowStepPhapCheReview,
+                        Id = Ids.WorkflowAddendumStepPhapCheReview,
                         StepOrder = 1,
-                        Name = "Pháp chế rà soát hồ sơ & pháp lý",
+                        Name = "Pháp chế rà soát phụ lục hợp đồng",
                         AssigneeType = AssigneeType.RoleInDepartment,
                         AssigneeRoleId = managerRoleId,
                         AssigneeDepartmentId = phapCheDeptId,
@@ -468,9 +611,9 @@ public static class QtkdDataSeeder
                     },
                     new()
                     {
-                        Id = Ids.WorkflowStepGiamDocApprove,
+                        Id = Ids.WorkflowAddendumStepGiamDocApprove,
                         StepOrder = 2,
-                        Name = "Ban Giám đốc phê duyệt hợp đồng",
+                        Name = "Ban Giám đốc phê duyệt phụ lục",
                         AssigneeType = AssigneeType.RoleInDepartment,
                         AssigneeRoleId = directorRoleId,
                         AssigneeDepartmentId = banGiamDocDeptId,
@@ -479,13 +622,15 @@ public static class QtkdDataSeeder
                 }
             };
 
-            await context.WorkflowDefinitions.AddAsync(workflow);
+            await context.WorkflowDefinitions.AddAsync(addendumWorkflow);
+            await context.SaveChangesAsync();
         }
 
-        var paymentExists = await context.WorkflowDefinitions
-            .AnyAsync(w => w.Code == "PAYMENT_STATEMENT_APPROVAL" && w.Version == 1);
+        var hasPaymentWorkflow = await context.WorkflowDefinitions
+            .AnyAsync(w => (w.Code == "PAYMENT_STATEMENT_APPROVAL" && w.Version == 1)
+                           || (w.EntityType == WorkflowEntityType.PaymentStatement && w.IsActive));
 
-        if (!paymentExists)
+        if (!hasPaymentWorkflow)
         {
             var paymentWorkflow = new WorkflowDefinition
             {
@@ -521,8 +666,218 @@ public static class QtkdDataSeeder
             };
 
             await context.WorkflowDefinitions.AddAsync(paymentWorkflow);
+            await context.SaveChangesAsync();
+        }
+    }
+
+    // =========================================================================
+    // 8. Seed Danh mục Đơn vị tính, Nhóm dịch vụ, Dịch vụ chuẩn & Bảng giá mẫu (TASK-68)
+    // =========================================================================
+    private static async Task SeedPricingCatalogAsync(QtkdDbContext context)
+    {
+        var existingUoms = await context.UnitsOfMeasure.ToDictionaryAsync(u => u.Code, u => u.Id);
+        var uomsToAdd = new List<UnitOfMeasure>
+        {
+            new() { Id = Ids.UomContainer, Code = "CONTAINER", Name = "Container", Symbol = "cont", Description = "Đơn vị tính theo container tiêu chuẩn 20ft/40ft", IsActive = true },
+            new() { Id = Ids.UomTon, Code = "TON", Name = "Tấn", Symbol = "tấn", Description = "Đơn vị tính theo khối lượng hàng rời/tổng hợp", IsActive = true },
+            new() { Id = Ids.UomTrip, Code = "TRIP", Name = "Chuyến", Symbol = "chuyến", Description = "Đơn vị tính theo lượt vận chuyển đầu kéo/xe tải", IsActive = true },
+            new() { Id = Ids.UomStorageDay, Code = "STORAGE_DAY", Name = "Ngày lưu kho", Symbol = "ngày", Description = "Đơn vị tính phí lưu bãi/lưu kho theo ngày", IsActive = true },
+            new() { Id = Ids.UomDocument, Code = "DOCUMENT", Name = "Bộ chứng từ", Symbol = "bộ", Description = "Đơn vị tính cho dịch vụ khai báo hải quan & chứng từ", IsActive = true }
+        }.Where(u => !existingUoms.ContainsKey(u.Code)).ToList();
+
+        if (uomsToAdd.Count > 0)
+        {
+            await context.UnitsOfMeasure.AddRangeAsync(uomsToAdd);
+            await context.SaveChangesAsync();
+            foreach (var u in uomsToAdd) existingUoms[u.Code] = u.Id;
         }
 
-        await context.SaveChangesAsync();
+        var existingCategories = await context.ServiceCategories.ToDictionaryAsync(c => c.Code, c => c.Id);
+        var categoriesToAdd = new List<ServiceCategory>
+        {
+            new() { Id = Ids.ServiceCategoryPortHandling, Code = "PORT_HANDLING", Name = "Bốc xếp & Khai thác cảng", Description = "Dịch vụ nâng hạ, bốc xếp container và hàng hóa tại cầu bến", DisplayOrder = 1, IsActive = true },
+            new() { Id = Ids.ServiceCategoryTransport, Code = "TRANSPORT", Name = "Vận chuyển đường bộ & Container", Description = "Vận tải container và hàng rời từ cảng đến kho khách hàng", DisplayOrder = 2, IsActive = true },
+            new() { Id = Ids.ServiceCategoryWarehouse, Code = "WAREHOUSE", Name = "Kho bãi & Lưu kho ICD", Description = "Dịch vụ lưu kho, lưu bãi container và phân phối hàng", DisplayOrder = 3, IsActive = true },
+            new() { Id = Ids.ServiceCategoryCustoms, Code = "CUSTOMS", Name = "Thủ tục Hải quan & Chứng từ", Description = "Khai báo hải quan, kiểm hóa và xử lý chứng từ xuất nhập khẩu", DisplayOrder = 4, IsActive = true },
+            new() { Id = Ids.ServiceCategoryIntegrated, Code = "INTEGRATED", Name = "Dịch vụ Logistics trọn gói", Description = "Chuỗi dịch vụ cảng, vận tải, kho bãi và thông quan tích hợp", DisplayOrder = 5, IsActive = true }
+        }.Where(c => !existingCategories.ContainsKey(c.Code)).ToList();
+
+        if (categoriesToAdd.Count > 0)
+        {
+            await context.ServiceCategories.AddRangeAsync(categoriesToAdd);
+            await context.SaveChangesAsync();
+            foreach (var c in categoriesToAdd) existingCategories[c.Code] = c.Id;
+        }
+
+        var existingServiceCodes = await context.ServiceCatalogItems.Select(s => s.Code).ToListAsync();
+        var servicesToAdd = new List<ServiceCatalogItem>
+        {
+            new()
+            {
+                Id = Ids.ServiceBxCont20,
+                Code = "BX_CONT_20",
+                Name = "Bốc xếp container 20ft tại cảng",
+                ServiceCategoryId = existingCategories["PORT_HANDLING"],
+                UnitOfMeasureId = existingUoms["CONTAINER"],
+                DefaultUnit = "container",
+                DefaultUnitPrice = 850_000m,
+                VatRate = 0.10m,
+                IsRequiredForBilling = true,
+                Description = "Nâng hạ, bốc xếp container 20ft hàng khô tiêu chuẩn",
+                IsActive = true
+            },
+            new()
+            {
+                Id = Ids.ServiceBxCont40,
+                Code = "BX_CONT_40",
+                Name = "Bốc xếp container 40ft tại cảng",
+                ServiceCategoryId = existingCategories["PORT_HANDLING"],
+                UnitOfMeasureId = existingUoms["CONTAINER"],
+                DefaultUnit = "container",
+                DefaultUnitPrice = 1_250_000m,
+                VatRate = 0.10m,
+                IsRequiredForBilling = false,
+                Description = "Nâng hạ, bốc xếp container 40ft hàng khô tiêu chuẩn",
+                IsActive = true
+            },
+            new()
+            {
+                Id = Ids.ServiceVcCont20,
+                Code = "VC_CONT_20",
+                Name = "Vận chuyển container 20ft nội địa",
+                ServiceCategoryId = existingCategories["TRANSPORT"],
+                UnitOfMeasureId = existingUoms["TRIP"],
+                DefaultUnit = "chuyến",
+                DefaultUnitPrice = 2_800_000m,
+                VatRate = 0.10m,
+                IsRequiredForBilling = false,
+                Description = "Vận chuyển đầu kéo container 20ft tuyến cảng - KCN",
+                IsActive = true
+            },
+            new()
+            {
+                Id = Ids.ServiceVcCont40,
+                Code = "VC_CONT_40",
+                Name = "Vận chuyển container 40ft nội địa",
+                ServiceCategoryId = existingCategories["TRANSPORT"],
+                UnitOfMeasureId = existingUoms["TRIP"],
+                DefaultUnit = "chuyến",
+                DefaultUnitPrice = 3_600_000m,
+                VatRate = 0.10m,
+                IsRequiredForBilling = false,
+                Description = "Vận chuyển đầu kéo container 40ft tuyến cảng - KCN",
+                IsActive = true
+            },
+            new()
+            {
+                Id = Ids.ServiceVcHangRoi,
+                Code = "VC_HANG_ROI",
+                Name = "Vận chuyển & giao nhận hàng rời",
+                ServiceCategoryId = existingCategories["TRANSPORT"],
+                UnitOfMeasureId = existingUoms["TON"],
+                DefaultUnit = "tấn",
+                DefaultUnitPrice = 320_000m,
+                VatRate = 0.10m,
+                IsRequiredForBilling = false,
+                Description = "Vận chuyển hàng rời, hàng đóng bao tính theo tấn",
+                IsActive = true
+            },
+            new()
+            {
+                Id = Ids.ServiceLuuKhoNgay,
+                Code = "LUU_KHO_NGAY",
+                Name = "Lưu kho bãi ICD theo ngày",
+                ServiceCategoryId = existingCategories["WAREHOUSE"],
+                UnitOfMeasureId = existingUoms["STORAGE_DAY"],
+                DefaultUnit = "ngày lưu kho",
+                DefaultUnitPrice = 180_000m,
+                VatRate = 0.10m,
+                IsRequiredForBilling = false,
+                Description = "Phí lưu bãi container / lưu kho ngoài thời gian miễn phí",
+                IsActive = true
+            },
+            new()
+            {
+                Id = Ids.ServiceThuTucHq,
+                Code = "THU_TUC_HQ",
+                Name = "Khai báo & thông quan hải quan",
+                ServiceCategoryId = existingCategories["CUSTOMS"],
+                UnitOfMeasureId = existingUoms["DOCUMENT"],
+                DefaultUnit = "bộ chứng từ",
+                DefaultUnitPrice = 950_000m,
+                VatRate = 0.10m,
+                IsRequiredForBilling = false,
+                Description = "Dịch vụ mở tờ khai, kiểm hóa và hoàn tất thông quan",
+                IsActive = true
+            }
+        }.Where(s => !existingServiceCodes.Contains(s.Code)).ToList();
+
+        if (servicesToAdd.Count > 0)
+        {
+            await context.ServiceCatalogItems.AddRangeAsync(servicesToAdd);
+            await context.SaveChangesAsync();
+        }
+
+        var hasSamplePriceList = await context.PriceLists
+            .AnyAsync(p => p.Code == "BG-2026-0001" && p.Version == 1);
+
+        var sampleContract = await context.Contracts.AsNoTracking()
+            .OrderBy(c => c.Code)
+            .Select(c => new { c.Id, c.CustomerId })
+            .FirstOrDefaultAsync();
+
+        // A price list is always contract-scoped. On an empty installation, catalog data
+        // is still seeded; the sample price list is added on a later startup once a contract exists.
+        if (!hasSamplePriceList && sampleContract is not null)
+        {
+            var samplePriceList = new PriceList
+            {
+                Id = Ids.SamplePriceListPort,
+                Code = "BG-2026-0001",
+                Name = "Bảng giá chuẩn dịch vụ Khai thác & Bốc xếp cảng 2026",
+                Scope = PriceListScope.Contract,
+                ContractId = sampleContract.Id,
+                CustomerId = sampleContract.CustomerId,
+                ServiceCategoryId = existingCategories["PORT_HANDLING"],
+                ServiceCategory = "PORT_HANDLING",
+                ValidFrom = new DateOnly(2026, 1, 1),
+                ValidTo = new DateOnly(2026, 12, 31),
+                Currency = "VND",
+                Version = 1,
+                Status = PriceListStatus.Effective,
+                IsUsed = false,
+                Description = "Bảng giá khung áp dụng mặc định cho nhóm dịch vụ bốc xếp & khai thác cảng năm 2026",
+                Items = new List<PriceItem>
+                {
+                    new()
+                    {
+                        Id = Guid.Parse("019318a0-0e01-7000-8000-000000000e01"),
+                        ServiceCatalogItemId = Ids.ServiceBxCont20,
+                        UnitOfMeasureId = existingUoms["CONTAINER"],
+                        ServiceCode = "BX_CONT_20",
+                        ServiceName = "Bốc xếp container 20ft tại cảng",
+                        Unit = "container",
+                        UnitPrice = 850_000m,
+                        VatRate = 0.10m,
+                        Note = "Đơn giá tiêu chuẩn cầu bến 20ft"
+                    },
+                    new()
+                    {
+                        Id = Guid.Parse("019318a0-0e02-7000-8000-000000000e02"),
+                        ServiceCatalogItemId = Ids.ServiceBxCont40,
+                        UnitOfMeasureId = existingUoms["CONTAINER"],
+                        ServiceCode = "BX_CONT_40",
+                        ServiceName = "Bốc xếp container 40ft tại cảng",
+                        Unit = "container",
+                        UnitPrice = 1_250_000m,
+                        VatRate = 0.10m,
+                        Note = "Đơn giá tiêu chuẩn cầu bến 40ft"
+                    }
+                }
+            };
+
+            await context.PriceLists.AddAsync(samplePriceList);
+            await context.SaveChangesAsync();
+        }
     }
 }

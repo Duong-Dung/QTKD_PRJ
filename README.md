@@ -98,7 +98,20 @@ Tất cả 5 thành viên nhóm (**Hảo, Huy, Hoàng, Hiệu, Dũng**) cần th
 - [Docker Desktop](https://www.docker.com/products/docker-desktop/) đã được cài đặt và đang chạy.
 - [Git](https://git-scm.com/).
 
-### 5.2. Bước 1: Khởi chạy hạ tầng qua Docker Compose (PostgreSQL, RabbitMQ, pgAdmin)
+### 5.2. Bước 1: Chạy hệ thống bằng Docker Compose
+
+Dự án hỗ trợ **2 chế độ chạy** tùy theo nhu cầu:
+
+#### Cách A: Chạy nhanh toàn bộ Backend + Hạ tầng (Phù hợp khi clone sạch / demo / chạy thử)
+Chỉ cần có **Docker Desktop**, tại thư mục gốc dự án chạy:
+```bash
+docker compose up -d --build
+```
+Lệnh này sẽ tự động build & khởi chạy 4 container: `postgres`, `rabbitmq`, `pgadmin` và `api` (lắng nghe tại `http://localhost:5210`, tự động chạy EF Core Migration và Seed dữ liệu mẫu).
+- Kiểm tra API đã sẵn sàng: [http://localhost:5210/health](http://localhost:5210/health) (`Healthy`)
+- Mở Swagger UI: [http://localhost:5210/swagger](http://localhost:5210/swagger)
+
+#### Cách B: Chỉ chạy hạ tầng Docker (Khi lập trình & debug Backend bằng `dotnet run`)
 Tại thư mục gốc dự án `QTKD_PRJ`, chạy một trong các lệnh sau:
 
 - **Trên Windows PowerShell**:
@@ -117,7 +130,7 @@ Tại thư mục gốc dự án `QTKD_PRJ`, chạy một trong các lệnh sau:
   # Hoặc: docker compose up -d postgres rabbitmq pgadmin
   ```
 
-> ⚠️ **Lưu ý quan trọng**: Khi lập trình và debug cục bộ, **chỉ khởi chạy 3 dịch vụ nền** (`postgres`, `rabbitmq`, `pgadmin`). Không chạy container `api` để tránh xung đột cổng `5210` khi bạn gõ `dotnet run` ở Bước 3.
+> ⚠️ **Lưu ý quan trọng**: Nếu chạy Backend bằng `dotnet run` ngoài máy, **chỉ khởi chạy 3 dịch vụ nền** (`postgres`, `rabbitmq`, `pgadmin`) để tránh xung đột cổng `5210` với container `api`.
 
 #### 📌 Hướng dẫn truy cập và quản lý Database qua pgAdmin 4 (Web UI):
 1. **Truy cập:** Mở trình duyệt vào [http://localhost:5050](http://localhost:5050) (Hệ thống đã cấu hình tự động đăng nhập, không cần nhập Email/Password).
@@ -147,15 +160,30 @@ Tại thư mục gốc dự án `QTKD_PRJ`, chạy một trong các lệnh sau:
 ---
 
 ### 5.3. Bước 2: Chạy kiểm thử tự động (Unit Tests & Integration Tests)
-Kiểm tra tính toàn vẹn của mã nguồn trên máy bạn bằng lệnh:
-```bash
-dotnet test QtkdSolution.sln
-```
-*Kết quả kỳ vọng:* Toàn bộ các bộ kiểm thử `Qtkd.UnitTests` và `Qtkd.IntegrationTests` đều vượt qua 100% (**Passed**).
+- **Chạy Unit Tests** (chạy nhanh bằng InMemory DB, không cần Docker):
+  ```bash
+  dotnet test tests/UnitTests/Qtkd.UnitTests.csproj
+  ```
+- **Chạy Integration Tests** (bao gồm bộ Testcontainers PostgreSQL cho `TASK-49` — yêu cầu Docker Desktop đang chạy):
+  ```bash
+  dotnet test tests/IntegrationTests/Qtkd.IntegrationTests.csproj
+  ```
+- **Chạy toàn bộ Unit Test + Integration Test trên Solution**:
+  ```bash
+  dotnet test QtkdSolution.sln
+  ```
+- **Kiểm tra Frontend TypeCheck & Build**:
+  ```bash
+  cd src/Web
+  npm ci
+  npm run build
+  ```
 
 ---
 
 ### 5.4. Bước 3: Khởi chạy Backend Web API (.NET Modular Monolith)
+*(Bỏ qua bước này nếu bạn đã chạy Cách A `docker compose up -d --build` ở Bước 1)*
+
 Khởi chạy máy chủ API:
 ```bash
 dotnet run --project src/Api/Qtkd.Api.csproj --launch-profile http
@@ -166,8 +194,23 @@ Mở trình duyệt truy cập:
 - **Health Check Endpoint**: [http://localhost:5210/health](http://localhost:5210/health) (Trả về `Healthy`)
 - **System Status Endpoint**: [http://localhost:5210/api/v1/system/status](http://localhost:5210/api/v1/system/status)
 
-### Chạy Frontend React
+#### 🔐 Danh sách Tài khoản Mẫu theo Vai trò (Seed tự động trong môi trường `Development`)
+Tất cả tài khoản mẫu dùng chung mật khẩu mặc định: **`Password123!`** (băm bằng BCrypt).
 
+| Tên đăng nhập (`Username`) | Vai trò (`Role`) | Phòng ban | Họ tên hiển thị | Quyền / Mục đích thử nghiệm |
+| :--- | :--- | :--- | :--- | :--- |
+| `admin` | `ADMIN` | Quản trị hệ thống (`QT`) | Nguyễn Quản Trị | Quản trị người dùng (`users.manage`), cấu hình quy trình duyệt (`workflow.configure`) |
+| `giamdoc` | `DIRECTOR` | Ban Giám đốc (`BGD`) | Trần Giám Đốc | Duyệt bước cuối quy trình hợp đồng / phụ lục (`workflow.approve`) |
+| `tp_kinhdoanh` | `MANAGER` | Kinh doanh (`KD`) | Lê Trưởng Kinh Doanh | Duyệt bước 1 quy trình hợp đồng; dùng để demo chọn người ít việc nhất (TASK-67) |
+| `tp_kinhdoanh_2` | `MANAGER` | Kinh doanh (`KD`) | Đặng Quản Lý Kinh Doanh 2 | Trưởng phòng KD thứ 2; demo APR-01 (Quản lý A không duyệt được hồ sơ giao Quản lý B) |
+| `tp_phapche` | `MANAGER` | Pháp chế (`PC`) | Hoàng Pháp Chế | Duyệt bước 2 quy trình hợp đồng / bước 1 phụ lục |
+| `tp_ketoan` | `MANAGER` | Tài chính Kế toán (`TCKT`) | Đỗ Kế Toán Trưởng | Quản lý biểu giá, bảng thanh toán (`pricing.manage`, `payment.manage`) |
+| `nv_kinhdoanh` | `STAFF` | Kinh doanh (`KD`) | Phạm Nhân Viên KD | Tạo & sửa khách hàng, soạn hợp đồng / phụ lục, gửi duyệt (`contract.submit`) |
+| `nv_khaithac` | `STAFF` | Khai thác (`KT`) | Vũ Khai Thác | Nhân viên phòng Khai thác; kiểm tra phân quyền sở hữu hồ sơ (`403 Forbidden`) |
+
+### 5.5. Chạy Frontend React & Kiểm tra Clone sạch trên máy khác
+
+#### Chạy Frontend React
 Với Node.js 20.19+ hoặc 22.12+, chạy giao diện trong terminal riêng:
 ```powershell
 cd src\Web
@@ -175,6 +218,17 @@ npm install
 npm run dev
 ```
 Mở [http://localhost:5173](http://localhost:5173). Chi tiết cấu hình và build tại [src/Web/README.md](./src/Web/README.md).
+
+#### Checklist kiểm tra khi Clone sạch trên một máy khác
+```bash
+git clone https://github.com/Duong-Dung/QTKD_PRJ.git
+cd QTKD_PRJ
+docker compose up -d --build
+# Đợi container api khởi động, sau đó kiểm tra:
+curl http://localhost:5210/health
+# Chạy Frontend ở terminal riêng:
+cd src/Web && npm ci && npm run dev
+```
 
 ---
 

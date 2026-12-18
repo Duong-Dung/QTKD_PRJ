@@ -16,7 +16,7 @@ public static class PricingModuleExtensions
             ?? PostgresDbContextOptions.FallbackConnectionString;
 
         services.AddDbContext<PricingDbContext>(options =>
-            PostgresDbContextOptions.Configure(options, connectionString, "pricing"));
+            PostgresDbContextOptions.Configure(options, connectionString, "public"));
 
         services.AddScoped<PricingService>();
         services.AddScoped<IPricingService>(sp => sp.GetRequiredService<PricingService>());

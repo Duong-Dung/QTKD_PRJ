@@ -10,7 +10,7 @@ describe('customerValidation', () => {
   it('accepts valid create payload with 10-digit and 13-digit tax code', () => {
     const valid10 = {
       ...createEmptyCustomerFormValues(),
-      code: 'KH-001',
+      code: '',
       name: 'Công ty Cổ phần Logistics ABC',
       taxCode: '0312345678',
       address: 'Số 10 Mai Chí Thọ, TP. Thủ Đức',
@@ -27,14 +27,13 @@ describe('customerValidation', () => {
   it('rejects missing required fields and invalid formats in create mode', () => {
     const invalid = {
       ...createEmptyCustomerFormValues(),
-      code: 'A!',
       taxCode: '12345',
       contactPhone: 'abc',
       contactEmail: 'not-an-email',
     };
 
     const errors = validateCustomerForm(invalid, 'create');
-    expect(errors.code).toBeDefined();
+    expect(errors.code).toBeUndefined();
     expect(errors.name).toBeDefined();
     expect(errors.taxCode).toBeDefined();
     expect(errors.address).toBeDefined();
@@ -81,8 +80,10 @@ describe('customerValidation', () => {
     expect(conflictCode.fieldErrors.code).toContain('KH-001');
   });
 
-  it('suggests next sequential customer code', () => {
-    expect(suggestNextCustomerCode([])).toBe('KH-001');
-    expect(suggestNextCustomerCode(['KH-001', 'KH-009', 'OTHER-12'])).toBe('KH-010');
+  it('suggests next sequential customer code for the current year', () => {
+    expect(suggestNextCustomerCode([], 2026)).toBe('KH-2026-0001');
+    expect(suggestNextCustomerCode(['KH-2026-0001', 'KH-2026-0009', 'OTHER-12'], 2026)).toBe(
+      'KH-2026-0010'
+    );
   });
 });

@@ -48,7 +48,6 @@ const menu: MenuItem[] = [
     section: "Vận hành",
     icon: "check",
     description: "Theo dõi các bước phê duyệt theo quy trình.",
-    permissions: ["workflow.approve"],
   },
   {
     id: "production",
@@ -72,7 +71,15 @@ const menu: MenuItem[] = [
     section: "Quản trị",
     icon: "userCog",
     description: "Danh sách tài khoản trong hệ thống.",
-    roles: ["ADMIN", "MANAGER"],
+    roles: ["ADMIN"],
+  },
+  {
+    id: "workflows",
+    label: "Cấu hình quy trình",
+    section: "Quản trị",
+    icon: "check",
+    description: "Quản lý các bước và người xử lý của quy trình phê duyệt.",
+    roles: ["ADMIN"],
   },
   {
     id: "audit",

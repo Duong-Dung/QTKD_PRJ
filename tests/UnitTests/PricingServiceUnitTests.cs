@@ -17,7 +17,41 @@ public class PricingServiceUnitTests
             .Options;
 
         var db = new PricingDbContext(options);
-        PricingDbSeeder.SeedAsync(db).GetAwaiter().GetResult();
+
+        var cat = new ServiceCategory
+        {
+            Id = Guid.NewGuid(),
+            Code = "PORT_HANDLING",
+            Name = "Bốc xếp & Khai thác cảng",
+            DisplayOrder = 1,
+            IsActive = true
+        };
+        var uom = new UnitOfMeasure
+        {
+            Id = Guid.NewGuid(),
+            Code = "CONTAINER",
+            Name = "Container",
+            Symbol = "cont",
+            IsActive = true
+        };
+        var svc = new ServiceCatalogItem
+        {
+            Id = Guid.NewGuid(),
+            Code = "BX_CONT_20",
+            Name = "Bốc xếp container 20ft tại cảng",
+            ServiceCategoryId = cat.Id,
+            UnitOfMeasureId = uom.Id,
+            DefaultUnit = "Container",
+            DefaultUnitPrice = 850_000m,
+            VatRate = 0.10m,
+            IsActive = true
+        };
+
+        db.ServiceCategories.Add(cat);
+        db.UnitsOfMeasure.Add(uom);
+        db.ServiceCatalogItems.Add(svc);
+        db.SaveChanges();
+
         return db;
     }
 
@@ -54,10 +88,10 @@ public class PricingServiceUnitTests
             draftContractId,
             null,
             "Bảng giá test",
-            "Dịch vụ cảng",
+            "PORT_HANDLING",
             new DateOnly(2026, 1, 1),
             new DateOnly(2026, 6, 30),
-            [new PriceItemRequest("CONT", "container", 500000m)])));
+            [new PriceItemRequest("BX_CONT_20", "Container", 850_000m)])));
     }
 
     [Fact]
@@ -81,30 +115,30 @@ public class PricingServiceUnitTests
 
         // PRC-02: ValidFrom > ValidTo
         await Assert.ThrowsAsync<ValidationAppException>(() => svc.CreateAsync(new CreatePriceListRequest(
-            contractId, null, "BG lỗi ngày", "Dịch vụ cảng",
+            contractId, null, "BG lỗi ngày", "PORT_HANDLING",
             new DateOnly(2026, 6, 1), new DateOnly(2026, 5, 1),
-            [new PriceItemRequest("CONT", "container", 100000m)])));
+            [new PriceItemRequest("BX_CONT_20", "Container", 100_000m)])));
 
         // Duplicate service in same price list
         await Assert.ThrowsAsync<ValidationAppException>(() => svc.CreateAsync(new CreatePriceListRequest(
-            contractId, null, "BG trùng dịch vụ", "Dịch vụ cảng",
+            contractId, null, "BG trùng dịch vụ", "PORT_HANDLING",
             new DateOnly(2026, 1, 1), new DateOnly(2026, 6, 1),
             [
-                new PriceItemRequest("CONT", "container", 100000m),
-                new PriceItemRequest("CONT", "container", 200000m)
+                new PriceItemRequest("BX_CONT_20", "Container", 100_000m),
+                new PriceItemRequest("BX_CONT_20", "Container", 200_000m)
             ])));
 
         // Negative UnitPrice
         await Assert.ThrowsAsync<ValidationAppException>(() => svc.CreateAsync(new CreatePriceListRequest(
-            contractId, null, "BG giá âm", "Dịch vụ cảng",
+            contractId, null, "BG giá âm", "PORT_HANDLING",
             new DateOnly(2026, 1, 1), new DateOnly(2026, 6, 1),
-            [new PriceItemRequest("CONT", "container", -500m)])));
+            [new PriceItemRequest("BX_CONT_20", "Container", -500m)])));
 
         // Non-existent service
         await Assert.ThrowsAsync<ValidationAppException>(() => svc.CreateAsync(new CreatePriceListRequest(
-            contractId, null, "BG dịch vụ lạ", "Dịch vụ cảng",
+            contractId, null, "BG dịch vụ lạ", "PORT_HANDLING",
             new DateOnly(2026, 1, 1), new DateOnly(2026, 6, 1),
-            [new PriceItemRequest("UNKNOWN_SVC", "container", 1000m)])));
+            [new PriceItemRequest("UNKNOWN_SVC", "Container", 1000m)])));
     }
 
     [Fact]
@@ -120,15 +154,15 @@ public class PricingServiceUnitTests
 
         var svc = new PricingService(db, contractLookup);
         var created = await svc.CreateAsync(new CreatePriceListRequest(
-            contractId, null, "BG v1", "Dịch vụ cảng",
+            contractId, null, "BG v1", "PORT_HANDLING",
             new DateOnly(2026, 1, 1), new DateOnly(2026, 6, 30),
-            [new PriceItemRequest("CONT", "container", 450000m)]));
+            [new PriceItemRequest("BX_CONT_20", "Container", 850_000m)]));
 
         // Allowed while Draft
         var updated = await svc.UpdateAsync(created.Id, new UpdatePriceListRequest(
-            "BG v1 Updated", "Dịch vụ cảng",
+            "BG v1 Updated", "PORT_HANDLING",
             new DateOnly(2026, 1, 1), new DateOnly(2026, 6, 30),
-            [new PriceItemRequest("CONT", "container", 500000m)]));
+            [new PriceItemRequest("BX_CONT_20", "Container", 900_000m)]));
         Assert.Equal("BG v1 Updated", updated.Name);
 
         // PRC-05: Used price list cannot be edited
@@ -137,9 +171,9 @@ public class PricingServiceUnitTests
         await db.SaveChangesAsync();
 
         var exUsed = await Assert.ThrowsAsync<ConflictException>(() => svc.UpdateAsync(created.Id, new UpdatePriceListRequest(
-            "BG v1 Blocked", "Dịch vụ cảng",
+            "BG v1 Blocked", "PORT_HANDLING",
             new DateOnly(2026, 1, 1), new DateOnly(2026, 6, 30),
-            [new PriceItemRequest("CONT", "container", 550000m)])));
+            [new PriceItemRequest("BX_CONT_20", "Container", 950_000m)])));
         Assert.Contains("hãy tạo phiên bản mới", exUsed.Message);
 
         // PRC-06: Approved (non-Draft/Rejected) cannot be edited
@@ -148,8 +182,8 @@ public class PricingServiceUnitTests
         await db.SaveChangesAsync();
 
         await Assert.ThrowsAsync<ConflictException>(() => svc.UpdateAsync(created.Id, new UpdatePriceListRequest(
-            "BG v1 Blocked Status", "Dịch vụ cảng",
+            "BG v1 Blocked Status", "PORT_HANDLING",
             new DateOnly(2026, 1, 1), new DateOnly(2026, 6, 30),
-            [new PriceItemRequest("CONT", "container", 550000m)])));
+            [new PriceItemRequest("BX_CONT_20", "Container", 950_000m)])));
     }
 }

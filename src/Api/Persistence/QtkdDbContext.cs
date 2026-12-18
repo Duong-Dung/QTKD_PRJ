@@ -6,6 +6,8 @@ using Qtkd.Modules.Customers.Entities;
 using Qtkd.Modules.Customers.Persistence;
 using Qtkd.Modules.Identity.Entities;
 using Qtkd.Modules.Identity.Persistence;
+using Qtkd.Modules.Pricing.Entities;
+using Qtkd.Modules.Pricing.Persistence;
 using Qtkd.Modules.Workflow.Entities;
 using Qtkd.Modules.Workflow.Persistence;
 
@@ -38,6 +40,11 @@ public class QtkdDbContext : ModuleDbContext
     public DbSet<WorkflowStepInstance> WorkflowStepInstances => Set<WorkflowStepInstance>();
     public DbSet<WorkflowHistory> WorkflowHistory => Set<WorkflowHistory>();
     public DbSet<IdempotencyRecord> IdempotencyRecords => Set<IdempotencyRecord>();
+    public DbSet<ServiceCategory> ServiceCategories => Set<ServiceCategory>();
+    public DbSet<UnitOfMeasure> UnitsOfMeasure => Set<UnitOfMeasure>();
+    public DbSet<ServiceCatalogItem> ServiceCatalogItems => Set<ServiceCatalogItem>();
+    public DbSet<PriceList> PriceLists => Set<PriceList>();
+    public DbSet<PriceItem> PriceItems => Set<PriceItem>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -48,6 +55,7 @@ public class QtkdDbContext : ModuleDbContext
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(CustomersDbContext).Assembly);
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(ContractsDbContext).Assembly);
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(WorkflowDbContext).Assembly);
+        modelBuilder.ApplyConfigurationsFromAssembly(typeof(PricingDbContext).Assembly);
 
         ConfigureCrossModuleRelationships(modelBuilder);
     }
@@ -130,5 +138,19 @@ public class QtkdDbContext : ModuleDbContext
             .HasForeignKey(x => x.UserId)
             .OnDelete(DeleteBehavior.Restrict)
             .HasConstraintName("fk_idempotency_records_users_user_id");
+
+        modelBuilder.Entity<PriceList>()
+            .HasOne<Customer>()
+            .WithMany()
+            .HasForeignKey(x => x.CustomerId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("fk_price_lists_customers_customer_id");
+
+        modelBuilder.Entity<PriceList>()
+            .HasOne<Contract>()
+            .WithMany()
+            .HasForeignKey(x => x.ContractId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("fk_price_lists_contracts_contract_id");
     }
 }

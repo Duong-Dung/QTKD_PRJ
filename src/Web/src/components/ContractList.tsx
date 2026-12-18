@@ -1,30 +1,22 @@
-﻿import React, { useState, useMemo, useRef, useEffect } from 'react';
+﻿import React, { useState, useMemo } from 'react';
 import {
   Plus,
   Search,
   ChevronLeft,
   ChevronRight,
-  MoreVertical,
-  Eye,
-  FileEdit,
-  Send,
-  Trash2,
-  FilePlus2,
   RotateCw,
-  Ban,
   Building2,
   Calendar,
   DollarSign,
   Filter,
 } from 'lucide-react';
-import type { Contract, ContractStatus } from '../types/contract';
+import type { Contract } from '../types/contract';
 import { StatusBadge } from './StatusBadge';
 
 interface ContractListProps {
   contracts: Contract[];
   onOpenCreate: () => void;
   onOpenDetail: (contract: Contract) => void;
-  onOpenEdit?: (contract: Contract) => void;
   toastMessage?: { title: string; desc: string } | null;
   onCloseToast?: () => void;
   isLoading?: boolean;
@@ -35,32 +27,16 @@ export const ContractList: React.FC<ContractListProps> = ({
   contracts,
   onOpenCreate,
   onOpenDetail,
-  onOpenEdit,
   toastMessage,
   onCloseToast,
   isLoading,
   onRefresh,
 }) => {
-  const [activeTab, setActiveTab] = useState<'all' | 'Draft' | 'PendingApproval' | 'Approved'>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [typeFilter, setTypeFilter] = useState<string>('all');
   const [currentPage, setCurrentPage] = useState(1);
   const pageSize = 8;
-
-  // Row Action Menu State
-  const [activeMenuContractId, setActiveMenuContractId] = useState<string | null>(null);
-  const menuRef = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    function handleClickOutside(event: MouseEvent) {
-      if (menuRef.current && !menuRef.current.contains(event.target as Node)) {
-        setActiveMenuContractId(null);
-      }
-    }
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
 
   // Thống kê số lượng theo Figma Section 3.4.1
   const stats = useMemo(() => {
@@ -78,29 +54,15 @@ export const ContractList: React.FC<ContractListProps> = ({
   // Bộ lọc dữ liệu
   const filteredContracts = useMemo(() => {
     return contracts.filter((contract) => {
-      // Lọc theo Tab
-      if (activeTab === 'Draft' && contract.status !== 'Draft') return false;
-      if (
-        activeTab === 'PendingApproval' &&
-        contract.status !== 'PendingApproval' &&
-        contract.status !== 'Submitted' &&
-        contract.status !== 'UnderReview'
-      )
-        return false;
-      if (
-        activeTab === 'Approved' &&
-        contract.status !== 'Approved' &&
-        contract.status !== 'Active'
-      )
-        return false;
-
       // Lọc theo Dropdown Trạng thái
       if (statusFilter !== 'all' && contract.status !== statusFilter) {
         return false;
       }
 
       // Lọc theo Loại hợp đồng
-      if (typeFilter !== 'all' && contract.contractType && contract.contractType !== typeFilter) {
+      const contractType = contract.contractType?.trim();
+      if (typeFilter === '__unclassified__' && contractType) return false;
+      if (typeFilter !== 'all' && typeFilter !== '__unclassified__' && contractType !== typeFilter) {
         return false;
       }
 
@@ -115,7 +77,7 @@ export const ContractList: React.FC<ContractListProps> = ({
       }
       return true;
     });
-  }, [contracts, activeTab, statusFilter, typeFilter, searchQuery]);
+  }, [contracts, statusFilter, typeFilter, searchQuery]);
 
   // Phân trang
   const totalPages = Math.ceil(filteredContracts.length / pageSize) || 1;
@@ -214,66 +176,6 @@ export const ContractList: React.FC<ContractListProps> = ({
 
       {/* Main Content Area */}
       <div className="bg-white rounded-xl border border-[#E5E7EB] shadow-sm flex flex-col flex-1 overflow-hidden">
-        {/* Tabs Bar */}
-        <div className="border-b border-[#E5E7EB] px-6 flex items-center gap-6 overflow-x-auto">
-          <button
-            type="button"
-            onClick={() => {
-              setActiveTab('all');
-              setCurrentPage(1);
-            }}
-            className={`py-3.5 text-xs font-semibold border-b-2 whitespace-nowrap transition-colors ${
-              activeTab === 'all'
-                ? 'border-[#2563EB] text-[#2563EB]'
-                : 'border-transparent text-[#4B5563] hover:text-[#111827]'
-            }`}
-          >
-            Tất cả hợp đồng ({stats.total})
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setActiveTab('Draft');
-              setCurrentPage(1);
-            }}
-            className={`py-3.5 text-xs font-semibold border-b-2 whitespace-nowrap transition-colors ${
-              activeTab === 'Draft'
-                ? 'border-[#2563EB] text-[#2563EB]'
-                : 'border-transparent text-[#4B5563] hover:text-[#111827]'
-            }`}
-          >
-            Bản nháp ({stats.draft})
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setActiveTab('PendingApproval');
-              setCurrentPage(1);
-            }}
-            className={`py-3.5 text-xs font-semibold border-b-2 whitespace-nowrap transition-colors ${
-              activeTab === 'PendingApproval'
-                ? 'border-[#2563EB] text-[#2563EB]'
-                : 'border-transparent text-[#4B5563] hover:text-[#111827]'
-            }`}
-          >
-            Chờ duyệt ({stats.pending})
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setActiveTab('Approved');
-              setCurrentPage(1);
-            }}
-            className={`py-3.5 text-xs font-semibold border-b-2 whitespace-nowrap transition-colors ${
-              activeTab === 'Approved'
-                ? 'border-[#2563EB] text-[#2563EB]'
-                : 'border-transparent text-[#4B5563] hover:text-[#111827]'
-            }`}
-          >
-            Đã phê duyệt ({stats.approved})
-          </button>
-        </div>
-
         {/* Filter and Search Bar (Figma Section 2.5: Search + Filter chip + Reset) */}
         <div className="p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-[#E5E7EB] bg-[#F8FAFC]">
           <div className="flex flex-1 items-center gap-3">
@@ -318,9 +220,10 @@ export const ContractList: React.FC<ContractListProps> = ({
                 setTypeFilter(e.target.value);
                 setCurrentPage(1);
               }}
-              className="hidden sm:block px-3 py-2 border border-[#E5E7EB] bg-white rounded-lg text-xs font-medium text-[#4B5563] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
+              className="block px-3 py-2 border border-[#E5E7EB] bg-white rounded-lg text-xs font-medium text-[#4B5563] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
             >
               <option value="all">Tất cả loại dịch vụ</option>
+              <option value="__unclassified__">Chưa phân loại</option>
               <option value="Dịch vụ cảng">Dịch vụ cảng</option>
               <option value="Vận chuyển hàng hóa">Vận chuyển hàng hóa</option>
               <option value="Kho bãi & lưu kho">Kho bãi & lưu kho</option>
@@ -356,7 +259,6 @@ export const ContractList: React.FC<ContractListProps> = ({
                 <th className="py-3 px-4 font-semibold text-right">Giá trị</th>
                 <th className="py-3 px-4 font-semibold text-center">Trạng thái</th>
                 <th className="py-3 px-4 font-semibold">Đang xử lý</th>
-                <th className="py-3 px-4 font-semibold text-center">Thao tác</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#E5E7EB] text-xs">
@@ -389,7 +291,7 @@ export const ContractList: React.FC<ContractListProps> = ({
                           {contract.title || 'Hợp đồng dịch vụ logistics'}
                         </p>
                         <span className="text-[11px] text-[#4B5563]">
-                          {contract.contractType || 'Dịch vụ cảng & logistics'}
+                          {contract.contractType || 'Chưa phân loại'}
                         </span>
                       </td>
 
@@ -431,84 +333,12 @@ export const ContractList: React.FC<ContractListProps> = ({
                         )}
                       </td>
 
-                      {/* Thao tác (Row actions) */}
-                      <td
-                        className="py-3.5 px-4 text-center whitespace-nowrap"
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        <div className="relative inline-block text-left">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setActiveMenuContractId(
-                                activeMenuContractId === contract.id ? null : contract.id
-                              )
-                            }
-                            className="p-1 rounded-md text-[#4B5563] hover:text-[#111827] hover:bg-[#E5E7EB]/50 transition-colors"
-                            aria-label="Tùy chọn thao tác"
-                          >
-                            <MoreVertical className="w-4 h-4" />
-                          </button>
-
-                          {activeMenuContractId === contract.id && (
-                            <div
-                              ref={menuRef}
-                              className="absolute right-0 top-full mt-1 w-44 bg-white rounded-lg shadow-lg border border-[#E5E7EB] py-1 z-30 text-xs animate-fadeIn text-left"
-                            >
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setActiveMenuContractId(null);
-                                  onOpenDetail(contract);
-                                }}
-                                className="w-full flex items-center gap-2 px-3 py-2 text-[#111827] hover:bg-[#EFF6FF] hover:text-[#2563EB]"
-                              >
-                                <Eye className="w-3.5 h-3.5" />
-                                <span>Xem chi tiết</span>
-                              </button>
-
-                              {(contract.status === 'Draft' ||
-                                contract.status === 'RevisionRequested') && (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setActiveMenuContractId(null);
-                                    if (onOpenEdit) {
-                                      onOpenEdit(contract);
-                                    } else {
-                                      onOpenDetail(contract);
-                                    }
-                                  }}
-                                  className="w-full flex items-center gap-2 px-3 py-2 text-[#111827] hover:bg-[#EFF6FF] hover:text-[#2563EB]"
-                                >
-                                  <FileEdit className="w-3.5 h-3.5" />
-                                  <span>Chỉnh sửa hồ sơ</span>
-                                </button>
-                              )}
-
-                              {(contract.status === 'Approved' || contract.status === 'Active') && (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setActiveMenuContractId(null);
-                                    onOpenDetail(contract);
-                                  }}
-                                  className="w-full flex items-center gap-2 px-3 py-2 text-[#111827] hover:bg-[#EFF6FF] hover:text-[#2563EB]"
-                                >
-                                  <FilePlus2 className="w-3.5 h-3.5" />
-                                  <span>Tạo phụ lục</span>
-                                </button>
-                              )}
-                            </div>
-                          )}
-                        </div>
-                      </td>
                     </tr>
                   );
                 })
               ) : (
                 <tr>
-                  <td colSpan={8} className="py-12 text-center text-[#9CA3AF]">
+                  <td colSpan={7} className="py-12 text-center text-[#9CA3AF]">
                     <div className="flex flex-col items-center justify-center space-y-2">
                       <p className="text-sm font-semibold text-[#111827]">
                         Không tìm thấy hợp đồng phù hợp

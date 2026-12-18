@@ -8,7 +8,7 @@ namespace Qtkd.Modules.Pricing.Services;
 
 /// <summary>
 /// TASK-76: Chuyển trạng thái bảng giá theo ngày hiệu lực.
-/// - Approved -> Effective khi ValidFrom &lt;= effectiveDate &lt;= ValidTo (chuyển version cũ cùng group sang Superseded theo PRC-04).
+/// - Approved -> Effective khi ValidFrom &lt;= effectiveDate &lt;= ValidTo (chuyển version cũ cùng chuỗi sang Superseded theo PRC-04).
 /// - Effective (hoặc Approved đã quá hạn) -> Expired khi ValidTo &lt; effectiveDate.
 /// </summary>
 public sealed class PriceListStatusTransitionHandler : IDailyStatusTransitionHandler
@@ -58,16 +58,20 @@ public sealed class PriceListStatusTransitionHandler : IDailyStatusTransitionHan
 
         foreach (var pl in toActivate)
         {
-            // PRC-04: Chuyển version cũ cùng nhóm đang Effective sang Superseded
-            var groupId = pl.VersionGroupId == Guid.Empty ? pl.Id : pl.VersionGroupId;
-            var oldEffectiveInGroup = await _dbContext.PriceLists
+            var contractLists = await _dbContext.PriceLists
+                .Where(x => x.ContractId == pl.ContractId)
+                .ToListAsync(ct);
+
+            // PRC-04: Tìm các phiên bản cùng chuỗi (tổ tiên / cùng Code) đang Effective để chuyển Superseded
+            var chainIds = CollectChainIds(contractLists, pl);
+            var oldEffectiveInChain = contractLists
                 .Where(existing =>
                     existing.Id != pl.Id
                     && existing.Status == PriceListStatus.Effective
-                    && (existing.VersionGroupId == groupId || existing.Id == groupId))
-                .ToListAsync(ct);
+                    && (chainIds.Contains(existing.Id) || string.Equals(existing.Code, pl.Code, StringComparison.OrdinalIgnoreCase)))
+                .ToList();
 
-            foreach (var old in oldEffectiveInGroup)
+            foreach (var old in oldEffectiveInChain)
             {
                 old.Status = PriceListStatus.Superseded;
                 old.UpdatedAt = now;
@@ -76,14 +80,12 @@ public sealed class PriceListStatusTransitionHandler : IDailyStatusTransitionHan
             }
 
             // PRC-03: Kiểm tra không có bảng giá Effective khác cùng hợp đồng + nhóm dịch vụ chồng thời gian
-            var hasOverlap = await _dbContext.PriceLists
-                .AnyAsync(other =>
-                    other.Id != pl.Id
-                    && other.ContractId == pl.ContractId
-                    && other.ServiceCategory.ToLower() == pl.ServiceCategory.ToLower()
-                    && other.Status == PriceListStatus.Effective
-                    && other.ValidFrom <= pl.ValidTo
-                    && pl.ValidFrom <= other.ValidTo, ct);
+            var hasOverlap = contractLists.Any(other =>
+                other.Id != pl.Id
+                && other.Status == PriceListStatus.Effective
+                && string.Equals(other.ServiceCategory, pl.ServiceCategory, StringComparison.OrdinalIgnoreCase)
+                && other.ValidFrom <= pl.ValidTo
+                && pl.ValidFrom <= other.ValidTo);
 
             if (hasOverlap)
             {
@@ -106,5 +108,37 @@ public sealed class PriceListStatusTransitionHandler : IDailyStatusTransitionHan
         }
 
         return changedCount;
+    }
+
+    private static HashSet<Guid> CollectChainIds(List<PriceList> contractLists, PriceList target)
+    {
+        var byId = contractLists.ToDictionary(x => x.Id);
+        var root = target;
+        var guard = 0;
+        while (root.PreviousVersionId.HasValue && byId.TryGetValue(root.PreviousVersionId.Value, out var parent) && guard++ < 100)
+        {
+            root = parent;
+        }
+
+        var childrenByParent = contractLists
+            .Where(x => x.PreviousVersionId.HasValue)
+            .GroupBy(x => x.PreviousVersionId!.Value)
+            .ToDictionary(g => g.Key, g => g.ToList());
+
+        var result = new HashSet<Guid>();
+        var queue = new Queue<PriceList>();
+        queue.Enqueue(root);
+
+        while (queue.Count > 0)
+        {
+            var current = queue.Dequeue();
+            if (!result.Add(current.Id)) continue;
+            if (childrenByParent.TryGetValue(current.Id, out var kids))
+            {
+                foreach (var kid in kids) queue.Enqueue(kid);
+            }
+        }
+
+        return result;
     }
 }

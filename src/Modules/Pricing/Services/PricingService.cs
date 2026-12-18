@@ -24,7 +24,7 @@ public interface IPricingService
         DateOnly validFrom,
         DateOnly validTo,
         Guid? excludeId = null,
-        Guid? excludeVersionGroupId = null,
+        IReadOnlyCollection<Guid>? excludeChainIds = null,
         CancellationToken ct = default);
     Task<PriceListDto> SubmitAsync(Guid id, string? actor = null, CancellationToken ct = default);
     Task<PriceListDto> ApproveAsync(Guid id, string? actor = null, CancellationToken ct = default);
@@ -44,21 +44,40 @@ public sealed class PricingService : IPricingService, IPricingUsageTracker
 
     public async Task<PricingCatalogDto> GetCatalogAsync(CancellationToken ct = default)
     {
-        var services = await _dbContext.ServiceCatalog
+        var categories = await _dbContext.ServiceCategories
             .AsNoTracking()
-            .Where(s => s.IsActive)
-            .OrderBy(s => s.Code)
-            .Select(s => new ServiceCatalogItemDto(s.Id, s.Code, s.Name, s.ServiceCategory, s.DefaultUnit))
+            .Where(c => c.IsActive)
+            .OrderBy(c => c.DisplayOrder)
+            .ThenBy(c => c.Code)
+            .Select(c => new ServiceCategoryDto(c.Id, c.Code, c.Name, c.Description))
             .ToListAsync(ct);
 
-        var units = await _dbContext.Units
+        var services = await _dbContext.ServiceCatalogItems
+            .AsNoTracking()
+            .Include(s => s.ServiceCategory)
+            .Where(s => s.IsActive)
+            .OrderBy(s => s.Code)
+            .Select(s => new ServiceCatalogItemDto(
+                s.Id,
+                s.Code,
+                s.Name,
+                s.ServiceCategoryId,
+                s.ServiceCategory != null ? s.ServiceCategory.Code : string.Empty,
+                s.ServiceCategory != null ? s.ServiceCategory.Name : string.Empty,
+                s.UnitOfMeasureId,
+                s.DefaultUnit,
+                s.DefaultUnitPrice,
+                s.VatRate))
+            .ToListAsync(ct);
+
+        var units = await _dbContext.UnitsOfMeasure
             .AsNoTracking()
             .Where(u => u.IsActive)
             .OrderBy(u => u.Code)
-            .Select(u => new UnitOfMeasureDto(u.Id, u.Code, u.Name))
+            .Select(u => new UnitOfMeasureDto(u.Id, u.Code, u.Name, u.Symbol))
             .ToListAsync(ct);
 
-        return new PricingCatalogDto(services, units);
+        return new PricingCatalogDto(categories, services, units);
     }
 
     public async Task<PagedResult<PriceListDto>> GetPagedAsync(GetPriceListsQuery query, CancellationToken ct = default)
@@ -143,33 +162,36 @@ public sealed class PricingService : IPricingService, IPricingUsageTracker
         }
 
         ValidateMetadataAndDates(request.Name, request.ServiceCategory, request.ValidFrom, request.ValidTo);
+        var category = await ResolveServiceCategoryAsync(request.ServiceCategory, ct);
         var validatedItems = await ValidateAndBuildItemsAsync(request.Items, ct);
 
         var code = string.IsNullOrWhiteSpace(request.Code)
-            ? await GenerateUniqueCodeAsync(contract.Code, 1, ct)
+            ? await GenerateUniqueCodeAsync(contract.Code, ct)
             : request.Code.Trim();
 
-        var codeExists = await _dbContext.PriceLists.AnyAsync(p => p.Code.ToLower() == code.ToLower(), ct);
+        var codeExists = await _dbContext.PriceLists.AnyAsync(p => p.Code.ToLower() == code.ToLower() && p.Version == 1, ct);
         if (codeExists)
         {
-            throw new ConflictException($"Mã bảng giá '{code}' đã tồn tại trong hệ thống.");
+            throw new ConflictException($"Mã bảng giá '{code}' (v1) đã tồn tại trong hệ thống.");
         }
 
-        var id = Guid.CreateVersion7();
         var priceList = new PriceList
         {
-            Id = id,
+            Id = Guid.CreateVersion7(),
             Code = code,
             Name = request.Name.Trim(),
+            Scope = PriceListScope.Contract,
             ContractId = contract.Id,
             CustomerId = contract.CustomerId,
-            ServiceCategory = request.ServiceCategory.Trim(),
+            ServiceCategoryId = category?.Id,
+            ServiceCategory = category?.Code ?? request.ServiceCategory.Trim(),
             ValidFrom = request.ValidFrom,
             ValidTo = request.ValidTo,
+            Currency = "VND",
             Version = 1,
-            VersionGroupId = id,
             Status = PriceListStatus.Draft,
             IsUsed = false,
+            Description = request.Description?.Trim(),
             CreatedAt = DateTimeOffset.UtcNow,
             CreatedBy = actor,
             Items = validatedItems
@@ -199,19 +221,22 @@ public sealed class PricingService : IPricingService, IPricingUsageTracker
         }
 
         // PRC-06: Chỉ sửa khi Draft hoặc Rejected
-        if (priceList.Status is not (PriceListStatus.Draft or PriceListStatus.Rejected))
+        if (priceList.Status is not (PriceListStatus.Draft or PriceListStatus.Rejected or PriceListStatus.RevisionRequested))
         {
             throw new ConflictException(
                 $"Chỉ được phép chỉnh sửa bảng giá ở trạng thái Nháp (Draft) hoặc Từ chối (Rejected). Trạng thái hiện tại: {priceList.Status} (PRC-06).");
         }
 
         ValidateMetadataAndDates(request.Name, request.ServiceCategory, request.ValidFrom, request.ValidTo);
+        var category = await ResolveServiceCategoryAsync(request.ServiceCategory, ct);
         var newItems = await ValidateAndBuildItemsAsync(request.Items, ct);
 
         priceList.Name = request.Name.Trim();
-        priceList.ServiceCategory = request.ServiceCategory.Trim();
+        priceList.ServiceCategoryId = category?.Id;
+        priceList.ServiceCategory = category?.Code ?? request.ServiceCategory.Trim();
         priceList.ValidFrom = request.ValidFrom;
         priceList.ValidTo = request.ValidTo;
+        priceList.Description = request.Description?.Trim();
         priceList.UpdatedAt = DateTimeOffset.UtcNow;
         priceList.UpdatedBy = actor;
 
@@ -253,25 +278,12 @@ public sealed class PricingService : IPricingService, IPricingUsageTracker
 
     public async Task<IReadOnlyList<PriceListDto>> GetVersionsAsync(Guid id, CancellationToken ct = default)
     {
-        var target = await _dbContext.PriceLists
-            .AsNoTracking()
-            .FirstOrDefaultAsync(p => p.Id == id, ct);
-
-        if (target is null)
-        {
-            throw new NotFoundException("Bảng giá", id);
-        }
-
-        var groupId = target.VersionGroupId == Guid.Empty ? target.Id : target.VersionGroupId;
-        var versions = await _dbContext.PriceLists
-            .AsNoTracking()
-            .Include(p => p.Items)
-            .Where(p => p.VersionGroupId == groupId || p.Id == groupId)
+        var chain = await LoadVersionChainAsync(id, ct);
+        return chain
             .OrderByDescending(p => p.Version)
             .ThenByDescending(p => p.CreatedAt)
-            .ToListAsync(ct);
-
-        return versions.Select(MapToDto).ToList();
+            .Select(MapToDto)
+            .ToList();
     }
 
     public async Task<PriceListDto> CreateNewVersionAsync(
@@ -296,12 +308,8 @@ public sealed class PricingService : IPricingService, IPricingUsageTracker
             throw new ConflictException("Hợp đồng của bảng giá chưa được duyệt hoặc không còn hợp lệ để tạo phiên bản mới.");
         }
 
-        var groupId = source.VersionGroupId == Guid.Empty ? source.Id : source.VersionGroupId;
-        var maxVersion = await _dbContext.PriceLists
-            .Where(p => p.VersionGroupId == groupId || p.Id == groupId)
-            .MaxAsync(p => p.Version, ct);
-
-        var nextVersion = maxVersion + 1;
+        var chain = await LoadVersionChainAsync(id, ct);
+        var nextVersion = chain.Max(p => p.Version) + 1;
         var validFrom = request.ValidFrom ?? source.ValidFrom;
         var validTo = request.ValidTo ?? source.ValidTo;
         var name = string.IsNullOrWhiteSpace(request.Name) ? source.Name : request.Name.Trim();
@@ -319,32 +327,37 @@ public sealed class PricingService : IPricingService, IPricingUsageTracker
                 .Select(i => new PriceItem
                 {
                     Id = Guid.CreateVersion7(),
+                    ServiceCatalogItemId = i.ServiceCatalogItemId,
+                    UnitOfMeasureId = i.UnitOfMeasureId,
                     ServiceCode = i.ServiceCode,
                     ServiceName = i.ServiceName,
                     Unit = i.Unit,
-                    UnitPrice = i.UnitPrice
+                    UnitPrice = i.UnitPrice,
+                    VatRate = i.VatRate,
+                    MinQuantity = i.MinQuantity,
+                    Note = i.Note
                 })
                 .ToList();
         }
 
-        var baseCode = source.Code.Split("-v", StringSplitOptions.RemoveEmptyEntries)[0];
-        var newCode = await GenerateUniqueCodeAsync(baseCode, nextVersion, ct);
-
         var newPriceList = new PriceList
         {
             Id = Guid.CreateVersion7(),
-            Code = newCode,
+            Code = source.Code,
             Name = name,
+            Scope = source.Scope,
             ContractId = source.ContractId,
             CustomerId = source.CustomerId,
+            ServiceCategoryId = source.ServiceCategoryId,
             ServiceCategory = source.ServiceCategory,
             ValidFrom = validFrom,
             ValidTo = validTo,
+            Currency = source.Currency,
             Version = nextVersion,
-            VersionGroupId = groupId,
             PreviousVersionId = source.Id,
             Status = PriceListStatus.Draft,
             IsUsed = false,
+            Description = request.Description?.Trim() ?? source.Description,
             CreatedAt = DateTimeOffset.UtcNow,
             CreatedBy = actor,
             Items = clonedItems
@@ -362,7 +375,7 @@ public sealed class PricingService : IPricingService, IPricingUsageTracker
         DateOnly validFrom,
         DateOnly validTo,
         Guid? excludeId = null,
-        Guid? excludeVersionGroupId = null,
+        IReadOnlyCollection<Guid>? excludeChainIds = null,
         CancellationToken ct = default)
     {
         if (validFrom > validTo)
@@ -370,19 +383,28 @@ public sealed class PricingService : IPricingService, IPricingUsageTracker
             return new PriceListOverlapResult(false, "Ngày bắt đầu hiệu lực lớn hơn ngày kết thúc.", []);
         }
 
-        var normalizedCategory = serviceCategory.Trim().ToLowerInvariant();
+        var resolvedCategory = await ResolveServiceCategoryAsync(serviceCategory, ct);
+        var normalizedCategory = (resolvedCategory?.Code ?? serviceCategory).Trim().ToLowerInvariant();
+        var normalizedRaw = serviceCategory.Trim().ToLowerInvariant();
+
         var candidates = await _dbContext.PriceLists
             .AsNoTracking()
             .Include(p => p.Items)
             .Where(p =>
                 p.ContractId == contractId
-                && p.ServiceCategory.ToLower() == normalizedCategory
+                && (p.ServiceCategory.ToLower() == normalizedCategory
+                    || p.ServiceCategory.ToLower() == normalizedRaw
+                    || (resolvedCategory != null && p.ServiceCategoryId == resolvedCategory.Id))
                 && (p.Status == PriceListStatus.Effective || p.Status == PriceListStatus.Approved)
                 && (!excludeId.HasValue || p.Id != excludeId.Value)
-                && (!excludeVersionGroupId.HasValue || p.VersionGroupId != excludeVersionGroupId.Value)
                 && p.ValidFrom <= validTo
                 && validFrom <= p.ValidTo)
             .ToListAsync(ct);
+
+        if (excludeChainIds is { Count: > 0 })
+        {
+            candidates = candidates.Where(c => !excludeChainIds.Contains(c.Id)).ToList();
+        }
 
         if (candidates.Count == 0)
         {
@@ -407,7 +429,7 @@ public sealed class PricingService : IPricingService, IPricingUsageTracker
             throw new NotFoundException("Bảng giá", id);
         }
 
-        if (priceList.Status is not (PriceListStatus.Draft or PriceListStatus.Rejected))
+        if (priceList.Status is not (PriceListStatus.Draft or PriceListStatus.Rejected or PriceListStatus.RevisionRequested))
         {
             throw new ConflictException($"Chỉ được gửi duyệt bảng giá ở trạng thái Draft hoặc Rejected. Trạng thái hiện tại: {priceList.Status}.");
         }
@@ -418,7 +440,7 @@ public sealed class PricingService : IPricingService, IPricingUsageTracker
         }
 
         priceList.Status = PriceListStatus.Submitted;
-        priceList.RejectReason = null;
+        priceList.RejectionReason = null;
         priceList.UpdatedAt = DateTimeOffset.UtcNow;
         priceList.UpdatedBy = actor;
 
@@ -442,13 +464,16 @@ public sealed class PricingService : IPricingService, IPricingUsageTracker
             throw new ConflictException($"Không thể duyệt bảng giá ở trạng thái '{priceList.Status}'.");
         }
 
+        var chain = await LoadVersionChainAsync(priceList.Id, ct);
+        var chainIds = chain.Select(c => c.Id).ToHashSet();
+
         var overlap = await CheckOverlapAsync(
             priceList.ContractId,
             priceList.ServiceCategory,
             priceList.ValidFrom,
             priceList.ValidTo,
             excludeId: priceList.Id,
-            excludeVersionGroupId: priceList.VersionGroupId,
+            excludeChainIds: chainIds,
             ct: ct);
 
         if (overlap.HasOverlap)
@@ -486,7 +511,7 @@ public sealed class PricingService : IPricingService, IPricingUsageTracker
         }
 
         priceList.Status = PriceListStatus.Rejected;
-        priceList.RejectReason = reason.Trim();
+        priceList.RejectionReason = reason.Trim();
         priceList.UpdatedAt = DateTimeOffset.UtcNow;
         priceList.UpdatedBy = actor;
 
@@ -517,6 +542,65 @@ public sealed class PricingService : IPricingService, IPricingUsageTracker
         }
 
         await _dbContext.SaveChangesAsync(ct);
+    }
+
+    private async Task<List<PriceList>> LoadVersionChainAsync(Guid id, CancellationToken ct)
+    {
+        var target = await _dbContext.PriceLists
+            .AsNoTracking()
+            .FirstOrDefaultAsync(p => p.Id == id, ct)
+            ?? throw new NotFoundException("Bảng giá", id);
+
+        var contractLists = await _dbContext.PriceLists
+            .AsNoTracking()
+            .Include(p => p.Items)
+            .Where(p => p.ContractId == target.ContractId)
+            .ToListAsync(ct);
+
+        var byId = contractLists.ToDictionary(p => p.Id);
+        var root = target;
+        var guard = 0;
+        while (root.PreviousVersionId.HasValue && byId.TryGetValue(root.PreviousVersionId.Value, out var parent) && guard++ < 100)
+        {
+            root = parent;
+        }
+
+        var childrenByParent = contractLists
+            .Where(p => p.PreviousVersionId.HasValue)
+            .GroupBy(p => p.PreviousVersionId!.Value)
+            .ToDictionary(g => g.Key, g => g.ToList());
+
+        var result = new List<PriceList>();
+        var queue = new Queue<PriceList>();
+        var visited = new HashSet<Guid>();
+        queue.Enqueue(root);
+
+        while (queue.Count > 0)
+        {
+            var current = queue.Dequeue();
+            if (!visited.Add(current.Id)) continue;
+            result.Add(current);
+
+            if (childrenByParent.TryGetValue(current.Id, out var kids))
+            {
+                foreach (var kid in kids)
+                {
+                    queue.Enqueue(kid);
+                }
+            }
+        }
+
+        return result;
+    }
+
+    private async Task<ServiceCategory?> ResolveServiceCategoryAsync(string input, CancellationToken ct)
+    {
+        var normalized = input.Trim().ToLowerInvariant();
+        return await _dbContext.ServiceCategories
+            .AsNoTracking()
+            .FirstOrDefaultAsync(
+                c => c.Code.ToLower() == normalized || c.Name.ToLower() == normalized,
+                ct);
     }
 
     private static void ValidateMetadataAndDates(string name, string serviceCategory, DateOnly validFrom, DateOnly validTo)
@@ -552,15 +636,15 @@ public sealed class PricingService : IPricingService, IPricingUsageTracker
             throw new ValidationAppException("Items", "Bảng giá phải có ít nhất một dòng giá dịch vụ.");
         }
 
-        var catalogServices = await _dbContext.ServiceCatalog
+        var catalogServices = await _dbContext.ServiceCatalogItems
             .AsNoTracking()
             .Where(s => s.IsActive)
             .ToDictionaryAsync(s => s.Code.ToUpperInvariant(), s => s, ct);
 
-        var activeUnits = await _dbContext.Units
+        var activeUnits = await _dbContext.UnitsOfMeasure
             .AsNoTracking()
             .Where(u => u.IsActive)
-            .ToDictionaryAsync(u => u.Code.ToLowerInvariant(), u => u, ct);
+            .ToListAsync(ct);
 
         var seenServiceCodes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var result = new List<PriceItem>(itemRequests.Count);
@@ -585,13 +669,17 @@ public sealed class PricingService : IPricingService, IPricingUsageTracker
                 throw new ValidationAppException($"Items[{idx}].ServiceCode", $"Dịch vụ '{req.ServiceCode}' không tồn tại trong danh mục dịch vụ đang hoạt động.");
             }
 
-            var unitCode = string.IsNullOrWhiteSpace(req.Unit)
+            var unitInput = string.IsNullOrWhiteSpace(req.Unit)
                 ? catalogService.DefaultUnit
                 : req.Unit.Trim();
 
-            if (!activeUnits.TryGetValue(unitCode.ToLowerInvariant(), out var unitEntity))
+            var unitEntity = activeUnits.FirstOrDefault(u =>
+                string.Equals(u.Code, unitInput, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(u.Name, unitInput, StringComparison.OrdinalIgnoreCase));
+
+            if (unitEntity is null)
             {
-                throw new ValidationAppException($"Items[{idx}].Unit", $"Đơn vị tính '{unitCode}' không tồn tại trong danh mục đơn vị tính.");
+                throw new ValidationAppException($"Items[{idx}].Unit", $"Đơn vị tính '{unitInput}' không tồn tại trong danh mục đơn vị tính.");
             }
 
             if (req.UnitPrice < 0)
@@ -599,25 +687,41 @@ public sealed class PricingService : IPricingService, IPricingUsageTracker
                 throw new ValidationAppException($"Items[{idx}].UnitPrice", $"Dịch vụ '{catalogService.Name}': đơn giá không được âm.");
             }
 
+            var vatRate = req.VatRate ?? catalogService.VatRate;
+            if (vatRate is < 0 or > 1)
+            {
+                throw new ValidationAppException($"Items[{idx}].VatRate", "Thuế suất VAT phải nằm trong khoảng 0 đến 1.");
+            }
+
             result.Add(new PriceItem
             {
                 Id = Guid.CreateVersion7(),
+                ServiceCatalogItemId = catalogService.Id,
+                UnitOfMeasureId = unitEntity.Id,
                 ServiceCode = catalogService.Code,
                 ServiceName = catalogService.Name,
-                Unit = unitEntity.Code,
-                UnitPrice = req.UnitPrice
+                Unit = unitEntity.Name,
+                UnitPrice = req.UnitPrice,
+                VatRate = vatRate,
+                MinQuantity = req.MinQuantity,
+                Note = req.Note?.Trim()
             });
         }
 
         return result;
     }
 
-    private async Task<string> GenerateUniqueCodeAsync(string prefix, int version, CancellationToken ct)
+    private async Task<string> GenerateUniqueCodeAsync(string contractCode, CancellationToken ct)
     {
-        var cleanPrefix = string.IsNullOrWhiteSpace(prefix) ? "BG" : prefix.Trim();
+        var cleanPrefix = string.IsNullOrWhiteSpace(contractCode) ? "BG" : contractCode.Trim();
         var candidate = cleanPrefix.StartsWith("BG-", StringComparison.OrdinalIgnoreCase)
-            ? $"{cleanPrefix}-v{version}"
-            : $"BG-{cleanPrefix}-v{version}";
+            ? cleanPrefix
+            : $"BG-{cleanPrefix}";
+
+        if (candidate.Length > 45)
+        {
+            candidate = candidate[..45];
+        }
 
         if (!await _dbContext.PriceLists.AnyAsync(p => p.Code.ToLower() == candidate.ToLower(), ct))
         {
@@ -644,21 +748,33 @@ public sealed class PricingService : IPricingService, IPricingUsageTracker
             p.Name,
             p.CustomerId,
             p.ContractId,
+            p.ServiceCategoryId,
             p.ServiceCategory,
             p.ValidFrom,
             p.ValidTo,
+            p.Currency,
             p.Version,
-            p.VersionGroupId,
             p.PreviousVersionId,
             p.Status,
             p.Status.ToString(),
             p.IsUsed,
-            p.RejectReason,
+            p.Description,
+            p.RejectionReason,
             p.CreatedAt,
             p.UpdatedAt,
             p.Items
                 .OrderBy(i => i.ServiceCode)
-                .Select(i => new PriceItemDto(i.Id, i.ServiceCode, i.ServiceName, i.Unit, i.UnitPrice))
+                .Select(i => new PriceItemDto(
+                    i.Id,
+                    i.ServiceCatalogItemId,
+                    i.UnitOfMeasureId,
+                    i.ServiceCode,
+                    i.ServiceName,
+                    i.Unit,
+                    i.UnitPrice,
+                    i.VatRate,
+                    i.MinQuantity,
+                    i.Note))
                 .ToList());
     }
 }

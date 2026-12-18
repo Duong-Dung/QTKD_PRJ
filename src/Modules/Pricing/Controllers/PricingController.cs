@@ -145,16 +145,29 @@ public class PricingController : ControllerBase
         [FromQuery] DateOnly validFrom,
         [FromQuery] DateOnly validTo,
         [FromQuery] Guid? excludeId = null,
-        [FromQuery] Guid? excludeVersionGroupId = null,
         CancellationToken ct = default)
     {
+        IReadOnlyCollection<Guid>? excludeChainIds = null;
+        if (excludeId.HasValue)
+        {
+            try
+            {
+                var versions = await _pricingService.GetVersionsAsync(excludeId.Value, ct);
+                excludeChainIds = versions.Select(v => v.Id).ToList();
+            }
+            catch
+            {
+                excludeChainIds = null;
+            }
+        }
+
         return Ok(await _pricingService.CheckOverlapAsync(
             contractId,
             serviceCategory,
             validFrom,
             validTo,
             excludeId,
-            excludeVersionGroupId,
+            excludeChainIds,
             ct));
     }
 

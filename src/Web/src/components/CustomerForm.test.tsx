@@ -62,17 +62,16 @@ describe('CustomerForm (TASK-23)', () => {
     await user.click(screen.getByRole('button', { name: /lưu khách hàng/i }));
 
     expect(customerService.createCustomer).not.toHaveBeenCalled();
-    expect(screen.getByText(/Mã khách hàng không được để trống/i)).toBeInTheDocument();
     expect(screen.getByText(/Tên khách hàng không được để trống/i)).toBeInTheDocument();
     expect(screen.getByText(/Mã số thuế không được để trống/i)).toBeInTheDocument();
   });
 
-  it('suggests next code and creates customer via API with trimmed payload', async () => {
+  it('locks customer code on create and omits code from API payload', async () => {
     const user = userEvent.setup();
     const onSuccess = vi.fn();
     vi.mocked(customerService.createCustomer).mockResolvedValue({
       ...sampleCustomer,
-      code: 'KH-002',
+      code: 'KH-2026-0002',
     });
 
     render(
@@ -84,8 +83,9 @@ describe('CustomerForm (TASK-23)', () => {
       />
     );
 
-    await user.click(screen.getByRole('button', { name: /gợi ý mã/i }));
-    expect(screen.getByLabelText(/mã khách hàng/i)).toHaveValue('KH-002');
+    expect(screen.queryByLabelText(/mã khách hàng/i)).not.toBeInTheDocument();
+    expect(screen.getByText(/hệ thống tự cấp mã/i)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /gợi ý mã/i })).not.toBeInTheDocument();
 
     await user.type(screen.getByLabelText(/mã số thuế/i), '0312345678');
     await user.type(screen.getByLabelText(/tên khách hàng/i), '  Công ty Cảng Mới  ');
@@ -96,7 +96,6 @@ describe('CustomerForm (TASK-23)', () => {
 
     await waitFor(() => {
       expect(customerService.createCustomer).toHaveBeenCalledWith({
-        code: 'KH-002',
         name: 'Công ty Cảng Mới',
         taxCode: '0312345678',
         address: 'Cảng Cát Lái, TP. Thủ Đức',
@@ -122,7 +121,6 @@ describe('CustomerForm (TASK-23)', () => {
       <CustomerForm mode="create" onCancel={vi.fn()} onSuccess={vi.fn()} />
     );
 
-    await user.type(screen.getByLabelText(/mã khách hàng/i), 'KH-010');
     await user.type(screen.getByLabelText(/mã số thuế/i), '0312345678');
     await user.type(screen.getByLabelText(/tên khách hàng/i), 'Công ty Trùng MST');
     await user.type(screen.getByLabelText(/địa chỉ trụ sở/i), 'Đà Nẵng');
@@ -157,7 +155,8 @@ describe('CustomerForm (TASK-23)', () => {
       />
     );
 
-    expect(screen.getByLabelText(/mã khách hàng/i)).toBeDisabled();
+    expect(screen.queryByLabelText(/mã khách hàng/i)).not.toBeInTheDocument();
+    expect(screen.getByText(sampleCustomer.code)).toBeInTheDocument();
 
     const nameInput = screen.getByLabelText(/tên khách hàng/i);
     await user.clear(nameInput);

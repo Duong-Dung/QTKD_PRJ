@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Qtkd.BuildingBlocks.Contracts;
 using Qtkd.BuildingBlocks.Exceptions;
+using Qtkd.BuildingBlocks.Workflow;
 using Qtkd.Modules.Payments.DTOs;
 using Qtkd.Modules.Payments.Entities;
 using Qtkd.Modules.Payments.Persistence;
@@ -26,7 +27,7 @@ public sealed class PaymentStatementService :
     private readonly IContractLookupService _contractLookup;
     private readonly IBillingPeriodLookupService _periodLookup;
     private readonly IPricingUsageTracker? _pricingUsageTracker;
-    private readonly IModuleWorkflowService? _workflowService;
+    private readonly IWorkflowSubmissionClient? _workflowClient;
 
     public string EntityType => "PaymentStatement";
 
@@ -35,13 +36,13 @@ public sealed class PaymentStatementService :
         IContractLookupService contractLookup,
         IBillingPeriodLookupService periodLookup,
         IPricingUsageTracker? pricingUsageTracker = null,
-        IModuleWorkflowService? workflowService = null)
+        IWorkflowSubmissionClient? workflowClient = null)
     {
         _dbContext = dbContext;
         _contractLookup = contractLookup;
         _periodLookup = periodLookup;
         _pricingUsageTracker = pricingUsageTracker;
-        _workflowService = workflowService;
+        _workflowClient = workflowClient;
     }
 
     public async Task<IReadOnlyList<PaymentStatementDto>> GetByContractAsync(Guid contractId, CancellationToken ct = default)
@@ -256,9 +257,9 @@ public sealed class PaymentStatementService :
             throw new ConflictException("Cần Khai thác đối soát với khách hàng trước khi gửi duyệt bảng thanh toán.");
         }
 
-        if (_workflowService is not null)
+        if (_workflowClient is not null)
         {
-            var submission = await _workflowService.SubmitAsync(
+            var submission = await _workflowClient.SubmitAsync(
                 new WorkflowSubmissionRequest(
                     "PaymentStatement",
                     statement.Id,

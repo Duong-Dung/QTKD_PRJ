@@ -22,6 +22,7 @@ public static class CustomersModuleExtensions
         services.AddValidatorsFromAssemblyContaining<CreateCustomerValidator>();
 
         // Đăng ký Service nghiệp vụ
+        services.AddScoped<ICustomerCodeGenerator, CustomerCodeGenerator>();
         services.AddScoped<ICustomerService, CustomerService>();
 
         return services;

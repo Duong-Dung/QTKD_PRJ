@@ -5,33 +5,53 @@ export type PriceListStatus =
   | 'Rejected'
   | 'Effective'
   | 'Superseded'
-  | 'Expired';
+  | 'Expired'
+  | 'RevisionRequested';
+
+export interface ServiceCategoryDto {
+  id: string;
+  code: string;
+  name: string;
+  description?: string | null;
+}
 
 export interface ServiceCatalogItemDto {
   id: string;
   code: string;
   name: string;
-  serviceCategory: string;
+  serviceCategoryId: string;
+  serviceCategoryCode: string;
+  serviceCategoryName: string;
+  unitOfMeasureId: string;
   defaultUnit: string;
+  defaultUnitPrice: number;
+  vatRate: number;
 }
 
 export interface UnitOfMeasureDto {
   id: string;
   code: string;
   name: string;
+  symbol?: string | null;
 }
 
 export interface PricingCatalogDto {
+  categories: ServiceCategoryDto[];
   services: ServiceCatalogItemDto[];
   units: UnitOfMeasureDto[];
 }
 
 export interface PriceItemDto {
   id: string;
+  serviceCatalogItemId?: string | null;
+  unitOfMeasureId?: string | null;
   serviceCode: string;
   serviceName: string;
   unit: string;
   unitPrice: number;
+  vatRate: number;
+  minQuantity?: number | null;
+  note?: string | null;
 }
 
 export interface PriceListDto {
@@ -40,16 +60,18 @@ export interface PriceListDto {
   name: string;
   customerId?: string | null;
   contractId: string;
+  serviceCategoryId?: string | null;
   serviceCategory: string;
   validFrom: string;
   validTo: string;
+  currency: string;
   version: number;
-  versionGroupId: string;
   previousVersionId?: string | null;
   status: number | PriceListStatus;
   statusName: PriceListStatus;
   isUsed: boolean;
-  rejectReason?: string | null;
+  description?: string | null;
+  rejectionReason?: string | null;
   createdAt: string;
   updatedAt?: string | null;
   items: PriceItemDto[];

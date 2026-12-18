@@ -10,9 +10,11 @@ export interface UserDto {
   fullName: string;
   email: string;
   phone?: string | null;
+  isActive?: boolean;
   department?: DepartmentDto | null;
   roles: string[];
   permissions: string[];
+  createdAt?: string;
   lastLoginAt?: string | null;
 }
 
@@ -56,5 +58,6 @@ export interface ApiProblem {
   title?: string;
   detail?: string;
   status?: number;
+  missingConditions?: string[];
   errors?: Record<string, string[]>;
 }

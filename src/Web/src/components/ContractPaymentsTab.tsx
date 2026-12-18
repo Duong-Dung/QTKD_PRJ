@@ -14,8 +14,10 @@ import { paymentService } from '../services/paymentService';
 import { productionService } from '../services/productionService';
 import { ApiError } from '../services/api';
 import type { BillingPeriodDto } from '../types/production';
-import type { PaymentStatementDto, WorkflowTimelineDto } from '../types/payment';
+import type { PaymentStatementDto } from '../types/payment';
+import type { WorkflowTimelineDto } from '../types/workflow';
 import { StatusBadge } from './StatusBadge';
+import { WorkflowApprovalStepper } from './WorkflowApprovalStepper';
 
 interface ContractPaymentsTabProps {
   contractId: string;
@@ -437,37 +439,12 @@ export const ContractPaymentsTab: React.FC<ContractPaymentsTabProps> = ({
                 </h5>
 
                 {timeline ? (
-                  <div className="space-y-2.5">
-                    {timeline.steps.map((step) => {
-                      const stepDone = step.status === 'Approved';
-                      const stepPending = step.status === 'Pending';
-                      const stepRejected = step.status === 'Rejected';
-                      return (
-                        <div
-                          key={step.stepInstanceId}
-                          className={`p-3 rounded-lg border text-xs flex items-center justify-between ${
-                            stepDone
-                              ? 'bg-emerald-50 border-emerald-200'
-                              : stepPending
-                                ? 'bg-blue-50 border-blue-200'
-                                : stepRejected
-                                  ? 'bg-rose-50 border-rose-200'
-                                  : 'bg-[#F8FAFC] border-[#E5E7EB]'
-                          }`}
-                        >
-                          <div>
-                            <p className="font-semibold text-[#111827]">
-                              {step.stepOrder}. {step.stepName}
-                            </p>
-                            <p className="text-[11px] text-[#4B5563]">
-                              Phụ trách: <strong>{step.assigneeName}</strong>
-                            </p>
-                          </div>
-                          <span className="font-semibold text-[11px]">{step.status}</span>
-                        </div>
-                      );
-                    })}
-                  </div>
+                  <WorkflowApprovalStepper
+                    timeline={timeline}
+                    isLoading={false}
+                    error={null}
+                    variant="stepper"
+                  />
                 ) : (
                   <div className="grid grid-cols-2 gap-2 text-xs">
                     <div className="p-2.5 rounded-lg border border-[#E5E7EB] bg-[#F8FAFC]">

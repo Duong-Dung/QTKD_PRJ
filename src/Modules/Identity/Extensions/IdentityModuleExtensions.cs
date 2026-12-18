@@ -6,6 +6,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.IdentityModel.Tokens;
 using Qtkd.BuildingBlocks.Persistence;
+using Qtkd.BuildingBlocks.Workflow;
 using Qtkd.Modules.Identity.Configuration;
 using Qtkd.Modules.Identity.Constants;
 using Qtkd.Modules.Identity.Persistence;
@@ -35,10 +36,11 @@ public static class IdentityModuleExtensions
 
         var signingKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(secretKey));
 
-        // 3. Đăng ký các dịch vụ cốt lõi (TASK-18)
+        // 3. Đăng ký các dịch vụ cốt lõi (TASK-18 / TASK-37)
         services.AddScoped<IPasswordHasher, PasswordHasher>();
         services.AddScoped<IJwtTokenService, JwtTokenService>();
         services.AddScoped<IAuthService, AuthService>();
+        services.AddScoped<IUserService, UserService>();
         services.AddScoped<IUserDirectoryLookup, UserDirectoryLookup>();
         services.AddScoped<IdentityDbSeeder>();
 

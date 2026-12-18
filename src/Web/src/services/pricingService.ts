@@ -64,7 +64,6 @@ export const pricingService = {
     validFrom: string;
     validTo: string;
     excludeId?: string;
-    excludeVersionGroupId?: string;
   }): Promise<PriceListOverlapResult> {
     const qs = new URLSearchParams({
       contractId: params.contractId,
@@ -73,7 +72,6 @@ export const pricingService = {
       validTo: params.validTo,
     });
     if (params.excludeId) qs.set('excludeId', params.excludeId);
-    if (params.excludeVersionGroupId) qs.set('excludeVersionGroupId', params.excludeVersionGroupId);
     return apiRequest<PriceListOverlapResult>(`/api/v1/pricing/check-overlap?${qs.toString()}`);
   },
 

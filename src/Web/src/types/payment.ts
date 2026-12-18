@@ -63,39 +63,3 @@ export interface CreatePaymentStatementRequest {
   periodId: string;
   lines?: CreatePaymentLineRequest[];
 }
-
-export interface WorkflowStepTimelineDto {
-  stepInstanceId: string;
-  stepOrder: number;
-  stepName: string;
-  status: string;
-  assigneeUserId: string;
-  assigneeName: string;
-  actedByUserId?: string | null;
-  actedByName?: string | null;
-  actedAt?: string | null;
-  comment?: string | null;
-}
-
-export interface WorkflowHistoryItemDto {
-  id: string;
-  action: string;
-  actorUserId: string;
-  actorName: string;
-  fromStatus?: string | null;
-  toStatus?: string | null;
-  comment?: string | null;
-  occurredAt: string;
-}
-
-export interface WorkflowTimelineDto {
-  instanceId: string;
-  entityType: string;
-  entityId: string;
-  status: string;
-  currentStepOrder: number;
-  startedAt: string;
-  completedAt?: string | null;
-  steps: WorkflowStepTimelineDto[];
-  history: WorkflowHistoryItemDto[];
-}

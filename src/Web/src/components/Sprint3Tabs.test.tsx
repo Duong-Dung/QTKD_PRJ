@@ -50,14 +50,14 @@ vi.mock('../services/paymentService', () => ({
 
 const samplePriceListUsed: PriceListDto = {
   id: 'pl-1',
-  code: 'BG-HD01-v1',
+  code: 'BG-HD01',
   name: 'Bảng giá Cảng Q1',
   contractId: 'c-1',
-  serviceCategory: 'Dịch vụ cảng',
+  serviceCategory: 'PORT_HANDLING',
   validFrom: '2026-01-01',
   validTo: '2026-03-31',
+  currency: 'VND',
   version: 1,
-  versionGroupId: 'pl-1',
   status: 5,
   statusName: 'Effective',
   isUsed: true,
@@ -65,10 +65,11 @@ const samplePriceListUsed: PriceListDto = {
   items: [
     {
       id: 'item-1',
-      serviceCode: 'CONT',
-      serviceName: 'Nâng hạ / xử lý container',
-      unit: 'container',
-      unitPrice: 500000,
+      serviceCode: 'BX_CONT_20',
+      serviceName: 'Bốc xếp container 20ft tại cảng',
+      unit: 'Container',
+      unitPrice: 850000,
+      vatRate: 0.1,
     },
   ],
 };
@@ -123,16 +124,24 @@ describe('Sprint 03 Hoang UI Tabs', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(pricingService.getCatalog).mockResolvedValue({
+      categories: [
+        { id: 'c1', code: 'PORT_HANDLING', name: 'Bốc xếp & Khai thác cảng' },
+      ],
       services: [
         {
           id: 's1',
-          code: 'CONT',
-          name: 'Nâng hạ / xử lý container',
-          serviceCategory: 'Dịch vụ cảng',
-          defaultUnit: 'container',
+          code: 'BX_CONT_20',
+          name: 'Bốc xếp container 20ft tại cảng',
+          serviceCategoryId: 'c1',
+          serviceCategoryCode: 'PORT_HANDLING',
+          serviceCategoryName: 'Bốc xếp & Khai thác cảng',
+          unitOfMeasureId: 'u1',
+          defaultUnit: 'Container',
+          defaultUnitPrice: 850000,
+          vatRate: 0.1,
         },
       ],
-      units: [{ id: 'u1', code: 'container', name: 'Container' }],
+      units: [{ id: 'u1', code: 'CONTAINER', name: 'Container', symbol: 'cont' }],
     });
     vi.mocked(pricingService.checkOverlap).mockResolvedValue({
       hasOverlap: false,

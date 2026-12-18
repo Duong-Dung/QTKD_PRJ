@@ -15,19 +15,22 @@ public class CustomerService : ICustomerService
     private readonly IValidator<UpdateCustomerRequest> _updateValidator;
     private readonly IValidator<UpdateCustomerStatusRequest>? _statusValidator;
     private readonly IValidator<GetCustomersQuery>? _queryValidator;
+    private readonly ICustomerCodeGenerator _codeGenerator;
 
     public CustomerService(
         CustomersDbContext dbContext,
         IValidator<CreateCustomerRequest> createValidator,
         IValidator<UpdateCustomerRequest> updateValidator,
         IValidator<UpdateCustomerStatusRequest>? statusValidator = null,
-        IValidator<GetCustomersQuery>? queryValidator = null)
+        IValidator<GetCustomersQuery>? queryValidator = null,
+        ICustomerCodeGenerator? codeGenerator = null)
     {
         _dbContext = dbContext;
         _createValidator = createValidator;
         _updateValidator = updateValidator;
         _statusValidator = statusValidator;
         _queryValidator = queryValidator;
+        _codeGenerator = codeGenerator ?? new CustomerCodeGenerator(dbContext);
     }
 
     public async Task<CustomerDto> CreateAsync(CreateCustomerRequest request, CancellationToken ct = default)
@@ -42,16 +45,23 @@ public class CustomerService : ICustomerService
             throw new ValidationAppException(errors, "Dữ liệu tạo khách hàng không hợp lệ.");
         }
 
-        var normalizedCode = request.Code.Trim();
-        var normalizedTaxCode = request.TaxCode.Trim();
-
-        // 2. Kiểm tra tính duy nhất của Mã khách hàng (Code)
-        var codeExists = await _dbContext.Customers
-            .AnyAsync(c => c.Code.ToLower() == normalizedCode.ToLower(), ct);
-        if (codeExists)
+        string normalizedCode;
+        if (string.IsNullOrWhiteSpace(request.Code))
         {
-            throw new ConflictException($"Mã khách hàng '{normalizedCode}' đã tồn tại trong hệ thống.");
+            normalizedCode = await _codeGenerator.GenerateCodeAsync(ct);
         }
+        else
+        {
+            normalizedCode = request.Code.Trim();
+            var codeExists = await _dbContext.Customers
+                .AnyAsync(c => c.Code.ToLower() == normalizedCode.ToLower(), ct);
+            if (codeExists)
+            {
+                throw new ConflictException($"Mã khách hàng '{normalizedCode}' đã tồn tại trong hệ thống.");
+            }
+        }
+
+        var normalizedTaxCode = request.TaxCode.Trim();
 
         // 3. Kiểm tra tính duy nhất của Mã số thuế (TaxCode)
         var taxCodeExists = await _dbContext.Customers

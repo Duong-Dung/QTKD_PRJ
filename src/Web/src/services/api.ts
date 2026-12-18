@@ -3,8 +3,19 @@ import type {
   CustomerDto,
   LoginResponse,
   PagedResult,
+  RoleDto,
   UserDto,
 } from "../types/identity";
+import type {
+  ReviewAddendumDto,
+  ReviewContractDto,
+  WorkflowAttachmentDto,
+  WorkflowDecisionResultDto,
+  WorkflowDefinitionDto,
+  WorkflowEntityType,
+  WorkflowInboxResponse,
+  WorkflowTimelineDto,
+} from "../types/workflow";
 
 const API_BASE_URL = (
   import.meta.env.VITE_API_BASE_URL ?? "http://localhost:5210"
@@ -20,6 +31,8 @@ export class ApiError extends Error {
   constructor(
     message: string,
     public readonly status: number,
+    public readonly missingConditions: string[] = [],
+    public readonly errors?: Record<string, string[]>,
   ) {
     super(message);
     this.name = "ApiError";
@@ -65,7 +78,11 @@ async function readError(response: Response) {
     problem.title ||
     `Yêu cầu không thành công (${response.status}).`;
 
-  return new ApiError(message, response.status);
+  const missingConditions = Array.isArray(problem.missingConditions)
+    ? problem.missingConditions.filter((item): item is string => typeof item === "string" && item.trim().length > 0)
+    : [];
+
+  return new ApiError(message, response.status, missingConditions, problem.errors);
 }
 
 async function requestRefresh() {
@@ -177,6 +194,169 @@ export function getCurrentUser() {
 
 export function getUsers() {
   return apiRequest<UserDto[]>("/api/v1/identity/users");
+}
+
+export function getRoles() {
+  return apiRequest<RoleDto[]>("/api/v1/identity/roles");
+}
+
+export function createUser(input: {
+  username: string;
+  fullName: string;
+  email: string;
+  phone?: string;
+  temporaryPassword?: string;
+  departmentId: string;
+  roleCodes: string[];
+}) {
+  return apiRequest<UserDto>("/api/v1/identity/users", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function updateUserProfile(
+  id: string,
+  input: { fullName: string; email: string; phone?: string },
+) {
+  return apiRequest<UserDto>(`/api/v1/identity/users/${id}`, {
+    method: "PUT",
+    body: JSON.stringify(input),
+  });
+}
+
+export function updateUserDepartment(id: string, departmentId: string) {
+  return apiRequest<UserDto>(`/api/v1/identity/users/${id}/department`, {
+    method: "PUT",
+    body: JSON.stringify({ departmentId }),
+  });
+}
+
+export function updateUserRoles(id: string, roleCodes: string[]) {
+  return apiRequest<UserDto>(`/api/v1/identity/users/${id}/roles`, {
+    method: "PUT",
+    body: JSON.stringify({ roleCodes }),
+  });
+}
+
+export function updateUserStatus(id: string, isActive: boolean, reason?: string) {
+  return apiRequest<UserDto>(`/api/v1/identity/users/${id}/status`, {
+    method: "PUT",
+    body: JSON.stringify({ isActive, reason }),
+  });
+}
+
+export function getWorkflowDefinitions() {
+  return apiRequest<WorkflowDefinitionDto[]>("/api/v1/workflow/definitions");
+}
+
+export function saveWorkflowDefinition(
+  definition: WorkflowDefinitionDto,
+  isNew: boolean,
+) {
+  const path = isNew
+    ? "/api/v1/workflow/definitions"
+    : `/api/v1/workflow/definitions/${definition.id}`;
+  return apiRequest<WorkflowDefinitionDto>(path, {
+    method: isNew ? "POST" : "PUT",
+    body: JSON.stringify(definition),
+  });
+}
+
+export function getWorkflowAssigneeCount(query: {
+  assigneeType: "User" | "RoleInDepartment";
+  userId?: string;
+  roleId?: string;
+  departmentId?: string;
+}) {
+  const params = new URLSearchParams({ assigneeType: query.assigneeType });
+  if (query.userId) params.set("userId", query.userId);
+  if (query.roleId) params.set("roleId", query.roleId);
+  if (query.departmentId) params.set("departmentId", query.departmentId);
+  return apiRequest<number | { count: number }>(
+    `/api/v1/workflow/count-assignees?${params.toString()}`,
+  );
+}
+
+export function getWorkflowInbox(query: {
+  pageIndex: number;
+  pageSize: number;
+  view: "Pending" | "History";
+  entityType?: WorkflowEntityType;
+}) {
+  const params = new URLSearchParams({
+    pageIndex: String(query.pageIndex),
+    pageSize: String(query.pageSize),
+    view: query.view,
+  });
+  if (query.entityType) params.set("entityType", query.entityType);
+  return apiRequest<WorkflowInboxResponse>(
+    `/api/v1/workflow/inbox?${params.toString()}`,
+  );
+}
+
+export function getWorkflowTimeline(
+  entityType: WorkflowEntityType,
+  entityId: string,
+) {
+  return apiRequest<WorkflowTimelineDto>(
+    `/api/v1/workflow/${entityType}/${entityId}/timeline`,
+  );
+}
+
+export function getReviewContract(id: string) {
+  return apiRequest<ReviewContractDto>(`/api/v1/contracts/${id}`);
+}
+
+export function getReviewAddendum(contractId: string, addendumId: string) {
+  return apiRequest<ReviewAddendumDto>(
+    `/api/v1/contracts/${contractId}/addenda/${addendumId}`,
+  );
+}
+
+export function getWorkflowAttachments(
+  contractId: string,
+  addendumId?: string,
+) {
+  const path = addendumId
+    ? `/api/v1/contracts/${contractId}/addenda/${addendumId}/attachments`
+    : `/api/v1/contracts/${contractId}/attachments`;
+  return apiRequest<WorkflowAttachmentDto[]>(path);
+}
+
+export async function downloadWorkflowAttachment(contractId: string, attachmentId: string, addendumId?: string) {
+  const path = addendumId
+    ? `/api/v1/contracts/${contractId}/addenda/${addendumId}/attachments/${attachmentId}`
+    : `/api/v1/contracts/${contractId}/attachments/${attachmentId}`;
+  const send = () => fetch(`${API_BASE_URL}${path}`, {
+    headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
+  });
+  let response = await send();
+  if (response.status === 401) {
+    const refreshed = await requestRefresh();
+    if (refreshed) response = await send();
+    else { clearSession(); onSessionExpired?.(); }
+  }
+  if (!response.ok) throw await readError(response);
+  return response.blob();
+}
+
+export function submitWorkflowDecision(
+  workflowInstanceId: string,
+  stepInstanceId: string,
+  action: "approve" | "reject" | "request-revision",
+  comment?: string,
+) {
+  return apiRequest<WorkflowDecisionResultDto>(
+    `/api/v1/workflow/${workflowInstanceId}/${action}`,
+    {
+      method: "POST",
+      body: JSON.stringify({
+        stepInstanceId,
+        ...(comment === undefined ? {} : { comment }),
+      }),
+    },
+  );
 }
 
 export function getCustomers(searchTerm: string, pageIndex: number) {

@@ -1,9 +1,8 @@
 using Microsoft.EntityFrameworkCore;
 using Qtkd.Api.Persistence;
 using Qtkd.BuildingBlocks.Persistence;
-using Qtkd.Modules.Identity.Services;
+using Qtkd.BuildingBlocks.Workflow;
 using Qtkd.Modules.Payments.Persistence;
-using Qtkd.Modules.Pricing.Persistence;
 using Qtkd.Modules.Production.Persistence;
 
 namespace Qtkd.Api.Extensions;
@@ -17,6 +16,8 @@ public static class PersistenceExtensions
 
         services.AddDbContext<QtkdDbContext>(options =>
             PostgresDbContextOptions.Configure(options, connectionString, "public"));
+        services.AddScoped<IWorkflowDocumentSummaryLookup, WorkflowDocumentSummaryLookup>();
+        services.AddScoped<IWorkflowDecisionUnitOfWork, WorkflowDecisionUnitOfWork>();
 
         return services;
     }
@@ -32,27 +33,24 @@ public static class PersistenceExtensions
         }
 
         using var scope = app.Services.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<QtkdDbContext>();
-        db.Database.Migrate();
-        scope.ServiceProvider.GetRequiredService<PricingDbContext>().Database.Migrate();
+        scope.ServiceProvider.GetRequiredService<QtkdDbContext>().Database.Migrate();
         scope.ServiceProvider.GetRequiredService<ProductionDbContext>().Database.Migrate();
         scope.ServiceProvider.GetRequiredService<PaymentsDbContext>().Database.Migrate();
-
-        // Tự động khởi tạo dữ liệu mẫu cho Identity nếu chưa có (TASK-14 / TASK-18)
-        var seeder = scope.ServiceProvider.GetService<IdentityDbSeeder>();
-        seeder?.SeedAsync().GetAwaiter().GetResult();
 
         return app;
     }
 
+    /// <summary>
+    /// Nạp dữ liệu mẫu mặc định (chỉ thực thi ở môi trường Development theo TASK-42).
+    /// </summary>
     public static async Task<WebApplication> SeedQtkdDataAsync(this WebApplication app)
     {
-        var shouldMigrate = app.Configuration.GetValue<bool?>("Database:MigrateOnStartup")
-            ?? app.Environment.IsDevelopment();
+        if (!app.Environment.IsDevelopment())
+        {
+            return app;
+        }
 
-        var shouldSeed = app.Configuration.GetValue<bool?>("Database:SeedOnStartup")
-            ?? shouldMigrate;
-
+        var shouldSeed = app.Configuration.GetValue<bool?>("Database:SeedOnStartup") ?? true;
         if (!shouldSeed)
         {
             return app;
@@ -61,9 +59,6 @@ public static class PersistenceExtensions
         using var scope = app.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<QtkdDbContext>();
         await QtkdDataSeeder.SeedAsync(db);
-
-        var pricingDb = scope.ServiceProvider.GetRequiredService<PricingDbContext>();
-        await PricingDbSeeder.SeedAsync(pricingDb);
         return app;
     }
 }

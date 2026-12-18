@@ -1,7 +1,9 @@
 using Qtkd.BuildingBlocks.Common;
+using System.Text.Json.Serialization;
 
 namespace Qtkd.Modules.Workflow.Entities;
 
+[JsonConverter(typeof(JsonStringEnumConverter<WorkflowEntityType>))]
 public enum WorkflowEntityType
 {
     Contract,
@@ -10,12 +12,14 @@ public enum WorkflowEntityType
     PaymentStatement
 }
 
+[JsonConverter(typeof(JsonStringEnumConverter<AssigneeType>))]
 public enum AssigneeType
 {
     User,
     RoleInDepartment
 }
 
+[JsonConverter(typeof(JsonStringEnumConverter<OnRejectAction>))]
 public enum OnRejectAction
 {
     Rejected,
@@ -37,7 +41,8 @@ public enum WorkflowStepStatus
     Pending,
     Approved,
     Rejected,
-    RevisionRequested
+    RevisionRequested,
+    Cancelled
 }
 
 public enum WorkflowAction
@@ -49,6 +54,9 @@ public enum WorkflowAction
     Cancel
 }
 
+/// <summary>
+/// Định nghĩa quy trình phê duyệt theo loại hồ sơ (<c>workflow_definitions</c>).
+/// </summary>
 public class WorkflowDefinition : AuditableEntity
 {
     public string Code { get; set; } = string.Empty;
@@ -61,6 +69,10 @@ public class WorkflowDefinition : AuditableEntity
     public ICollection<WorkflowInstance> Instances { get; set; } = new List<WorkflowInstance>();
 }
 
+/// <summary>
+/// Định nghĩa từng bước trong quy trình (<c>workflow_step_definitions</c>).
+/// Lưu cách giao người xử lý: người cụ thể (<see cref="AssigneeUserId"/>) hoặc vai trò + phòng ban (<see cref="AssigneeRoleId"/>, <see cref="AssigneeDepartmentId"/>).
+/// </summary>
 public class WorkflowStepDefinition : AuditableEntity
 {
     public Guid DefinitionId { get; set; }
@@ -76,6 +88,9 @@ public class WorkflowStepDefinition : AuditableEntity
     public ICollection<WorkflowStepInstance> StepInstances { get; set; } = new List<WorkflowStepInstance>();
 }
 
+/// <summary>
+/// Lần chạy quy trình cho một hồ sơ cụ thể (<c>workflow_instances</c>).
+/// </summary>
 public class WorkflowInstance : AuditableEntity
 {
     public Guid DefinitionId { get; set; }
@@ -92,6 +107,9 @@ public class WorkflowInstance : AuditableEntity
     public ICollection<WorkflowHistory> History { get; set; } = new List<WorkflowHistory>();
 }
 
+/// <summary>
+/// Từng bước thực tế của một lần chạy quy trình (<c>workflow_step_instances</c>).
+/// </summary>
 public class WorkflowStepInstance : AuditableEntity
 {
     public Guid InstanceId { get; set; }
@@ -108,6 +126,9 @@ public class WorkflowStepInstance : AuditableEntity
     public ICollection<WorkflowHistory> History { get; set; } = new List<WorkflowHistory>();
 }
 
+/// <summary>
+/// Lịch sử thao tác duyệt bất biến (<c>workflow_history</c>).
+/// </summary>
 public class WorkflowHistory
 {
     public Guid Id { get; set; } = Guid.CreateVersion7();
@@ -124,6 +145,9 @@ public class WorkflowHistory
     public WorkflowStepInstance? StepInstance { get; set; }
 }
 
+/// <summary>
+/// Lưu kết quả theo <c>Idempotency-Key</c> để chống Submit trùng lặp (<c>idempotency_records</c>).
+/// </summary>
 public class IdempotencyRecord
 {
     public Guid Id { get; set; } = Guid.CreateVersion7();
