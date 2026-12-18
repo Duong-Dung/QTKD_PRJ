@@ -5,6 +5,7 @@ using Qtkd.Modules.Production.Persistence;
 using Qtkd.Modules.Production.Services;
 using Qtkd.BuildingBlocks.Persistence;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Qtkd.Modules.Production.Periods;
 
 namespace Qtkd.Modules.Production.Extensions;
 
@@ -19,7 +20,11 @@ public static class ProductionModuleExtensions
             PostgresDbContextOptions.Configure(options, connectionString));
         services.AddScoped<ProductionService>();
         services.TryAddSingleton<TimeProvider>(TimeProvider.System);
-        services.TryAddScoped<IProductionPeriodGuard, UnavailableProductionPeriodGuard>();
+        services.AddScoped<ProductionPeriodAccess>();
+        services.AddScoped<ProductionPeriodService>();
+        services.TryAddScoped<IProductionPeriodStore, UnavailableProductionPeriodStore>();
+        services.TryAddScoped<IProductionPeriodPaymentGuard, UnavailableProductionPeriodPaymentGuard>();
+        services.TryAddScoped<IProductionPeriodGuard, ProductionPeriodRecordGuard>();
 
         return services;
     }

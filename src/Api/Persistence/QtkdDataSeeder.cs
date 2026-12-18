@@ -183,6 +183,7 @@ public static class QtkdDataSeeder
 
             // Pricing & Payments
             new() { Code = "production.manage", Module = "Production", Description = "Ghi nhận sản lượng Khai thác" },
+            new() { Code = "production.unlock", Module = "Production", Description = "Mở khóa kỳ sản lượng với lý do và nhật ký" },
             new() { Code = "pricing.manage", Module = "Pricing", Description = "Quản lý biểu giá dịch vụ" },
             new() { Code = "payment.manage", Module = "Payments", Description = "Quản lý bảng thanh toán đối soát" }
         };

@@ -18,6 +18,7 @@
 
   <ItemGroup>
     <Using Include="Xunit" />
+    <Compile Include="..\Shared\Task82TestAdapters.cs" Link="Task82TestAdapters.cs" />
   </ItemGroup>
 
   <ItemGroup>
