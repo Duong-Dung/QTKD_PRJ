@@ -52,6 +52,9 @@ public static class QtkdDataSeeder
         public static readonly Guid WorkflowStepPhapCheReview = Guid.Parse("019318a0-0901-7000-8000-000000000901");
         public static readonly Guid WorkflowStepGiamDocApprove = Guid.Parse("019318a0-0902-7000-8000-000000000902");
         public static readonly Guid WorkflowAddendumApproval = Guid.Parse("019318a0-0910-7000-8000-000000000910");
+        public static readonly Guid WorkflowPriceListApproval = Guid.Parse("019318a0-0920-7000-8000-000000000920");
+        public static readonly Guid WorkflowPriceListSales = Guid.Parse("019318a0-0921-7000-8000-000000000921");
+        public static readonly Guid WorkflowPriceListDirector = Guid.Parse("019318a0-0922-7000-8000-000000000922");
         public static readonly Guid WorkflowAddendumStepPhapCheReview = Guid.Parse("019318a0-0911-7000-8000-000000000911");
         public static readonly Guid WorkflowAddendumStepGiamDocApprove = Guid.Parse("019318a0-0912-7000-8000-000000000912");
 
@@ -617,6 +620,29 @@ public static class QtkdDataSeeder
             };
 
             await context.WorkflowDefinitions.AddAsync(addendumWorkflow);
+            await context.SaveChangesAsync();
+        }
+
+        // TASK-75: seed only when no active/custom workflow or matching seed version exists.
+        var hasPriceListWorkflow = await context.WorkflowDefinitions.AnyAsync(w =>
+            (w.EntityType == WorkflowEntityType.PriceList && w.IsActive)
+            || (w.Code == "PRICELIST_APPROVAL" && w.Version == 1));
+        if (!hasPriceListWorkflow)
+        {
+            context.WorkflowDefinitions.Add(new WorkflowDefinition
+            {
+                Id = Ids.WorkflowPriceListApproval, Code = "PRICELIST_APPROVAL", EntityType = WorkflowEntityType.PriceList,
+                Name = "Quy trình duyệt bảng giá", Version = 1, IsActive = true,
+                Steps =
+                [
+                    new() { Id = Ids.WorkflowPriceListSales, StepOrder = 1, Name = "Quản lý Kinh doanh",
+                        AssigneeType = AssigneeType.RoleInDepartment, AssigneeRoleId = managerRoleId,
+                        AssigneeDepartmentId = kinhDoanhDeptId, OnReject = OnRejectAction.RevisionRequested },
+                    new() { Id = Ids.WorkflowPriceListDirector, StepOrder = 2, Name = "Ban Giám đốc",
+                        AssigneeType = AssigneeType.RoleInDepartment, AssigneeRoleId = directorRoleId,
+                        AssigneeDepartmentId = banGiamDocDeptId, OnReject = OnRejectAction.Rejected }
+                ]
+            });
             await context.SaveChangesAsync();
         }
     }

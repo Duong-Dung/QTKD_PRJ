@@ -33,8 +33,19 @@ public sealed class WorkflowDocumentSummaryLookup(QtkdDbContext db) : IWorkflowD
                     contract.CustomerId, customer == null ? null : customer.Name)).ToListAsync(ct);
             foreach (var summary in summaries) result[new(summary.EntityType, summary.EntityId)] = summary;
         }
-        // PriceList/PaymentStatement are not in the unified migrated model yet.
-        // Never guess their ContractId from an unrelated entity with the same UUID.
+        var priceLists = references.Where(x => x.EntityType == "PriceList").Select(x => x.EntityId).Distinct().ToArray();
+        if (priceLists.Length > 0)
+        {
+            var summaries = await (from price in db.PriceLists.AsNoTracking()
+                join contract in db.Contracts.AsNoTracking() on price.ContractId equals contract.Id
+                join customer in db.Customers.AsNoTracking() on contract.CustomerId equals customer.Id into customers
+                from customer in customers.DefaultIfEmpty()
+                where priceLists.Contains(price.Id)
+                select new WorkflowDocumentSummary("PriceList", price.Id, price.Code, contract.Id, contract.Code,
+                    contract.CustomerId, customer == null ? null : customer.Name)).ToListAsync(ct);
+            foreach (var summary in summaries) result[new(summary.EntityType, summary.EntityId)] = summary;
+        }
+        // PaymentStatement still has no migrated adapter. Never borrow another type's metadata.
         return result;
     }
 }

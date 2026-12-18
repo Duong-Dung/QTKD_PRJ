@@ -122,6 +122,14 @@ public class WorkflowConfigurationPostgresTests : IClassFixture<PostgresWorkflow
     [PostgresWorkflowFact]
     public async Task UpdateActiveDefinition_IsAtomic_AndPreservesRunningInstanceAndOldSteps()
     {
+        // TASK-75 seeds an active PriceList workflow. This scenario installs its own definition in the isolated fixture.
+        using (var scope = fixture.Factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<WorkflowDbContext>();
+            foreach (var definition in await db.WorkflowDefinitions.Where(x => x.EntityType == WorkflowEntityType.PriceList && x.IsActive).ToListAsync())
+                definition.IsActive = false;
+            await db.SaveChangesAsync();
+        }
         var initial = Draft(true, "PriceList");
         for (var order = 2; order <= 3; order++)
         {
