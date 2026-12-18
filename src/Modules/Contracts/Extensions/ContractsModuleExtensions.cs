@@ -8,6 +8,7 @@ using Qtkd.BuildingBlocks.Workflow;
 using Qtkd.Modules.Contracts.Persistence;
 using Qtkd.Modules.Contracts.Services;
 using Qtkd.Modules.Contracts.Validators;
+using Qtkd.Modules.Contracts.Accountants;
 
 namespace Qtkd.Modules.Contracts.Extensions;
 
@@ -30,6 +31,11 @@ public static class ContractsModuleExtensions
         services.AddScoped<IContractService, ContractService>();
         services.AddScoped<IAddendumService, AddendumService>();
         services.AddScoped<IContractStatusSyncService, ContractStatusSyncService>();
+        services.AddScoped<ContractAccountantAccess>();
+        services.AddScoped<ContractAccountantService>();
+        services.TryAddSingleton<TimeProvider>(TimeProvider.System);
+        services.TryAddScoped<IContractAccountantStore, UnavailableContractAccountantStore>();
+        services.TryAddScoped<IContractPaymentOwnerGuard, ContractPaymentOwnerGuard>();
 
         return services;
     }

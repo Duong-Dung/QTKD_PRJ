@@ -164,6 +164,8 @@ public static class QtkdDataSeeder
             new() { Code = "contract.reject", Module = "Contracts", Description = "Từ chối phê duyệt hợp đồng" },
             new() { Code = "contract.cancel", Module = "Contracts", Description = "Hủy hợp đồng" },
 
+            new() { Code = "contract.assign_accountant", Module = "Contracts", Description = "Gán hoặc đổi Kế toán phụ trách hợp đồng đã duyệt" },
+
             // Customers
             new() { Code = "customer.create", Module = "Customers", Description = "Thêm mới khách hàng" },
             new() { Code = "customer.read", Module = "Customers", Description = "Xem thông tin khách hàng" },
@@ -235,7 +237,7 @@ public static class QtkdDataSeeder
                 "contract.create", "contract.read", "contract.update", "contract.submit", "contract.approve", "contract.reject",
                 "customer.create", "customer.read", "customer.update",
                 "workflow.read", "workflow.approve", "workflow.reject",
-                "pricing.manage", "payment.manage", "production.manage");
+                "pricing.manage", "payment.manage", "production.manage", "contract.assign_accountant");
 
         // 4. STAFF: Soạn thảo hợp đồng, gửi duyệt, quản lý khách hàng
         if (rolesMap.TryGetValue("STAFF", out var staffId))
