@@ -1,11 +1,15 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Calendar,
   CheckCircle2,
+  Download,
+  FileSpreadsheet,
+  Loader2,
   Lock,
   Plus,
   Unlock,
+  Upload,
   X,
 } from 'lucide-react';
 import { productionService } from '../services/productionService';
@@ -47,6 +51,13 @@ export const ContractPeriodsTab: React.FC<ContractPeriodsTabProps> = ({
   const [unlockTarget, setUnlockTarget] = useState<BillingPeriodDto | null>(null);
   const [unlockReason, setUnlockReason] = useState('');
   const [unlockError, setUnlockError] = useState<string | null>(null);
+
+  // CSV bulk import state (TASK-79)
+  const csvInputRef = useRef<HTMLInputElement | null>(null);
+  const [isImportingCsv, setIsImportingCsv] = useState(false);
+  const [csvSuccessMsg, setCsvSuccessMsg] = useState<string | null>(null);
+  const [csvErrorSummary, setCsvErrorSummary] = useState<string | null>(null);
+  const [csvRowErrors, setCsvRowErrors] = useState<string[]>([]);
 
   const isContractApproved = contractStatus === 'Approved' || contractStatus === 'Active';
 
@@ -158,6 +169,54 @@ export const ContractPeriodsTab: React.FC<ContractPeriodsTabProps> = ({
     }
   };
 
+  const handleDownloadCsvTemplate = async () => {
+    setCsvErrorSummary(null);
+    setCsvRowErrors([]);
+    try {
+      const blob = await productionService.downloadCsvTemplate();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'production-import-template.csv';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setCsvErrorSummary(err instanceof Error ? err.message : 'Không thể tải file CSV mẫu.');
+    }
+  };
+
+  const handleImportCsvFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    setIsImportingCsv(true);
+    setCsvSuccessMsg(null);
+    setCsvErrorSummary(null);
+    setCsvRowErrors([]);
+
+    try {
+      const res = await productionService.importCsv(file);
+      const msg = `Đã nhập thành công ${res.importedCount}/${res.totalRows} dòng sản lượng từ file "${file.name}".`;
+      setCsvSuccessMsg(msg);
+      onNotify?.('Nhập CSV sản lượng thành công', msg);
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setCsvErrorSummary(err.message);
+        if (err.errors) {
+          const lines = Object.values(err.errors).flat();
+          setCsvRowErrors(lines);
+        }
+      } else {
+        setCsvErrorSummary(err instanceof Error ? err.message : 'Không thể nhập file CSV sản lượng.');
+      }
+    } finally {
+      setIsImportingCsv(false);
+    }
+  };
+
   return (
     <div className="space-y-5">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
@@ -179,6 +238,95 @@ export const ContractPeriodsTab: React.FC<ContractPeriodsTabProps> = ({
           <Plus className="w-3.5 h-3.5" />
           <span>Tạo kỳ</span>
         </button>
+      </div>
+
+      {/* TASK-79: Nhập sản lượng hàng loạt từ file CSV */}
+      <div className="rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] p-4 space-y-3">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div className="flex items-start gap-2.5">
+            <FileSpreadsheet className="w-4 h-4 text-[#1E3A8A] mt-0.5 shrink-0" />
+            <div>
+              <h4 className="text-xs font-bold text-[#111827]">
+                Nhập sản lượng hàng loạt từ file CSV (TASK-79)
+              </h4>
+              <p className="text-[11px] text-[#4B5563] mt-0.5">
+                Kiểm tra toàn bộ từng dòng kèm số dòng, chặn ngày thuộc kỳ đã chốt; nếu có lỗi sẽ không nhập dòng nào.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={handleDownloadCsvTemplate}
+              className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border border-[#CBD5E1] bg-white hover:bg-[#EFF6FF] text-xs font-semibold text-[#1E3A8A] transition-colors"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Tải CSV mẫu</span>
+            </button>
+
+            <input
+              ref={csvInputRef}
+              type="file"
+              accept=".csv,text/csv"
+              className="hidden"
+              onChange={handleImportCsvFile}
+            />
+            <button
+              type="button"
+              disabled={isImportingCsv}
+              onClick={() => csvInputRef.current?.click()}
+              className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-[#0F766E] hover:bg-[#115E59] disabled:opacity-50 text-white text-xs font-semibold shadow-sm transition-colors"
+            >
+              {isImportingCsv ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Upload className="w-3.5 h-3.5" />
+              )}
+              <span>{isImportingCsv ? 'Đang nhập...' : 'Nhập file CSV'}</span>
+            </button>
+          </div>
+        </div>
+
+        {csvSuccessMsg && (
+          <div className="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-800">
+            <div className="flex items-center gap-1.5">
+              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+              <span>{csvSuccessMsg}</span>
+            </div>
+            <button type="button" onClick={() => setCsvSuccessMsg(null)} className="p-0.5">
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
+        {csvErrorSummary && (
+          <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-800 space-y-1.5">
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-start gap-1.5 font-semibold">
+                <AlertTriangle className="w-3.5 h-3.5 mt-0.5 shrink-0" />
+                <span>{csvErrorSummary}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setCsvErrorSummary(null);
+                  setCsvRowErrors([]);
+                }}
+                className="p-0.5"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+            {csvRowErrors.length > 0 && (
+              <ul className="list-disc pl-5 space-y-0.5 text-[11px] max-h-40 overflow-y-auto">
+                {csvRowErrors.map((lineErr, idx) => (
+                  <li key={`${idx}-${lineErr}`}>{lineErr}</li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
       </div>
 
       {errorBanner && (

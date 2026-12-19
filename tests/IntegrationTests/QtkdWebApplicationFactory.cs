@@ -5,9 +5,12 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Qtkd.Api.Persistence;
+using Qtkd.Modules.Audit.Persistence;
 using Qtkd.Modules.Contracts.Persistence;
 using Qtkd.Modules.Customers.Persistence;
+using Qtkd.Modules.ESign.Persistence;
 using Qtkd.Modules.Identity.Persistence;
+using Qtkd.Modules.Notification.Persistence;
 using Qtkd.Modules.Payments.Persistence;
 using Qtkd.Modules.Pricing.Persistence;
 using Qtkd.Modules.Production.Persistence;
@@ -60,6 +63,18 @@ public class QtkdWebApplicationFactory : WebApplicationFactory<Program>
 
             services.RemoveAll<DbContextOptions<PaymentsDbContext>>();
             services.AddDbContext<PaymentsDbContext>(options =>
+                options.UseInMemoryDatabase(_dbName).UseInternalServiceProvider(inMemoryServiceProvider));
+
+            services.RemoveAll<DbContextOptions<AuditDbContext>>();
+            services.AddDbContext<AuditDbContext>(options =>
+                options.UseInMemoryDatabase(_dbName).UseInternalServiceProvider(inMemoryServiceProvider));
+
+            services.RemoveAll<DbContextOptions<ESignDbContext>>();
+            services.AddDbContext<ESignDbContext>(options =>
+                options.UseInMemoryDatabase(_dbName).UseInternalServiceProvider(inMemoryServiceProvider));
+
+            services.RemoveAll<DbContextOptions<NotificationDbContext>>();
+            services.AddDbContext<NotificationDbContext>(options =>
                 options.UseInMemoryDatabase(_dbName).UseInternalServiceProvider(inMemoryServiceProvider));
         });
     }

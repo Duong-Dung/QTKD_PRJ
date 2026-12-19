@@ -61,10 +61,22 @@ public sealed class WorkflowDocumentSummaryLookup(QtkdDbContext db, PaymentsDbCo
                     s.Id,
                     s.StatementNumber,
                     s.ContractId,
-                    contractCode,
+                    contractCode ?? string.Empty,
                     s.CustomerId,
                     customerName);
             }
+        }
+        var priceLists = references.Where(x => x.EntityType == "PriceList").Select(x => x.EntityId).Distinct().ToArray();
+        if (priceLists.Length > 0)
+        {
+            var summaries = await (from price in db.PriceLists.AsNoTracking()
+                join contract in db.Contracts.AsNoTracking() on price.ContractId equals contract.Id
+                join customer in db.Customers.AsNoTracking() on contract.CustomerId equals customer.Id into customers
+                from customer in customers.DefaultIfEmpty()
+                where priceLists.Contains(price.Id)
+                select new WorkflowDocumentSummary("PriceList", price.Id, price.Code, contract.Id, contract.Code,
+                    contract.CustomerId, customer == null ? null : customer.Name)).ToListAsync(ct);
+            foreach (var summary in summaries) result[new(summary.EntityType, summary.EntityId)] = summary;
         }
         return result;
     }

@@ -18,6 +18,8 @@
 
   <ItemGroup>
     <Using Include="Xunit" />
+    <Compile Include="..\Shared\Task82TestAdapters.cs" Link="Task82TestAdapters.cs" />
+    <Compile Include="..\Shared\Task85TestAccountantStore.cs" Link="Task85TestAccountantStore.cs" />
   </ItemGroup>
 
   <ItemGroup>
@@ -29,6 +31,7 @@
     <ProjectReference Include="..\..\src\Modules\Payments\Qtkd.Modules.Payments.csproj" />
     <ProjectReference Include="..\..\src\Modules\Pricing\Qtkd.Modules.Pricing.csproj" />
     <ProjectReference Include="..\..\src\Modules\Production\Qtkd.Modules.Production.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Audit\Qtkd.Modules.Audit.csproj" />
   </ItemGroup>
 
 </Project>

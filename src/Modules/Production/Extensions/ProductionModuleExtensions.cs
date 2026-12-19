@@ -1,7 +1,9 @@
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Qtkd.BuildingBlocks.Contracts;
 using Qtkd.BuildingBlocks.Persistence;
+using Qtkd.Modules.Production.Periods;
 using Qtkd.Modules.Production.Persistence;
 using Qtkd.Modules.Production.Services;
 
@@ -17,9 +19,18 @@ public static class ProductionModuleExtensions
         services.AddDbContext<ProductionDbContext>(options =>
             PostgresDbContextOptions.Configure(options, connectionString, "production"));
 
-        services.AddScoped<ProductionPeriodService>();
-        services.AddScoped<IProductionPeriodService>(sp => sp.GetRequiredService<ProductionPeriodService>());
-        services.AddScoped<IBillingPeriodLookupService>(sp => sp.GetRequiredService<ProductionPeriodService>());
+        services.AddScoped<Services.ProductionPeriodService>();
+        services.AddScoped<IProductionPeriodService>(sp => sp.GetRequiredService<Services.ProductionPeriodService>());
+        services.AddScoped<IBillingPeriodLookupService>(sp => sp.GetRequiredService<Services.ProductionPeriodService>());
+
+        services.AddScoped<ProductionService>();
+        services.AddScoped<ProductionCsvImportService>();
+        services.TryAddSingleton<TimeProvider>(TimeProvider.System);
+        services.AddScoped<ProductionPeriodAccess>();
+        services.AddScoped<Periods.ProductionPeriodService>();
+        services.TryAddScoped<IProductionPeriodStore, UnavailableProductionPeriodStore>();
+        services.TryAddScoped<IProductionPeriodPaymentGuard, UnavailableProductionPeriodPaymentGuard>();
+        services.TryAddScoped<IProductionPeriodGuard, ProductionPeriodRecordGuard>();
 
         return services;
     }

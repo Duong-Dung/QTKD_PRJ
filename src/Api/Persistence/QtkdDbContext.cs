@@ -10,6 +10,8 @@ using Qtkd.Modules.Pricing.Entities;
 using Qtkd.Modules.Pricing.Persistence;
 using Qtkd.Modules.Workflow.Entities;
 using Qtkd.Modules.Workflow.Persistence;
+using Qtkd.Modules.Production.Entities;
+using Qtkd.Modules.Production.Persistence;
 
 namespace Qtkd.Api.Persistence;
 
@@ -45,6 +47,7 @@ public class QtkdDbContext : ModuleDbContext
     public DbSet<ServiceCatalogItem> ServiceCatalogItems => Set<ServiceCatalogItem>();
     public DbSet<PriceList> PriceLists => Set<PriceList>();
     public DbSet<PriceItem> PriceItems => Set<PriceItem>();
+    public DbSet<ProductionRecord> ProductionRecords => Set<ProductionRecord>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -56,12 +59,19 @@ public class QtkdDbContext : ModuleDbContext
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(ContractsDbContext).Assembly);
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(WorkflowDbContext).Assembly);
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(PricingDbContext).Assembly);
+        modelBuilder.ApplyConfigurationsFromAssembly(typeof(ProductionDbContext).Assembly);
 
         ConfigureCrossModuleRelationships(modelBuilder);
     }
 
     private static void ConfigureCrossModuleRelationships(ModelBuilder modelBuilder)
     {
+        modelBuilder.Entity<ProductionRecord>().HasOne<Contract>().WithMany()
+            .HasForeignKey(x => x.ContractId).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<ProductionRecord>().HasOne<ServiceCatalogItem>().WithMany()
+            .HasForeignKey(x => x.ServiceCatalogItemId).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<ProductionRecord>().HasOne<UnitOfMeasure>().WithMany()
+            .HasForeignKey(x => x.UnitOfMeasureId).OnDelete(DeleteBehavior.Restrict);
         modelBuilder.Entity<Contract>()
             .HasOne<Customer>()
             .WithMany()
@@ -75,6 +85,13 @@ public class QtkdDbContext : ModuleDbContext
             .HasForeignKey(x => x.OwnerUserId)
             .OnDelete(DeleteBehavior.Restrict)
             .HasConstraintName("fk_contracts_users_owner_user_id");
+
+        modelBuilder.Entity<Contract>()
+            .HasOne<User>()
+            .WithMany()
+            .HasForeignKey(x => x.PaymentOwnerUserId)
+            .OnDelete(DeleteBehavior.Restrict)
+            .HasConstraintName("fk_contracts_users_payment_owner_user_id");
 
         modelBuilder.Entity<ContractAddendum>()
             .HasOne<User>()

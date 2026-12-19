@@ -37,6 +37,7 @@ public class Contract : AuditableEntity
     public string? ServiceTerms { get; set; }
     public ContractStatus Status { get; set; } = ContractStatus.Draft;
     public Guid OwnerUserId { get; set; }
+    public Guid? PaymentOwnerUserId { get; set; }
     public Guid? RevisionOfContractId { get; set; }
     public string? CancelledReason { get; set; }
     public DateTimeOffset? CancelledAt { get; set; }

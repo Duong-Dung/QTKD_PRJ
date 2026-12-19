@@ -1,8 +1,9 @@
-import { apiRequest } from './api';
+import { apiDownloadBlob, apiRequest } from './api';
 import type {
   BillingPeriodDto,
   BillingPeriodOverlapResult,
   CreateBillingPeriodRequest,
+  ImportProductionCsvResultDto,
 } from '../types/production';
 
 export const productionService = {
@@ -45,6 +46,19 @@ export const productionService = {
     return apiRequest<BillingPeriodDto>(`/api/v1/production/periods/${periodId}/unlock`, {
       method: 'POST',
       body: JSON.stringify({ reason }),
+    });
+  },
+
+  async downloadCsvTemplate(): Promise<Blob> {
+    return apiDownloadBlob('/api/v1/production/records/csv-template');
+  },
+
+  async importCsv(file: File): Promise<ImportProductionCsvResultDto> {
+    const formData = new FormData();
+    formData.append('file', file);
+    return apiRequest<ImportProductionCsvResultDto>('/api/v1/production/records/import-csv', {
+      method: 'POST',
+      body: formData,
     });
   },
 };

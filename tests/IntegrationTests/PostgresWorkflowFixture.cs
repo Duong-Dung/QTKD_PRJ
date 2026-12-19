@@ -81,8 +81,10 @@ public sealed class PostgresWorkflowFactory(string connectionString) : WebApplic
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Development");
+        builder.UseSetting("ConnectionStrings:DefaultConnection", connectionString);
         builder.UseSetting("Database:MigrateOnStartup", "true");
         builder.UseSetting("Database:SeedOnStartup", "true");
+        builder.UseSetting("DailyStatusTransition:Enabled", "false");
         builder.ConfigureTestServices(services =>
         {
             services.AddSingleton<IDomainEventHandler<ContractStatusChangedEvent>>(OutcomeFailures);

@@ -1,9 +1,10 @@
-﻿import { apiRequest } from './api';
+import { apiRequest } from './api';
 import type { PagedResult } from '../types/identity';
 import type {
   AddendumChangeType,
   Attachment,
   Contract,
+  ContractAccountantDto,
   ContractAddendum,
   ContractStatus,
   CreateAddendumPayload,
@@ -26,6 +27,7 @@ export interface BackendContractDto {
   status: number | string;
   statusName?: string;
   ownerUserId?: string;
+  paymentOwnerUserId?: string | null;
   revisionOfContractId?: string;
   cancelledReason?: string;
   cancelledAt?: string;
@@ -155,6 +157,7 @@ export function mapBackendDtoToContract(dto: BackendContractDto, attachments: At
     status: parseContractStatus(dto.status, dto.statusName),
     ownerName: 'Cán bộ phụ trách',
     ownerId: dto.ownerUserId,
+    paymentOwnerUserId: dto.paymentOwnerUserId ?? null,
     cancelledReason: dto.cancelledReason,
     cancelledAt: dto.cancelledAt,
     attachments,
@@ -299,6 +302,16 @@ export const contractService = {
       },
     );
     return mapBackendAddendumToModel(dto);
+  },
+
+  async assignContractAccountant(
+    contractId: string,
+    paymentOwnerUserId: string
+  ): Promise<ContractAccountantDto> {
+    return apiRequest<ContractAccountantDto>(`/api/v1/contracts/${contractId}/accountant`, {
+      method: 'PUT',
+      body: JSON.stringify({ paymentOwnerUserId }),
+    });
   },
 };
 
