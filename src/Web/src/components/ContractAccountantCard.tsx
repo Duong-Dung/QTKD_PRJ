@@ -13,6 +13,7 @@ import type { UserDto } from '../types/identity';
 
 interface ContractAccountantCardProps {
   contractId: string;
+  contractStatus?: string;
   paymentOwnerUserId?: string | null;
   onAssigned?: (newOwnerUserId: string) => void;
 }
@@ -22,14 +23,19 @@ const ACCOUNTING_DEPARTMENT_CODE = 'TCKT';
 function canManageContractAccountant(user: UserDto | null): boolean {
   if (!user) return false;
   const roles = (user.roles || []).map((r) => r.trim().toUpperCase());
+  const permissions = (user.permissions || []).map((p) => p.trim().toLowerCase());
   const deptCode = user.department?.code?.trim().toUpperCase();
+  const hasPermission =
+    permissions.length === 0 || permissions.includes('contract.assign_accountant');
   const isAdmin = roles.includes('ADMIN');
-  const isAccountingManager = roles.includes('MANAGER') && deptCode === ACCOUNTING_DEPARTMENT_CODE;
-  return isAdmin || isAccountingManager;
+  const isAccountingManager =
+    roles.includes('MANAGER') && deptCode === ACCOUNTING_DEPARTMENT_CODE;
+  return hasPermission && (isAdmin || isAccountingManager);
 }
 
 export const ContractAccountantCard: React.FC<ContractAccountantCardProps> = ({
   contractId,
+  contractStatus,
   paymentOwnerUserId,
   onAssigned,
 }) => {
@@ -81,13 +87,15 @@ export const ContractAccountantCard: React.FC<ContractAccountantCardProps> = ({
   }, [contractId]);
 
   const canAssign = useMemo(() => canManageContractAccountant(currentUser), [currentUser]);
+  const isContractEligible =
+    !contractStatus || contractStatus === 'Approved' || contractStatus === 'Active';
 
   // Danh sách chọn CHỈ gồm người phòng Kế toán (TCKT) đang hoạt động
   const activeAccountants = useMemo(() => {
     return allUsers
       .filter(
         (u) =>
-          u.isActive !== false &&
+          u.isActive === true &&
           u.department?.code?.trim().toUpperCase() === ACCOUNTING_DEPARTMENT_CODE
       )
       .sort((a, b) => a.fullName.localeCompare(b.fullName, 'vi'));
@@ -148,14 +156,26 @@ export const ContractAccountantCard: React.FC<ContractAccountantCardProps> = ({
         {canAssign && (
           <button
             type="button"
+            disabled={!isContractEligible}
+            title={
+              isContractEligible
+                ? undefined
+                : 'Chỉ gán/đổi Kế toán cho hợp đồng đã duyệt (Approved) hoặc đang hiệu lực (Active).'
+            }
             onClick={handleOpenModal}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-white hover:bg-[#EFF6FF] border border-[#CBD5E1] hover:border-[#2563EB] rounded-lg text-[11px] font-semibold text-[#1E3A8A] transition-colors"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-white hover:bg-[#EFF6FF] border border-[#CBD5E1] hover:border-[#2563EB] disabled:opacity-50 disabled:cursor-not-allowed rounded-lg text-[11px] font-semibold text-[#1E3A8A] transition-colors"
           >
             <UserCog className="w-3.5 h-3.5" />
             <span>{assignedUserId ? 'Đổi Kế toán' : 'Gán Kế toán'}</span>
           </button>
         )}
       </div>
+
+      {canAssign && !isContractEligible && (
+        <p className="text-[11px] text-[#6B7280]">
+          Chỉ có thể gán hoặc đổi Kế toán phụ trách khi hợp đồng ở trạng thái Đã duyệt (Approved) hoặc Đang hiệu lực (Active).
+        </p>
+      )}
 
       {isLoading ? (
         <div className="flex items-center gap-2 text-xs text-[#6B7280] py-1">
@@ -182,9 +202,16 @@ export const ContractAccountantCard: React.FC<ContractAccountantCardProps> = ({
               </p>
             </div>
           </div>
-          <span className="shrink-0 inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#ECFDF5] text-[#047857] border border-[#A7F3D0]">
-            {assignedUser.department?.name || 'Tài chính - Kế toán'}
-          </span>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {assignedUser.isActive === false && (
+              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">
+                Tài khoản đã khóa
+              </span>
+            )}
+            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#ECFDF5] text-[#047857] border border-[#A7F3D0]">
+              {assignedUser.department?.name || 'Tài chính - Kế toán'}
+            </span>
+          </div>
         </div>
       ) : assignedUserId ? (
         <div className="bg-white p-3 rounded-lg border border-[#E5E7EB]">

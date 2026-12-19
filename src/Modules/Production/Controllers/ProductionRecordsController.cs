@@ -35,6 +35,11 @@ public class ProductionRecordsController(
             throw new ValidationAppException("file", "Vui lòng chọn file CSV sản lượng để nhập.");
         }
 
+        if (file.Length > ProductionCsvImportService.MaxFileSizeBytes)
+        {
+            throw new ValidationAppException("file", "Dung lượng file CSV vượt quá giới hạn 5 MB.");
+        }
+
         if (!file.FileName.EndsWith(".csv", StringComparison.OrdinalIgnoreCase))
         {
             throw new ValidationAppException("file", "Chỉ chấp nhận tệp định dạng .csv.");

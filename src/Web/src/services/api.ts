@@ -171,6 +171,34 @@ export async function apiRequest<T>(
   return (await response.json()) as T;
 }
 
+export async function apiDownloadBlob(
+  path: string,
+  retryAfterRefresh = true,
+): Promise<Blob> {
+  const headers = new Headers();
+  if (accessToken) headers.set("Authorization", `Bearer ${accessToken}`);
+
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE_URL}${path}`, { method: "GET", headers });
+  } catch {
+    throw new ApiError(
+      "Không thể kết nối máy chủ. Vui lòng kiểm tra máy chủ API và kết nối mạng.",
+      0,
+    );
+  }
+
+  if (response.status === 401 && retryAfterRefresh) {
+    const refreshed = await requestRefresh();
+    if (refreshed) return apiDownloadBlob(path, false);
+    clearSession();
+    onSessionExpired?.();
+  }
+
+  if (!response.ok) throw await readError(response);
+  return await response.blob();
+}
+
 export async function login(username: string, password: string) {
   const response = await apiRequest<LoginResponse>(
     "/api/v1/identity/login",

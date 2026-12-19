@@ -37,3 +37,21 @@ export interface BillingPeriodOverlapResult {
   message?: string | null;
   conflictingPeriods: BillingPeriodDto[];
 }
+
+export interface ProductionRecordDto {
+  id: string;
+  contractId: string;
+  serviceCatalogItemId: string;
+  serviceCode: string;
+  unitOfMeasureId: string;
+  unit: string;
+  occurredOn: string;
+  quantity: number;
+  note: string;
+}
+
+export interface ImportProductionCsvResultDto {
+  totalRows: number;
+  importedCount: number;
+  records: ProductionRecordDto[];
+}

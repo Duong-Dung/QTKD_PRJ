@@ -148,6 +148,13 @@ export const ContractForm: React.FC<ContractFormProps> = ({
 
   // Detail Tab state
   const [detailTab, setDetailTab] = useState<'info' | 'workflow' | 'annexes' | 'pricing' | 'periods' | 'payments' | 'files' | 'history'>('info');
+  const [paymentOwnerUserId, setPaymentOwnerUserId] = useState<string | null>(
+    contract?.paymentOwnerUserId ?? null
+  );
+
+  useEffect(() => {
+    setPaymentOwnerUserId(contract?.paymentOwnerUserId ?? null);
+  }, [contract?.id, contract?.paymentOwnerUserId]);
 
   // Workflow Timeline state (TASK-60 / TASK-59)
   const [timeline, setTimeline] = useState<WorkflowTimelineDto | null>(null);
@@ -1162,7 +1169,9 @@ export const ContractForm: React.FC<ContractFormProps> = ({
                     {/* TASK-86: Kế toán phụ trách thanh toán */}
                     <ContractAccountantCard
                       contractId={contract.id}
-                      paymentOwnerUserId={contract.paymentOwnerUserId}
+                      contractStatus={contract.status}
+                      paymentOwnerUserId={paymentOwnerUserId}
+                      onAssigned={(newOwnerId) => setPaymentOwnerUserId(newOwnerId)}
                     />
                   </div>
                 </div>

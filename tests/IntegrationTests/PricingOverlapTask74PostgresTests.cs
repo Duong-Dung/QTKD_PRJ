@@ -260,8 +260,10 @@ public sealed class PricingOverlapTask74PostgresTests(PricingTask74PostgresFixtu
         var serviceItem = await pricingDb.ServiceCatalogItems
             .AsNoTracking()
             .Include(s => s.ServiceCategory)
+            .Include(s => s.UnitOfMeasure)
             .FirstAsync(s => s.IsActive);
         var categoryCode = serviceItem.ServiceCategory?.Code ?? "PORT_HANDLING";
+        var unitCode = serviceItem.UnitOfMeasure?.Code ?? serviceItem.DefaultUnit;
 
         var svc = new PricingService(pricingDb, new RealContractLookup(qtkdDb));
         var transition = new PriceListStatusTransitionHandler(pricingDb, NullLogger<PriceListStatusTransitionHandler>.Instance);
@@ -274,7 +276,7 @@ public sealed class PricingOverlapTask74PostgresTests(PricingTask74PostgresFixtu
             categoryCode,
             new DateOnly(2026, 1, 1),
             new DateOnly(2026, 12, 31),
-            [new PriceItemRequest(serviceItem.Code, serviceItem.DefaultUnit, 500_000m)]));
+            [new PriceItemRequest(serviceItem.Code, unitCode, 500_000m)]));
 
         await svc.ApproveAsync(v1.Id);
         await transition.ExecuteAsync(new DateOnly(2026, 2, 1));
@@ -289,7 +291,7 @@ public sealed class PricingOverlapTask74PostgresTests(PricingTask74PostgresFixtu
                 categoryCode,
                 new DateOnly(2026, 1, 1),
                 new DateOnly(2026, 12, 31),
-                [new PriceItemRequest(serviceItem.Code, serviceItem.DefaultUnit, 550_000m)])));
+                [new PriceItemRequest(serviceItem.Code, unitCode, 550_000m)])));
         Assert.Contains("hãy tạo phiên bản mới", editEx.Message, StringComparison.OrdinalIgnoreCase);
 
         // Tạo v2 cùng khoảng ngày hiệu lực -> duyệt -> kích hoạt trong PostgreSQL thật (v1 -> Superseded, v2 -> Effective)
@@ -297,7 +299,7 @@ public sealed class PricingOverlapTask74PostgresTests(PricingTask74PostgresFixtu
             "Bảng giá E2E v2",
             new DateOnly(2026, 1, 1),
             new DateOnly(2026, 12, 31),
-            [new PriceItemRequest(serviceItem.Code, serviceItem.DefaultUnit, 560_000m)],
+            [new PriceItemRequest(serviceItem.Code, unitCode, 560_000m)],
             "Cập nhật giá v2"));
 
         await svc.ApproveAsync(v2.Id);

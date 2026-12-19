@@ -27,6 +27,8 @@ public sealed class ProductionCsvImportService(
     TimeProvider clock)
 {
     public const string TemplateFileName = "production-import-template.csv";
+    public const int MaxRowsPerImport = 5_000;
+    public const long MaxFileSizeBytes = 5 * 1024 * 1024; // 5 MB
 
     private static readonly string[] ExpectedHeaders =
     [
@@ -102,6 +104,11 @@ public sealed class ProductionCsvImportService(
             throw new ValidationAppException("file", "File CSV không có dòng dữ liệu nào ngoài dòng tiêu đề.");
         }
 
+        if (dataLines.Count > MaxRowsPerImport)
+        {
+            throw new ValidationAppException("file", $"File CSV vượt quá giới hạn tối đa {MaxRowsPerImport} dòng mỗi lần nhập (file hiện có {dataLines.Count} dòng).");
+        }
+
         // Nạp trước danh mục để kiểm tra nhanh và nhất quán toàn bộ file
         var allContracts = await contracts.Contracts
             .AsNoTracking()
@@ -125,17 +132,27 @@ public sealed class ProductionCsvImportService(
             .AsNoTracking()
             .ToListAsync(ct);
 
-        var priceItemKeys = (await pricing.PriceItems
-                .AsNoTracking()
-                .Where(pi => pi.PriceList != null && pi.ServiceCatalogItemId.HasValue && pi.UnitOfMeasureId.HasValue)
-                .Select(pi => new
-                {
-                    ContractId = pi.PriceList!.ContractId,
-                    ServiceId = pi.ServiceCatalogItemId!.Value,
-                    UnitId = pi.UnitOfMeasureId!.Value
-                })
-                .ToListAsync(ct))
-            .Select(x => (x.ContractId, x.ServiceId, x.UnitId))
+        var priceItems = await pricing.PriceItems
+            .AsNoTracking()
+            .Where(pi => pi.PriceList != null)
+            .Select(pi => new
+            {
+                ContractId = pi.PriceList!.ContractId,
+                pi.ServiceCatalogItemId,
+                pi.UnitOfMeasureId,
+                pi.ServiceCode,
+                pi.Unit
+            })
+            .ToListAsync(ct);
+
+        var priceItemKeysById = priceItems
+            .Where(x => x.ServiceCatalogItemId.HasValue && x.UnitOfMeasureId.HasValue)
+            .Select(x => (x.ContractId, x.ServiceCatalogItemId!.Value, x.UnitOfMeasureId!.Value))
+            .ToHashSet();
+
+        var priceItemKeysByCode = priceItems
+            .Where(x => !string.IsNullOrWhiteSpace(x.ServiceCode) && !string.IsNullOrWhiteSpace(x.Unit))
+            .Select(x => (x.ContractId, x.ServiceCode.Trim().ToUpperInvariant(), x.Unit.Trim().ToUpperInvariant()))
             .ToHashSet();
 
         var closedPeriods = await db.Periods
@@ -303,14 +320,21 @@ public sealed class ProductionCsvImportService(
             }
 
             // 7. Dịch vụ & đơn vị phải nằm trong bảng giá của hợp đồng
-            if (contract is not null && service is not null && unit is not null &&
-                !priceItemKeys.Contains((contract.Id, service.Id, unit.Id)))
+            if (contract is not null && service is not null && unit is not null)
             {
-                rowErrors.Add(new ProductionCsvRowErrorDto(
-                    currentLine,
-                    "ServiceCode",
-                    $"Dịch vụ '{service.Code}' với đơn vị '{unit.Code}' chưa có trong bảng giá của hợp đồng '{contract.Code}'."));
-                rowValid = false;
+                var matchedById = priceItemKeysById.Contains((contract.Id, service.Id, unit.Id));
+                var matchedByCode =
+                    priceItemKeysByCode.Contains((contract.Id, service.Code.Trim().ToUpperInvariant(), unit.Code.Trim().ToUpperInvariant()))
+                    || priceItemKeysByCode.Contains((contract.Id, service.Code.Trim().ToUpperInvariant(), unit.Name.Trim().ToUpperInvariant()));
+
+                if (!matchedById && !matchedByCode)
+                {
+                    rowErrors.Add(new ProductionCsvRowErrorDto(
+                        currentLine,
+                        "ServiceCode",
+                        $"Dịch vụ '{service.Code}' với đơn vị '{unit.Code}' chưa có trong bảng giá của hợp đồng '{contract.Code}'."));
+                    rowValid = false;
+                }
             }
 
             // 8. Ghi chú
