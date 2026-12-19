@@ -25,6 +25,7 @@ public class ProductionDbContext : ModuleDbContext
             entity.ToTable("billing_periods", table =>
             {
                 table.HasCheckConstraint("ck_billing_periods_valid_dates", "from_date <= to_date");
+                table.HasStatusCheck<ProductionPeriod, BillingPeriodStatus>("ck_billing_periods_status");
             });
 
             entity.HasIndex(p => new { p.ContractId, p.PeriodCode }).IsUnique();

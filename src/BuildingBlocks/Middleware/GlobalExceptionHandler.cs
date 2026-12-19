@@ -126,6 +126,10 @@ public class GlobalExceptionHandler : IExceptionHandler
                 "Khoảng hiệu lực bị chồng với một bảng giá đang có hiệu lực cùng hợp đồng và nhóm dịch vụ (PRC-03).",
             "uq_price_lists_code_version" =>
                 "Phiên bản bảng giá này vừa được tạo trùng lặp, vui lòng tải lại và thử lại.",
+            "ex_billing_periods_no_overlap" =>
+                "Khoảng thời gian của kỳ thanh toán bị chồng với một kỳ khác trong cùng hợp đồng.",
+            "ix_billing_periods_contract_id_period_code" =>
+                "Mã kỳ thanh toán đã tồn tại trên hợp đồng này.",
             _ when pgEx.SqlState == "23P01" =>
                 "Dữ liệu bị chồng khoảng thời gian/giá trị với bản ghi hiện có.",
             _ => "Dữ liệu bị trùng lặp với bản ghi đã tồn tại trong hệ thống."
