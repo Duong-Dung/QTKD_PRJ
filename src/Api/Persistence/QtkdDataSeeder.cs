@@ -56,11 +56,14 @@ public static class QtkdDataSeeder
         public static readonly Guid WorkflowStepPhapCheReview = Guid.Parse("019318a0-0901-7000-8000-000000000901");
         public static readonly Guid WorkflowStepGiamDocApprove = Guid.Parse("019318a0-0902-7000-8000-000000000902");
         public static readonly Guid WorkflowAddendumApproval = Guid.Parse("019318a0-0910-7000-8000-000000000910");
+        public static readonly Guid WorkflowPriceListApproval = Guid.Parse("019318a0-0920-7000-8000-000000000920");
+        public static readonly Guid WorkflowPriceListSales = Guid.Parse("019318a0-0921-7000-8000-000000000921");
+        public static readonly Guid WorkflowPriceListDirector = Guid.Parse("019318a0-0922-7000-8000-000000000922");
         public static readonly Guid WorkflowAddendumStepPhapCheReview = Guid.Parse("019318a0-0911-7000-8000-000000000911");
         public static readonly Guid WorkflowAddendumStepGiamDocApprove = Guid.Parse("019318a0-0912-7000-8000-000000000912");
-        public static readonly Guid WorkflowPaymentApproval = Guid.Parse("019318a0-0920-7000-8000-000000000920");
-        public static readonly Guid WorkflowPaymentStepKeToanReview = Guid.Parse("019318a0-0921-7000-8000-000000000921");
-        public static readonly Guid WorkflowPaymentStepGiamDocApprove = Guid.Parse("019318a0-0922-7000-8000-000000000922");
+        public static readonly Guid WorkflowPaymentApproval = Guid.Parse("019318a0-0930-7000-8000-000000000930");
+        public static readonly Guid WorkflowPaymentStepKeToanReview = Guid.Parse("019318a0-0931-7000-8000-000000000931");
+        public static readonly Guid WorkflowPaymentStepGiamDocApprove = Guid.Parse("019318a0-0932-7000-8000-000000000932");
 
         // Đơn vị tính chuẩn (Units of Measure - TASK-68)
         public static readonly Guid UomContainer = Guid.Parse("019318a0-0a01-7000-8000-000000000a01");
@@ -171,6 +174,8 @@ public static class QtkdDataSeeder
             new() { Code = "contract.reject", Module = "Contracts", Description = "Từ chối phê duyệt hợp đồng" },
             new() { Code = "contract.cancel", Module = "Contracts", Description = "Hủy hợp đồng" },
 
+            new() { Code = "contract.assign_accountant", Module = "Contracts", Description = "Gán hoặc đổi Kế toán phụ trách hợp đồng đã duyệt" },
+
             // Customers
             new() { Code = "customer.create", Module = "Customers", Description = "Thêm mới khách hàng" },
             new() { Code = "customer.read", Module = "Customers", Description = "Xem thông tin khách hàng" },
@@ -246,7 +251,8 @@ public static class QtkdDataSeeder
                 "customer.create", "customer.read", "customer.update",
                 "workflow.read", "workflow.approve", "workflow.reject",
                 "pricing.manage", "production.manage", "production.unlock",
-                "payment.manage", "payment.reconcile", "payment.submit", "payment.cancel");
+                "payment.manage", "payment.reconcile", "payment.submit", "payment.cancel",
+                "contract.assign_accountant");
 
         // 4. STAFF: Soạn thảo hợp đồng, gửi duyệt, quản lý khách hàng, sản lượng/thanh toán cơ bản
         if (rolesMap.TryGetValue("STAFF", out var staffId))
@@ -678,6 +684,7 @@ public static class QtkdDataSeeder
             await context.SaveChangesAsync();
         }
 
+        // TASK-91 / TASK-75: preserve active custom workflows and disabled seed versions.
         var hasPaymentWorkflow = await context.WorkflowDefinitions
             .AnyAsync(w => (w.Code == "PAYMENT_STATEMENT_APPROVAL" && w.Version == 1)
                            || (w.EntityType == WorkflowEntityType.PaymentStatement && w.IsActive));
@@ -702,7 +709,7 @@ public static class QtkdDataSeeder
                         AssigneeType = AssigneeType.RoleInDepartment,
                         AssigneeRoleId = managerRoleId,
                         AssigneeDepartmentId = keToanDeptId,
-                        OnReject = OnRejectAction.Rejected
+                        OnReject = OnRejectAction.RevisionRequested
                     },
                     new()
                     {
@@ -718,6 +725,46 @@ public static class QtkdDataSeeder
             };
 
             await context.WorkflowDefinitions.AddAsync(paymentWorkflow);
+            await context.SaveChangesAsync();
+        }
+
+        var hasPriceListWorkflow = await context.WorkflowDefinitions.AnyAsync(w =>
+            (w.EntityType == WorkflowEntityType.PriceList && w.IsActive)
+            || (w.Code == "PRICELIST_APPROVAL" && w.Version == 1));
+        if (!hasPriceListWorkflow)
+        {
+            context.WorkflowDefinitions.Add(new WorkflowDefinition
+            {
+                Id = Ids.WorkflowPriceListApproval,
+                Code = "PRICELIST_APPROVAL",
+                EntityType = WorkflowEntityType.PriceList,
+                Name = "Quy trình duyệt bảng giá",
+                Version = 1,
+                IsActive = true,
+                Steps =
+                [
+                    new()
+                    {
+                        Id = Ids.WorkflowPriceListSales,
+                        StepOrder = 1,
+                        Name = "Quản lý Kinh doanh",
+                        AssigneeType = AssigneeType.RoleInDepartment,
+                        AssigneeRoleId = managerRoleId,
+                        AssigneeDepartmentId = kinhDoanhDeptId,
+                        OnReject = OnRejectAction.RevisionRequested
+                    },
+                    new()
+                    {
+                        Id = Ids.WorkflowPriceListDirector,
+                        StepOrder = 2,
+                        Name = "Ban Giám đốc",
+                        AssigneeType = AssigneeType.RoleInDepartment,
+                        AssigneeRoleId = directorRoleId,
+                        AssigneeDepartmentId = banGiamDocDeptId,
+                        OnReject = OnRejectAction.Rejected
+                    }
+                ]
+            });
             await context.SaveChangesAsync();
         }
     }

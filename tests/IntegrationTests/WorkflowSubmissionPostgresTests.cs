@@ -144,6 +144,10 @@ public class WorkflowSubmissionPostgresTests(PostgresWorkflowFixture fixture) : 
         using (var scope = Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<QtkdDbContext>();
+            // Replace TASK-75's seeded definition only inside this test database to exercise missing candidates.
+            foreach (var active in await db.WorkflowDefinitions.Where(x => x.EntityType == WorkflowEntityType.PriceList && x.IsActive).ToListAsync())
+                active.IsActive = false;
+            await db.SaveChangesAsync();
             var definition = new WorkflowDefinition { Code = "T46_EMPTY", Name = "Empty candidates", EntityType = WorkflowEntityType.PriceList,
                 Steps = [new WorkflowStepDefinition { StepOrder = 1, Name = "First", AssigneeType = AssigneeType.User, AssigneeUserId = QtkdDataSeeder.Ids.UserGiamDoc },
                     new WorkflowStepDefinition { StepOrder = 2, Name = "Missing", AssigneeType = AssigneeType.RoleInDepartment,

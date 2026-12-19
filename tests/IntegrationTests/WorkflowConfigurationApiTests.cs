@@ -138,6 +138,15 @@ public class WorkflowConfigurationApiTests : IClassFixture<QtkdWebApplicationFac
     [Fact]
     public async Task Activation_Deactivation_AndDuplicateActive_ReturnExpectedStatuses()
     {
+        // This scenario creates its own active definition instead of using the TASK-91 seed.
+        using (var scope = factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<WorkflowDbContext>();
+            foreach (var existing in await db.WorkflowDefinitions
+                .Where(x => x.EntityType == WorkflowEntityType.PaymentStatement && x.IsActive).ToListAsync())
+                existing.IsActive = false;
+            await db.SaveChangesAsync();
+        }
         var first = Draft();
         first["entityType"] = "PaymentStatement";
         first["isActive"] = true;

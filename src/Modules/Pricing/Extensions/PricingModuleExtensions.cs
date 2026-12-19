@@ -3,8 +3,10 @@ using Microsoft.Extensions.DependencyInjection;
 using Qtkd.BuildingBlocks.Contracts;
 using Qtkd.BuildingBlocks.Persistence;
 using Qtkd.BuildingBlocks.Scheduling;
+using Qtkd.BuildingBlocks.Workflow;
 using Qtkd.Modules.Pricing.Persistence;
 using Qtkd.Modules.Pricing.Services;
+using Qtkd.Modules.Pricing.Workflow;
 
 namespace Qtkd.Modules.Pricing.Extensions;
 
@@ -23,6 +25,9 @@ public static class PricingModuleExtensions
         services.AddScoped<IPricingUsageTracker>(sp => sp.GetRequiredService<PricingService>());
         services.AddScoped<IDailyStatusTransitionHandler, PriceListStatusTransitionHandler>();
 
+        services.AddScoped<PriceListWorkflowSubject>();
+        services.AddScoped<IWorkflowSubject>(provider => provider.GetRequiredService<PriceListWorkflowSubject>());
+        services.AddScoped<PriceListWorkflowService>();
         return services;
     }
 }

@@ -122,6 +122,14 @@ public class WorkflowConfigurationPostgresTests : IClassFixture<PostgresWorkflow
     [PostgresWorkflowFact]
     public async Task UpdateActiveDefinition_IsAtomic_AndPreservesRunningInstanceAndOldSteps()
     {
+        // TASK-75 seeds an active PriceList workflow. This scenario installs its own definition in the isolated fixture.
+        using (var scope = fixture.Factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<WorkflowDbContext>();
+            foreach (var definition in await db.WorkflowDefinitions.Where(x => x.EntityType == WorkflowEntityType.PriceList && x.IsActive).ToListAsync())
+                definition.IsActive = false;
+            await db.SaveChangesAsync();
+        }
         var initial = Draft(true, "PriceList");
         for (var order = 2; order <= 3; order++)
         {
@@ -177,6 +185,13 @@ public class WorkflowConfigurationPostgresTests : IClassFixture<PostgresWorkflow
     [PostgresWorkflowFact]
     public async Task FailedSecondSave_RollsBackDeactivation_AndAllNewRows()
     {
+        // TASK-91 seeds an active workflow. This isolated scenario needs its own active definition.
+        using (var setup = fixture.Factory.Services.CreateScope())
+        {
+            var workflow = setup.ServiceProvider.GetRequiredService<WorkflowDbContext>();
+            await workflow.WorkflowDefinitions.Where(x => x.EntityType == WorkflowEntityType.PaymentStatement && x.IsActive)
+                .ExecuteUpdateAsync(set => set.SetProperty(x => x.IsActive, false));
+        }
         var saved = await CreateAsync(Draft(true, "PaymentStatement"));
         var oldId = Guid.Parse(saved["id"]!.GetValue<string>());
         var code = saved["code"]!.GetValue<string>();

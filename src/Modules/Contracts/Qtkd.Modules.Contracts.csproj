@@ -3,6 +3,8 @@
   <ItemGroup>
     <ProjectReference Include="..\..\BuildingBlocks\Qtkd.BuildingBlocks.csproj" />
     <ProjectReference Include="..\Customers\Qtkd.Modules.Customers.csproj" />
+    <ProjectReference Include="..\Identity\Qtkd.Modules.Identity.csproj" />
+    <ProjectReference Include="..\Audit\Qtkd.Modules.Audit.csproj" />
   </ItemGroup>
 
   <PropertyGroup>

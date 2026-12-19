@@ -105,8 +105,9 @@ public sealed class WorkflowSubmissionService : IWorkflowSubmissionClient
         // Serialize keyed retries before checking the cache, then serialize all submissions
         // for the same document. Locks are scoped to this transaction, not to the process.
         await using var transaction = _dbContext.Database.ProviderName == "Npgsql.EntityFrameworkCore.PostgreSQL"
+            && _dbContext.Database.CurrentTransaction == null
             ? await _dbContext.Database.BeginTransactionAsync(ct) : null;
-        if (transaction != null)
+        if (_dbContext.Database.CurrentTransaction != null)
         {
             if (normalizedKey != null)
                 await LockSubmissionAsync($"key:{request.SubmittedByUserId:D}:{normalizedKey}", ct);
@@ -285,6 +286,8 @@ public sealed class WorkflowSubmissionService : IWorkflowSubmissionClient
         }
         catch (DbUpdateException ex)
         {
+            // A caller-owned transaction (e.g. PriceList submission) rolls back all participating modules.
+            if (transaction == null && _dbContext.Database.CurrentTransaction != null) throw;
             // A failed PostgreSQL transaction cannot be queried until it has rolled back.
             if (transaction != null) await transaction.RollbackAsync(CancellationToken.None);
             _dbContext.ChangeTracker.Clear();

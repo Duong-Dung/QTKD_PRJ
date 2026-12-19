@@ -21,7 +21,6 @@ public class ProductionPeriod : AuditableEntity
     public string? LockedBy { get; set; }
     public Guid? ClosedByUserId { get; set; }
 
-    public ICollection<ProductionRecord> Records { get; set; } = new List<ProductionRecord>();
     public ICollection<BillingPeriodUnlockLog> UnlockLogs { get; set; } = new List<BillingPeriodUnlockLog>();
 }
 
@@ -38,13 +37,12 @@ public class BillingPeriodUnlockLog : BaseEntity
 
 public class ProductionRecord : AuditableEntity
 {
-    public Guid PeriodId { get; set; }
-    public ProductionPeriod? Period { get; set; }
-
     public Guid ContractId { get; set; }
+    public Guid ServiceCatalogItemId { get; set; }
+    public Guid UnitOfMeasureId { get; set; }
+    public DateOnly OccurredOn { get; set; }
     public Guid CustomerId { get; set; }
     public string ServiceCode { get; set; } = string.Empty;
-    public DateOnly OccurredDate { get; set; }
     public decimal Quantity { get; set; }
     public string Unit { get; set; } = string.Empty;
     public string Source { get; set; } = string.Empty;

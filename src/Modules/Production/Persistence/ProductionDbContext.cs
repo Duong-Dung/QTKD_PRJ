@@ -19,6 +19,7 @@ public class ProductionDbContext : ModuleDbContext
         base.OnModelCreating(modelBuilder);
 
         modelBuilder.HasDefaultSchema("production");
+        modelBuilder.ApplyConfigurationsFromAssembly(typeof(ProductionDbContext).Assembly);
 
         modelBuilder.Entity<ProductionPeriod>(entity =>
         {
@@ -35,11 +36,6 @@ public class ProductionDbContext : ModuleDbContext
             entity.Property(p => p.Status).HasConversion<string>().HasMaxLength(20);
             entity.Property(p => p.LockedBy).HasMaxLength(150);
 
-            entity.HasMany(p => p.Records)
-                .WithOne(r => r.Period)
-                .HasForeignKey(r => r.PeriodId)
-                .OnDelete(DeleteBehavior.Cascade);
-
             entity.HasMany(p => p.UnlockLogs)
                 .WithOne(l => l.Period)
                 .HasForeignKey(l => l.PeriodId)
@@ -52,19 +48,6 @@ public class ProductionDbContext : ModuleDbContext
             entity.HasIndex(l => new { l.PeriodId, l.UnlockedAt });
             entity.Property(l => l.UnlockedByName).HasMaxLength(150).IsRequired();
             entity.Property(l => l.Reason).HasMaxLength(1000).IsRequired();
-        });
-
-        modelBuilder.Entity<ProductionRecord>(entity =>
-        {
-            entity.ToTable("production_records", table =>
-            {
-                table.HasCheckConstraint("ck_production_records_quantity_non_negative", "quantity >= 0");
-            });
-            entity.Property(r => r.ServiceCode).HasMaxLength(50).IsRequired();
-            entity.Property(r => r.Quantity).HasPrecision(18, 4);
-            entity.Property(r => r.Unit).HasMaxLength(50).IsRequired();
-            entity.Property(r => r.Source).HasMaxLength(100);
-            entity.Property(r => r.Note).HasMaxLength(500);
         });
     }
 }
