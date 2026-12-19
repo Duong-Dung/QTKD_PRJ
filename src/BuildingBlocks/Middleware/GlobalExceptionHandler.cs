@@ -130,6 +130,10 @@ public class GlobalExceptionHandler : IExceptionHandler
                 "Khoảng thời gian của kỳ thanh toán bị chồng với một kỳ khác trong cùng hợp đồng.",
             "ix_billing_periods_contract_id_period_code" =>
                 "Mã kỳ thanh toán đã tồn tại trên hợp đồng này.",
+            "ix_payment_statements_active_contract_period" =>
+                "Hợp đồng và kỳ này đã có bảng thanh toán đang hoạt động (chưa hủy).",
+            "ix_payment_statements_statement_number" =>
+                "Số bảng thanh toán bị trùng lặp, vui lòng thử lại.",
             _ when pgEx.SqlState == "23P01" =>
                 "Dữ liệu bị chồng khoảng thời gian/giá trị với bản ghi hiện có.",
             _ => "Dữ liệu bị trùng lặp với bản ghi đã tồn tại trong hệ thống."

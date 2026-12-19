@@ -21,7 +21,13 @@ public class PaymentsDbContext : ModuleDbContext
 
         modelBuilder.Entity<PaymentStatement>(entity =>
         {
-            entity.ToTable("payment_statements");
+            entity.ToTable("payment_statements", table =>
+            {
+                table.HasStatusCheck<PaymentStatement, PaymentStatementStatus>("ck_payment_statements_status");
+                table.HasCheckConstraint(
+                    "ck_payment_statements_amounts",
+                    "total_amount >= 0 AND vat_amount >= 0 AND grand_total >= 0");
+            });
             entity.HasIndex(s => s.StatementNumber).IsUnique();
             entity.HasIndex(s => new { s.ContractId, s.PeriodId })
                 .IsUnique()
@@ -48,7 +54,12 @@ public class PaymentsDbContext : ModuleDbContext
 
         modelBuilder.Entity<PaymentLine>(entity =>
         {
-            entity.ToTable("payment_lines");
+            entity.ToTable("payment_lines", table =>
+            {
+                table.HasCheckConstraint(
+                    "ck_payment_lines_values",
+                    "unit_price >= 0 AND quantity >= 0 AND amount >= 0 AND vat_rate >= 0 AND vat_rate <= 1 AND vat_amount >= 0 AND line_total >= 0");
+            });
             entity.Property(l => l.ServiceCode).HasMaxLength(50).IsRequired();
             entity.Property(l => l.ServiceName).HasMaxLength(256).IsRequired();
             entity.Property(l => l.Unit).HasMaxLength(50).IsRequired();
