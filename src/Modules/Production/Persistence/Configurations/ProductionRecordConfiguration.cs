@@ -8,7 +8,7 @@ public class ProductionRecordConfiguration : IEntityTypeConfiguration<Production
 {
     public void Configure(EntityTypeBuilder<ProductionRecord> builder)
     {
-        builder.ToTable("production_records", table =>
+        builder.ToTable("production_records", "public", table =>
             table.HasCheckConstraint("ck_production_records_quantity", "quantity >= 0"));
         builder.HasKey(x => x.Id);
         builder.Property(x => x.ServiceCode).HasMaxLength(50).IsRequired();

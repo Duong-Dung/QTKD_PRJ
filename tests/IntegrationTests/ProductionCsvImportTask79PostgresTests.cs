@@ -8,7 +8,7 @@ using Qtkd.Modules.Contracts.Persistence;
 using Qtkd.Modules.Identity.Persistence;
 using Qtkd.Modules.Pricing.Entities;
 using Qtkd.Modules.Pricing.Persistence;
-using Qtkd.Modules.Production.Entities;
+using Qtkd.Modules.Production.Periods;
 using Qtkd.Modules.Production.Persistence;
 using Qtkd.Modules.Production.Services;
 using Testcontainers.PostgreSql;
@@ -107,6 +107,43 @@ public sealed class ProductionCsvImportTask79PostgresTests(ProductionCsvTask79Po
         }
     }
 
+    private sealed class ClosedFebPeriodStore(Guid contractId) : IProductionPeriodStore
+    {
+        public Task<IProductionPeriodSession> AcquireAsync(
+            IReadOnlyCollection<Guid> contractIds,
+            CancellationToken ct = default)
+            => Task.FromResult<IProductionPeriodSession>(new Session(contractId));
+
+        private sealed class Session(Guid targetContractId) : IProductionPeriodSession
+        {
+            public Task<IReadOnlyList<ProductionPeriodSnapshot>> ListAsync(Guid contractId, CancellationToken ct = default)
+            {
+                if (contractId != targetContractId)
+                {
+                    return Task.FromResult<IReadOnlyList<ProductionPeriodSnapshot>>([]);
+                }
+
+                IReadOnlyList<ProductionPeriodSnapshot> periods =
+                [
+                    new ProductionPeriodSnapshot(
+                        Guid.NewGuid(),
+                        contractId,
+                        new DateOnly(2026, 2, 1),
+                        new DateOnly(2026, 2, 28),
+                        ProductionPeriodStatus.Closed,
+                        QtkdDataSeeder.Ids.UserNvKhaiThac,
+                        DateTimeOffset.UtcNow)
+                ];
+                return Task.FromResult(periods);
+            }
+
+            public Task SaveAsync(ProductionPeriodSnapshot period, ProductionPeriodAudit audit, CancellationToken ct = default)
+                => Task.CompletedTask;
+
+            public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        }
+    }
+
     private async Task<(Contract Contract, string ServiceCode, string UnitCode)> SeedContractWithPriceListAsync(string prefix)
     {
         await using var db = fixture.CreateQtkdDbContext();
@@ -165,13 +202,14 @@ public sealed class ProductionCsvImportTask79PostgresTests(ProductionCsvTask79Po
         ProductionDbContext prodDb,
         ContractsDbContext contractsDb,
         PricingDbContext pricingDb,
-        IdentityDbContext identityDb)
+        IdentityDbContext identityDb,
+        IProductionPeriodGuard? guard = null)
         => new(
             prodDb,
             contractsDb,
             pricingDb,
             identityDb,
-            new AllowGuard(),
+            guard ?? new AllowGuard(),
             new FixedClock(new DateTimeOffset(2026, 3, 15, 9, 0, 0, TimeSpan.FromHours(7))));
 
     [Fact]
@@ -210,25 +248,9 @@ public sealed class ProductionCsvImportTask79PostgresTests(ProductionCsvTask79Po
     }
 
     [Fact]
-    public async Task PostgresImportCsv_ClosedPeriodOrInvalidRow_ShouldInsertZeroRows()
+    public async Task PostgresImportCsv_InvalidRow_ShouldReportLineNumbersAndInsertZeroRows()
     {
         var (contract, serviceCode, unitCode) = await SeedContractWithPriceListAsync("T79-ERR");
-
-        await using (var seedPeriodDb = fixture.CreateProductionDbContext())
-        {
-            seedPeriodDb.Periods.Add(new ProductionPeriod
-            {
-                Id = Guid.CreateVersion7(),
-                ContractId = contract.Id,
-                PeriodCode = $"KY-{Guid.NewGuid().ToString("N")[..6].ToUpperInvariant()}",
-                Name = "Kỳ tháng 02/2026 đã chốt",
-                FromDate = new DateOnly(2026, 2, 1),
-                ToDate = new DateOnly(2026, 2, 28),
-                Status = BillingPeriodStatus.Closed,
-                IsLocked = true
-            });
-            await seedPeriodDb.SaveChangesAsync();
-        }
 
         await using var prodDb = fixture.CreateProductionDbContext();
         await using var contractsDb = fixture.CreateContractsDbContext();
@@ -239,8 +261,8 @@ public sealed class ProductionCsvImportTask79PostgresTests(ProductionCsvTask79Po
         var csv = $"""
             ContractCode,ServiceCode,OccurredOn,Quantity,UnitCode,Note
             {contract.Code},{serviceCode},2026-03-05,12,{unitCode},Dòng 2 hợp lệ
-            {contract.Code},{serviceCode},2026-02-14,4,{unitCode},Dòng 3 thuộc kỳ đã chốt
-            {contract.Code},{serviceCode},2026-03-07,-1,{unitCode},Dòng 4 số lượng âm
+            {contract.Code},{serviceCode},2026-03-07,-1,{unitCode},Dòng 3 số lượng âm
+            HD-KHONG-TON-TAI,{serviceCode},2026-03-08,5,{unitCode},Dòng 4 sai mã hợp đồng
             """;
 
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes(csv));
@@ -250,6 +272,35 @@ public sealed class ProductionCsvImportTask79PostgresTests(ProductionCsvTask79Po
         Assert.True(ex.Errors.ContainsKey("line_3"));
         Assert.True(ex.Errors.ContainsKey("line_4"));
         Assert.False(ex.Errors.ContainsKey("line_2"));
+
+        await using var verifyDb = fixture.CreateProductionDbContext();
+        var count = await verifyDb.Records.CountAsync(r => r.ContractId == contract.Id);
+        Assert.Equal(0, count);
+    }
+
+    [Fact]
+    public async Task PostgresImportCsv_DateInClosedPeriod_ShouldBlockAndInsertZeroRows()
+    {
+        var (contract, serviceCode, unitCode) = await SeedContractWithPriceListAsync("T79-LOCK");
+
+        await using var prodDb = fixture.CreateProductionDbContext();
+        await using var contractsDb = fixture.CreateContractsDbContext();
+        await using var pricingDb = fixture.CreatePricingDbContext();
+        await using var identityDb = fixture.CreateIdentityDbContext();
+
+        var guard = new ProductionPeriodRecordGuard(new ClosedFebPeriodStore(contract.Id));
+        var svc = CreateService(prodDb, contractsDb, pricingDb, identityDb, guard);
+        var csv = $"""
+            ContractCode,ServiceCode,OccurredOn,Quantity,UnitCode,Note
+            {contract.Code},{serviceCode},2026-03-05,12,{unitCode},Ngày kỳ mở
+            {contract.Code},{serviceCode},2026-02-14,4,{unitCode},Ngày kỳ đã chốt
+            """;
+
+        using var stream = new MemoryStream(Encoding.UTF8.GetBytes(csv));
+        var ex = await Assert.ThrowsAsync<ConflictException>(() =>
+            svc.ImportAsync(QtkdDataSeeder.Ids.UserNvKhaiThac, stream));
+
+        Assert.Contains("PRODUCTION_PERIOD_CLOSED", ex.Message, StringComparison.Ordinal);
 
         await using var verifyDb = fixture.CreateProductionDbContext();
         var count = await verifyDb.Records.CountAsync(r => r.ContractId == contract.Id);

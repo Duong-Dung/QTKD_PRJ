@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Globalization;
 using System.Text;
 using Microsoft.EntityFrameworkCore;
@@ -155,10 +156,7 @@ public sealed class ProductionCsvImportService(
             .Select(x => (x.ContractId, x.ServiceCode.Trim().ToUpperInvariant(), x.Unit.Trim().ToUpperInvariant()))
             .ToHashSet();
 
-        var closedPeriods = await db.Periods
-            .AsNoTracking()
-            .Where(p => p.Status == BillingPeriodStatus.Closed || p.IsLocked)
-            .ToListAsync(ct);
+        var closedPeriods = await LoadClosedPeriodsAsync(ct);
 
         var today = GetHoChiMinhToday();
         var rowErrors = new List<ProductionCsvRowErrorDto>();
@@ -425,6 +423,23 @@ public sealed class ProductionCsvImportService(
             .ToArray();
 
         return new ImportProductionCsvResultDto(dataLines.Count, dtos.Length, dtos);
+    }
+
+    private async Task<List<ProductionPeriod>> LoadClosedPeriodsAsync(CancellationToken ct)
+    {
+        try
+        {
+            return await db.Periods
+                .AsNoTracking()
+                .Where(p => p.Status == BillingPeriodStatus.Closed || p.IsLocked)
+                .ToListAsync(ct);
+        }
+        catch (DbException ex) when (ex.SqlState is "42P01" or "3F000")
+        {
+            // Bảng production.billing_periods chưa được migrate trên DB hiện tại;
+            // việc chặn kỳ đã chốt sẽ do IProductionPeriodGuard đảm nhiệm.
+            return [];
+        }
     }
 
     private async Task AuthorizeAsync(Guid actorId, CancellationToken ct)

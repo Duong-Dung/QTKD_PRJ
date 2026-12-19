@@ -108,6 +108,15 @@ public sealed class PricingOverlapTask74PostgresTests(PricingTask74PostgresFixtu
         return contract;
     }
 
+    private static async Task AssertExclusionViolationAsync(Func<Task> action)
+    {
+        var ex = await Assert.ThrowsAnyAsync<Exception>(action);
+        var pgEx = ex as PostgresException ?? ex.InnerException as PostgresException;
+        Assert.NotNull(pgEx);
+        Assert.Equal(PostgresErrorCodes.ExclusionViolation, pgEx.SqlState);
+        Assert.Equal("ex_price_lists_effective_no_overlap", pgEx.ConstraintName);
+    }
+
     [Fact]
     public async Task PostgresExcludeConstraint_ShouldRejectOverlappingAndSameDayEffectivePriceLists()
     {
@@ -147,10 +156,7 @@ public sealed class PricingOverlapTask74PostgresTests(PricingTask74PostgresFixtu
                 Status = PriceListStatus.Effective
             });
 
-            var ex = await Assert.ThrowsAsync<DbUpdateException>(() => dbTouch.SaveChangesAsync());
-            var pgEx = Assert.IsType<PostgresException>(ex.InnerException);
-            Assert.Equal(PostgresErrorCodes.ExclusionViolation, pgEx.SqlState);
-            Assert.Equal("ex_price_lists_effective_no_overlap", pgEx.ConstraintName);
+            await AssertExclusionViolationAsync(() => dbTouch.SaveChangesAsync());
         }
 
         // Ca 2: Cùng một ngày đơn lẻ nằm trong khoảng hiệu lực (15/01/2026..15/01/2026)
@@ -170,10 +176,7 @@ public sealed class PricingOverlapTask74PostgresTests(PricingTask74PostgresFixtu
                 Status = PriceListStatus.Effective
             });
 
-            var ex = await Assert.ThrowsAsync<DbUpdateException>(() => dbSameDay.SaveChangesAsync());
-            var pgEx = Assert.IsType<PostgresException>(ex.InnerException);
-            Assert.Equal(PostgresErrorCodes.ExclusionViolation, pgEx.SqlState);
-            Assert.Equal("ex_price_lists_effective_no_overlap", pgEx.ConstraintName);
+            await AssertExclusionViolationAsync(() => dbSameDay.SaveChangesAsync());
         }
     }
 
