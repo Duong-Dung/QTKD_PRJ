@@ -12,7 +12,7 @@ public sealed record SubmitPaymentRequest(string? Comment);
 
 [ApiController]
 [Authorize]
-[Route("api/v1/payments/{id:guid}")]
+[Route("api/v1/payments/workflow/{id:guid}")]
 public sealed class PaymentReconciliationController(PaymentReconciliationService service) : ControllerBase
 {
     private Guid Actor => Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue("sub"), out var id)

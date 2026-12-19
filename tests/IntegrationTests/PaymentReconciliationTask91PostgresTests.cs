@@ -46,7 +46,7 @@ public class PaymentReconciliationTask91PostgresTests(PostgresWorkflowFixture fi
     }
 
     private readonly Statement data = new();
-    private string Root => $"/api/v1/payments/{data.State.Id}";
+    private string Root => $"/api/v1/payments/workflow/{data.State.Id}";
     private WebApplicationFactory<Program> Host() => fixture.Factory.WithWebHostBuilder(b =>
         b.ConfigureTestServices(s => s.AddScoped<IPaymentWorkflowStore>(sp => new Store(data,
             sp.GetRequiredService<PaymentsDbContext>(), sp.GetRequiredService<WorkflowDbContext>()))));
@@ -125,7 +125,7 @@ public class PaymentReconciliationTask91PostgresTests(PostgresWorkflowFixture fi
         Assert.Equal(HttpStatusCode.Forbidden, (await sales.PostAsJsonAsync(Root + "/submit", new { })).StatusCode);
         foreach (var note in new[] { null, "  ", new string('x', 1001) })
             Assert.Equal(HttpStatusCode.BadRequest, (await operations.PostAsJsonAsync(Root + "/reconcile", new { customerConfirmationNote = note })).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, (await operations.PostAsJsonAsync($"/api/v1/payments/{Guid.NewGuid()}/reconcile", body)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await operations.PostAsJsonAsync($"/api/v1/payments/workflow/{Guid.NewGuid()}/reconcile", body)).StatusCode);
         var response = await accounting.PostAsJsonAsync(Root + "/submit", new { });
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         Assert.Contains("cần Khai thác đối soát với khách hàng trước", JsonNode.Parse(await response.Content.ReadAsStringAsync())!["detail"]!.ToString());
