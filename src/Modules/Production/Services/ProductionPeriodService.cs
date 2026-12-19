@@ -170,7 +170,7 @@ public sealed class ProductionPeriodService : IProductionPeriodService, IBilling
             Status = BillingPeriodStatus.Open,
             IsLocked = false,
             CreatedAt = DateTimeOffset.UtcNow,
-            CreatedBy = actorName
+            CreatedBy = ParseActorId(actorName)
         };
 
         _dbContext.Periods.Add(entity);
@@ -201,7 +201,7 @@ public sealed class ProductionPeriodService : IProductionPeriodService, IBilling
         period.LockedBy = string.IsNullOrWhiteSpace(actorName) ? "Khai thác" : actorName;
         period.ClosedByUserId = actorUserId;
         period.UpdatedAt = DateTimeOffset.UtcNow;
-        period.UpdatedBy = actorName;
+        period.UpdatedBy = actorUserId;
 
         await _dbContext.SaveChangesAsync(ct);
         return MapToDto(period);
@@ -253,7 +253,7 @@ public sealed class ProductionPeriodService : IProductionPeriodService, IBilling
         period.Status = BillingPeriodStatus.Open;
         period.IsLocked = false;
         period.UpdatedAt = now;
-        period.UpdatedBy = actorName;
+        period.UpdatedBy = actorUserId == Guid.Empty ? null : actorUserId;
         period.UnlockLogs.Add(unlockLog);
 
         await _dbContext.SaveChangesAsync(ct);
@@ -321,4 +321,7 @@ public sealed class ProductionPeriodService : IProductionPeriodService, IBilling
                 .Select(l => new BillingPeriodUnlockLogDto(l.Id, l.UnlockedByUserId, l.UnlockedByName, l.UnlockedAt, l.Reason))
                 .ToList());
     }
+
+    private static Guid? ParseActorId(string? actor)
+        => Guid.TryParse(actor, out var id) ? id : null;
 }

@@ -143,7 +143,7 @@ export const ContractPricingTab: React.FC<ContractPricingTabProps> = ({
   const openEditModal = (pl: PriceListDto) => {
     if (pl.isUsed) {
       setErrorBanner(
-        `Bảng giá ${pl.code} (v${pl.version}) đã được sử dụng để lập bảng thanh toán — hãy tạo phiên bản mới.`,
+        `Bảng giá ${pl.code} (v${pl.version}) đã được sử dụng để lập bảng thanh toán — hãy tạo phiên bản mới (PRC-05).`,
       );
       return;
     }
@@ -352,7 +352,9 @@ export const ContractPricingTab: React.FC<ContractPricingTabProps> = ({
       ) : (
         <div className="space-y-3">
           {priceLists.map((pl) => {
-            const canEditStatus = pl.statusName === 'Draft' || pl.statusName === 'Rejected';
+            const canEditStatus =
+              pl.statusName === 'Draft' ||
+              pl.statusName === 'Rejected';
             return (
               <div
                 key={pl.id}
@@ -399,13 +401,22 @@ export const ContractPricingTab: React.FC<ContractPricingTabProps> = ({
                       <span>Tạo phiên bản mới</span>
                     </button>
 
-                    {canEditStatus && !pl.isUsed && (
+                    {(canEditStatus || pl.isUsed) && (
                       <button
                         type="button"
                         onClick={() => openEditModal(pl)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#E5E7EB] hover:bg-[#F3F4F6] text-xs font-medium text-[#111827]"
+                        title={
+                          pl.isUsed
+                            ? 'Bảng giá đã sử dụng để lập bảng thanh toán — hãy tạo phiên bản mới (PRC-05)'
+                            : undefined
+                        }
+                        className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-xs font-medium ${
+                          pl.isUsed
+                            ? 'border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-800'
+                            : 'border-[#E5E7EB] hover:bg-[#F3F4F6] text-[#111827]'
+                        }`}
                       >
-                        <Edit3 className="w-3.5 h-3.5" />
+                        {pl.isUsed ? <Lock className="w-3.5 h-3.5" /> : <Edit3 className="w-3.5 h-3.5" />}
                         <span>Sửa</span>
                       </button>
                     )}

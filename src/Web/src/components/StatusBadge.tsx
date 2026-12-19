@@ -6,6 +6,7 @@ import {
   AlertTriangle,
   XCircle,
   FileEdit,
+  History,
   Send,
   ShieldCheck,
   Ban,
@@ -20,6 +21,7 @@ export type AnyStatus =
   | 'Approved'
   | 'Active'
   | 'Effective'
+  | 'Superseded'
   | 'Rejected'
   | 'Cancelled'
   | 'Expired'
@@ -149,6 +151,17 @@ export const StatusBadge: React.FC<StatusBadgeProps> = ({
         >
           {showIcon && <PauseCircle className="w-3.5 h-3.5 text-amber-600" />}
           <span>Tạm ngưng</span>
+        </span>
+      );
+
+    case 'superseded':
+    case 'đã thay thế':
+      return (
+        <span
+          className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded text-xs font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200 ${className}`}
+        >
+          {showIcon && <History className="w-3.5 h-3.5 text-indigo-600" />}
+          <span>Đã thay thế</span>
         </span>
       );
 

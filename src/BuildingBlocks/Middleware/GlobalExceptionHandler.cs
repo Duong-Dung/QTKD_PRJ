@@ -2,8 +2,10 @@ using System.Diagnostics;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Npgsql;
 using Qtkd.BuildingBlocks.Exceptions;
 
 namespace Qtkd.BuildingBlocks.Middleware;
@@ -80,6 +82,16 @@ public class GlobalExceptionHandler : IExceptionHandler
                     (int)appEx.StatusCode, httpContext.Request.Path, appEx.Message, traceId);
                 break;
 
+            case DbUpdateException dbEx when dbEx.InnerException is PostgresException pgEx && pgEx.SqlState is "23P01" or "23505":
+                httpContext.Response.StatusCode = StatusCodes.Status409Conflict;
+                problemDetails.Status = StatusCodes.Status409Conflict;
+                problemDetails.Title = "Xung đột dữ liệu";
+                problemDetails.Type = "https://httpstatuses.com/409";
+                problemDetails.Detail = ResolvePostgresConflictMessage(pgEx);
+                _logger.LogWarning(exception, "Vi phạm ràng buộc PostgreSQL [{SqlState}/{Constraint}] tại {Path}. TraceId: {TraceId}",
+                    pgEx.SqlState, pgEx.ConstraintName, httpContext.Request.Path, traceId);
+                break;
+
             case OperationCanceledException:
                 httpContext.Response.StatusCode = StatusCodes.Status499ClientClosedRequest;
                 problemDetails.Status = StatusCodes.Status499ClientClosedRequest;
@@ -104,5 +116,19 @@ public class GlobalExceptionHandler : IExceptionHandler
         await httpContext.Response.WriteAsJsonAsync(problemDetails, cancellationToken: cancellationToken);
 
         return true;
+    }
+
+    private static string ResolvePostgresConflictMessage(PostgresException pgEx)
+    {
+        return pgEx.ConstraintName switch
+        {
+            "ex_price_lists_effective_no_overlap" =>
+                "Khoảng hiệu lực bị chồng với một bảng giá đang có hiệu lực cùng hợp đồng và nhóm dịch vụ (PRC-03).",
+            "uq_price_lists_code_version" =>
+                "Phiên bản bảng giá này vừa được tạo trùng lặp, vui lòng tải lại và thử lại.",
+            _ when pgEx.SqlState == "23P01" =>
+                "Dữ liệu bị chồng khoảng thời gian/giá trị với bản ghi hiện có.",
+            _ => "Dữ liệu bị trùng lặp với bản ghi đã tồn tại trong hệ thống."
+        };
     }
 }

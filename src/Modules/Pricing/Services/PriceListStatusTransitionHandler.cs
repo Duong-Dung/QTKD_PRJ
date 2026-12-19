@@ -42,7 +42,7 @@ public sealed class PriceListStatusTransitionHandler : IDailyStatusTransitionHan
         {
             pl.Status = PriceListStatus.Expired;
             pl.UpdatedAt = now;
-            pl.UpdatedBy = "system-daily-job";
+            pl.UpdatedBy = null;
             changedCount++;
         }
 
@@ -71,19 +71,14 @@ public sealed class PriceListStatusTransitionHandler : IDailyStatusTransitionHan
                     && (chainIds.Contains(existing.Id) || string.Equals(existing.Code, pl.Code, StringComparison.OrdinalIgnoreCase)))
                 .ToList();
 
-            foreach (var old in oldEffectiveInChain)
-            {
-                old.Status = PriceListStatus.Superseded;
-                old.UpdatedAt = now;
-                old.UpdatedBy = "system-daily-job";
-                changedCount++;
-            }
-
             // PRC-03: Kiểm tra không có bảng giá Effective khác cùng hợp đồng + nhóm dịch vụ chồng thời gian
             var hasOverlap = contractLists.Any(other =>
                 other.Id != pl.Id
                 && other.Status == PriceListStatus.Effective
-                && string.Equals(other.ServiceCategory, pl.ServiceCategory, StringComparison.OrdinalIgnoreCase)
+                && !chainIds.Contains(other.Id)
+                && !string.Equals(other.Code, pl.Code, StringComparison.OrdinalIgnoreCase)
+                && ((pl.ServiceCategoryId.HasValue && other.ServiceCategoryId.HasValue && pl.ServiceCategoryId == other.ServiceCategoryId)
+                    || string.Equals(other.ServiceCategory.Trim(), pl.ServiceCategory.Trim(), StringComparison.OrdinalIgnoreCase))
                 && other.ValidFrom <= pl.ValidTo
                 && pl.ValidFrom <= other.ValidTo);
 
@@ -96,9 +91,18 @@ public sealed class PriceListStatusTransitionHandler : IDailyStatusTransitionHan
                 continue;
             }
 
+            // PRC-04: Chỉ supersede phiên bản cũ sau khi phiên bản mới đã qua kiểm tra overlap.
+            foreach (var old in oldEffectiveInChain)
+            {
+                old.Status = PriceListStatus.Superseded;
+                old.UpdatedAt = now;
+                old.UpdatedBy = null;
+                changedCount++;
+            }
+
             pl.Status = PriceListStatus.Effective;
             pl.UpdatedAt = now;
-            pl.UpdatedBy = "system-daily-job";
+            pl.UpdatedBy = null;
             changedCount++;
         }
 

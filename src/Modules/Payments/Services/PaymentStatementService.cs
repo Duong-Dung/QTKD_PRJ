@@ -181,7 +181,7 @@ public sealed class PaymentStatementService :
             GrandTotal = grandTotal,
             Status = PaymentStatementStatus.Calculated,
             CreatedAt = DateTimeOffset.UtcNow,
-            CreatedBy = actorName,
+            CreatedBy = ParseActorId(actorName),
             Lines = lines
         };
 
@@ -230,7 +230,7 @@ public sealed class PaymentStatementService :
         statement.ReconciledAt = now;
         statement.CustomerConfirmationNote = confirmationNote.Trim();
         statement.UpdatedAt = now;
-        statement.UpdatedBy = statement.ReconciledByName;
+        statement.UpdatedBy = actorUserId == Guid.Empty ? null : actorUserId;
 
         await _dbContext.SaveChangesAsync(ct);
         return MapToDto(statement);
@@ -315,7 +315,7 @@ public sealed class PaymentStatementService :
         statement.CancelledByUserId = actorUserId;
         statement.CancelledByName = string.IsNullOrWhiteSpace(actorName) ? "Người dùng" : actorName.Trim();
         statement.UpdatedAt = now;
-        statement.UpdatedBy = statement.CancelledByName;
+        statement.UpdatedBy = actorUserId == Guid.Empty ? null : actorUserId;
 
         await _dbContext.SaveChangesAsync(ct);
         return MapToDto(statement);
@@ -411,4 +411,7 @@ public sealed class PaymentStatementService :
                     l.LineTotal))
                 .ToList());
     }
+
+    private static Guid? ParseActorId(string? actor)
+        => Guid.TryParse(actor, out var id) ? id : null;
 }

@@ -214,7 +214,8 @@ public class PricingController : ControllerBase
 
     private string? GetActorName()
     {
-        return User.FindFirstValue(ClaimTypes.Name)
-            ?? User.FindFirstValue(ClaimTypes.NameIdentifier);
+        return User.FindFirstValue(ClaimTypes.NameIdentifier)
+            ?? User.FindFirstValue("sub")
+            ?? User.FindFirstValue(ClaimTypes.Name);
     }
 }

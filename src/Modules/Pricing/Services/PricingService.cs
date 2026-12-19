@@ -193,7 +193,7 @@ public sealed class PricingService : IPricingService, IPricingUsageTracker
             IsUsed = false,
             Description = request.Description?.Trim(),
             CreatedAt = DateTimeOffset.UtcNow,
-            CreatedBy = actor,
+            CreatedBy = ParseActorId(actor),
             Items = validatedItems
         };
 
@@ -220,11 +220,11 @@ public sealed class PricingService : IPricingService, IPricingUsageTracker
             throw new ConflictException("Bảng giá đã được sử dụng để lập bảng thanh toán, hãy tạo phiên bản mới (PRC-05).");
         }
 
-        // PRC-06: Chỉ sửa khi Draft hoặc Rejected
-        if (priceList.Status is not (PriceListStatus.Draft or PriceListStatus.Rejected or PriceListStatus.RevisionRequested))
+        // PRC-06: Chỉ được chỉnh sửa bảng giá ở trạng thái Draft hoặc Rejected.
+        if (priceList.Status is not (PriceListStatus.Draft or PriceListStatus.Rejected))
         {
             throw new ConflictException(
-                $"Chỉ được phép chỉnh sửa bảng giá ở trạng thái Nháp (Draft) hoặc Từ chối (Rejected). Trạng thái hiện tại: {priceList.Status} (PRC-06).");
+                $"Chỉ được chỉnh sửa bảng giá ở trạng thái Nháp (Draft) hoặc Từ chối (Rejected). Trạng thái hiện tại: {priceList.Status} (PRC-06).");
         }
 
         ValidateMetadataAndDates(request.Name, request.ServiceCategory, request.ValidFrom, request.ValidTo);
@@ -238,15 +238,16 @@ public sealed class PricingService : IPricingService, IPricingUsageTracker
         priceList.ValidTo = request.ValidTo;
         priceList.Description = request.Description?.Trim();
         priceList.UpdatedAt = DateTimeOffset.UtcNow;
-        priceList.UpdatedBy = actor;
+        priceList.UpdatedBy = ParseActorId(actor);
 
         _dbContext.PriceItems.RemoveRange(priceList.Items);
         priceList.Items.Clear();
         foreach (var item in newItems)
         {
             item.PriceListId = priceList.Id;
-            priceList.Items.Add(item);
         }
+
+        _dbContext.PriceItems.AddRange(newItems);
 
         await _dbContext.SaveChangesAsync(ct);
         return MapToDto(priceList);
@@ -359,7 +360,7 @@ public sealed class PricingService : IPricingService, IPricingUsageTracker
             IsUsed = false,
             Description = request.Description?.Trim() ?? source.Description,
             CreatedAt = DateTimeOffset.UtcNow,
-            CreatedBy = actor,
+            CreatedBy = ParseActorId(actor),
             Items = clonedItems
         };
 
@@ -429,7 +430,7 @@ public sealed class PricingService : IPricingService, IPricingUsageTracker
             throw new NotFoundException("Bảng giá", id);
         }
 
-        if (priceList.Status is not (PriceListStatus.Draft or PriceListStatus.Rejected or PriceListStatus.RevisionRequested))
+        if (priceList.Status is not (PriceListStatus.Draft or PriceListStatus.Rejected))
         {
             throw new ConflictException($"Chỉ được gửi duyệt bảng giá ở trạng thái Draft hoặc Rejected. Trạng thái hiện tại: {priceList.Status}.");
         }
@@ -442,7 +443,7 @@ public sealed class PricingService : IPricingService, IPricingUsageTracker
         priceList.Status = PriceListStatus.Submitted;
         priceList.RejectionReason = null;
         priceList.UpdatedAt = DateTimeOffset.UtcNow;
-        priceList.UpdatedBy = actor;
+        priceList.UpdatedBy = ParseActorId(actor);
 
         await _dbContext.SaveChangesAsync(ct);
         return MapToDto(priceList);
@@ -483,7 +484,7 @@ public sealed class PricingService : IPricingService, IPricingUsageTracker
 
         priceList.Status = PriceListStatus.Approved;
         priceList.UpdatedAt = DateTimeOffset.UtcNow;
-        priceList.UpdatedBy = actor;
+        priceList.UpdatedBy = ParseActorId(actor);
 
         await _dbContext.SaveChangesAsync(ct);
         return MapToDto(priceList);
@@ -513,7 +514,7 @@ public sealed class PricingService : IPricingService, IPricingUsageTracker
         priceList.Status = PriceListStatus.Rejected;
         priceList.RejectionReason = reason.Trim();
         priceList.UpdatedAt = DateTimeOffset.UtcNow;
-        priceList.UpdatedBy = actor;
+        priceList.UpdatedBy = ParseActorId(actor);
 
         await _dbContext.SaveChangesAsync(ct);
         return MapToDto(priceList);
@@ -739,6 +740,9 @@ public sealed class PricingService : IPricingService, IPricingUsageTracker
             suffix++;
         }
     }
+
+    private static Guid? ParseActorId(string? actor)
+        => Guid.TryParse(actor, out var id) ? id : null;
 
     internal static PriceListDto MapToDto(PriceList p)
     {

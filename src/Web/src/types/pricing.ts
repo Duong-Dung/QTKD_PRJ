@@ -5,8 +5,7 @@ export type PriceListStatus =
   | 'Rejected'
   | 'Effective'
   | 'Superseded'
-  | 'Expired'
-  | 'RevisionRequested';
+  | 'Expired';
 
 export interface ServiceCategoryDto {
   id: string;
