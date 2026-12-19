@@ -34,6 +34,9 @@ import { ApiError, getWorkflowTimeline } from '../services/api';
 import { generateIdempotencyKey } from '../services/contractService';
 import { ContractAddendaTab } from './ContractAddendaTab';
 import { StatusBadge } from './StatusBadge';
+import { ContractPricingTab } from './ContractPricingTab';
+import { ContractPeriodsTab } from './ContractPeriodsTab';
+import { ContractPaymentsTab } from './ContractPaymentsTab';
 import { WorkflowApprovalStepper } from './WorkflowApprovalStepper';
 
 export interface SubmitErrorState {
@@ -143,7 +146,7 @@ export const ContractForm: React.FC<ContractFormProps> = ({
   const [showDiscardEditConfirm, setShowDiscardEditConfirm] = useState(false);
 
   // Detail Tab state
-  const [detailTab, setDetailTab] = useState<'info' | 'workflow' | 'annexes' | 'files' | 'history'>('info');
+  const [detailTab, setDetailTab] = useState<'info' | 'workflow' | 'annexes' | 'pricing' | 'periods' | 'payments' | 'files' | 'history'>('info');
 
   // Workflow Timeline state (TASK-60 / TASK-59)
   const [timeline, setTimeline] = useState<WorkflowTimelineDto | null>(null);
@@ -1023,6 +1026,39 @@ export const ContractForm: React.FC<ContractFormProps> = ({
             </button>
             <button
               type="button"
+              onClick={() => setDetailTab('pricing')}
+              className={`py-3.5 text-xs font-semibold border-b-2 whitespace-nowrap transition-colors ${
+                detailTab === 'pricing'
+                  ? 'border-[#2563EB] text-[#2563EB]'
+                  : 'border-transparent text-[#4B5563] hover:text-[#111827]'
+              }`}
+            >
+              Bảng giá
+            </button>
+            <button
+              type="button"
+              onClick={() => setDetailTab('periods')}
+              className={`py-3.5 text-xs font-semibold border-b-2 whitespace-nowrap transition-colors ${
+                detailTab === 'periods'
+                  ? 'border-[#2563EB] text-[#2563EB]'
+                  : 'border-transparent text-[#4B5563] hover:text-[#111827]'
+              }`}
+            >
+              Kỳ thanh toán
+            </button>
+            <button
+              type="button"
+              onClick={() => setDetailTab('payments')}
+              className={`py-3.5 text-xs font-semibold border-b-2 whitespace-nowrap transition-colors ${
+                detailTab === 'payments'
+                  ? 'border-[#2563EB] text-[#2563EB]'
+                  : 'border-transparent text-[#4B5563] hover:text-[#111827]'
+              }`}
+            >
+              Thanh toán
+            </button>
+            <button
+              type="button"
               onClick={() => setDetailTab('files')}
               className={`py-3.5 text-xs font-semibold border-b-2 whitespace-nowrap transition-colors flex items-center gap-1.5 ${
                 detailTab === 'files'
@@ -1231,6 +1267,36 @@ export const ContractForm: React.FC<ContractFormProps> = ({
             {/* Tab 3: Phụ lục hợp đồng */}
             {detailTab === 'annexes' && contract && (
               <ContractAddendaTab contract={contract} />
+            )}
+
+            {/* Tab 3b: Bảng giá */}
+            {detailTab === 'pricing' && (
+              <ContractPricingTab
+                contractId={contract.id}
+                contractCode={contract.code}
+                contractStatus={contract.status}
+                defaultValidFrom={effectiveFrom}
+                defaultValidTo={effectiveTo}
+              />
+            )}
+
+            {/* Tab 3c: Kỳ thanh toán */}
+            {detailTab === 'periods' && (
+              <ContractPeriodsTab
+                contractId={contract.id}
+                contractCode={contract.code}
+                contractStatus={contract.status}
+                contractEffectiveFrom={effectiveFrom}
+                contractEffectiveTo={effectiveTo}
+              />
+            )}
+
+            {/* Tab 3d: Thanh toán */}
+            {detailTab === 'payments' && (
+              <ContractPaymentsTab
+                contractId={contract.id}
+                contractCode={contract.code}
+              />
             )}
 
             {/* Tab 4: Tệp đính kèm */}

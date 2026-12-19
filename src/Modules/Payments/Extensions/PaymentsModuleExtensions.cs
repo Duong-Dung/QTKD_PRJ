@@ -1,7 +1,9 @@
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Qtkd.BuildingBlocks.Contracts;
+using Qtkd.BuildingBlocks.Persistence;
 using Qtkd.Modules.Payments.Persistence;
+using Qtkd.Modules.Payments.Services;
 
 namespace Qtkd.Modules.Payments.Extensions;
 
@@ -9,14 +11,16 @@ public static class PaymentsModuleExtensions
 {
     public static IServiceCollection AddPaymentsModule(this IServiceCollection services, IConfiguration configuration)
     {
-        var connectionString = configuration.GetConnectionString("DefaultConnection") 
-            ?? "Host=localhost;Port=5432;Database=qtkd_db;Username=postgres;Password=postgres";
+        var connectionString = configuration.GetConnectionString("DefaultConnection")
+            ?? PostgresDbContextOptions.FallbackConnectionString;
 
         services.AddDbContext<PaymentsDbContext>(options =>
-            options.UseNpgsql(connectionString, npgsql =>
-            {
-                npgsql.MigrationsHistoryTable("__EFMigrationsHistory", "payments");
-            }));
+            PostgresDbContextOptions.Configure(options, connectionString, "payments"));
+
+        services.AddScoped<PaymentStatementService>();
+        services.AddScoped<IPaymentStatementService>(sp => sp.GetRequiredService<PaymentStatementService>());
+        services.AddScoped<IPaymentPeriodUsageChecker>(sp => sp.GetRequiredService<PaymentStatementService>());
+        services.AddScoped<IWorkflowEntityStatusSyncHandler>(sp => sp.GetRequiredService<PaymentStatementService>());
 
         return services;
     }

@@ -1,10 +1,11 @@
 using Microsoft.EntityFrameworkCore;
 using Qtkd.BuildingBlocks.Workflow;
+using Qtkd.Modules.Payments.Persistence;
 
 namespace Qtkd.Api.Persistence;
 
 /// <summary>TASK-51 composition adapter: resolves document/customer summaries without module dependencies.</summary>
-public sealed class WorkflowDocumentSummaryLookup(QtkdDbContext db) : IWorkflowDocumentSummaryLookup
+public sealed class WorkflowDocumentSummaryLookup(QtkdDbContext db, PaymentsDbContext? paymentsDb = null) : IWorkflowDocumentSummaryLookup
 {
     public async Task<IReadOnlyDictionary<WorkflowDocumentReference, WorkflowDocumentSummary>> GetSummariesAsync(
         IReadOnlyCollection<WorkflowDocumentReference> references, CancellationToken ct = default)
@@ -33,8 +34,38 @@ public sealed class WorkflowDocumentSummaryLookup(QtkdDbContext db) : IWorkflowD
                     contract.CustomerId, customer == null ? null : customer.Name)).ToListAsync(ct);
             foreach (var summary in summaries) result[new(summary.EntityType, summary.EntityId)] = summary;
         }
-        // PriceList/PaymentStatement are not in the unified migrated model yet.
-        // Never guess their ContractId from an unrelated entity with the same UUID.
+        var payments = references.Where(x => x.EntityType == "PaymentStatement").Select(x => x.EntityId).Distinct().ToArray();
+        if (payments.Length > 0 && paymentsDb is not null)
+        {
+            var stmtList = await paymentsDb.Statements.AsNoTracking()
+                .Where(s => payments.Contains(s.Id))
+                .Select(s => new { s.Id, s.StatementNumber, s.ContractId, s.CustomerId })
+                .ToListAsync(ct);
+
+            var contractIds = stmtList.Select(s => s.ContractId).Distinct().ToArray();
+            var contractMap = await db.Contracts.AsNoTracking()
+                .Where(c => contractIds.Contains(c.Id))
+                .ToDictionaryAsync(c => c.Id, c => c.Code, ct);
+
+            var customerIds = stmtList.Select(s => s.CustomerId).Distinct().ToArray();
+            var customerMap = await db.Customers.AsNoTracking()
+                .Where(c => customerIds.Contains(c.Id))
+                .ToDictionaryAsync(c => c.Id, c => c.Name, ct);
+
+            foreach (var s in stmtList)
+            {
+                contractMap.TryGetValue(s.ContractId, out var contractCode);
+                customerMap.TryGetValue(s.CustomerId, out var customerName);
+                result[new("PaymentStatement", s.Id)] = new WorkflowDocumentSummary(
+                    "PaymentStatement",
+                    s.Id,
+                    s.StatementNumber,
+                    s.ContractId,
+                    contractCode,
+                    s.CustomerId,
+                    customerName);
+            }
+        }
         return result;
     }
 }

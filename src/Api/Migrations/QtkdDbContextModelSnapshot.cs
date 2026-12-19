@@ -1012,7 +1012,7 @@ namespace Qtkd.Api.Migrations
 
                             t.HasCheckConstraint("ck_price_lists_scope_target", "contract_id IS NOT NULL AND ((scope = 'Customer' AND customer_id IS NOT NULL) OR (scope = 'Contract') OR (scope = 'ServiceCategory' AND (service_category_id IS NOT NULL OR length(btrim(service_category)) > 0)))");
 
-                            t.HasCheckConstraint("ck_price_lists_status", "status IN ('Draft', 'Submitted', 'Approved', 'Rejected', 'Effective', 'Superseded', 'Expired', 'RevisionRequested')");
+                            t.HasCheckConstraint("ck_price_lists_status", "status IN ('Draft', 'Submitted', 'Approved', 'Rejected', 'Effective', 'Superseded', 'Expired')");
 
                             t.HasCheckConstraint("ck_price_lists_valid_dates", "valid_from <= valid_to");
 

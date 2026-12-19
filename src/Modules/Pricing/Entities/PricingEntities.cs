@@ -10,8 +10,7 @@ public enum PriceListStatus
     Rejected = 4,
     Effective = 5,
     Superseded = 6,
-    Expired = 7,
-    RevisionRequested = 8
+    Expired = 7
 }
 
 /// <summary>

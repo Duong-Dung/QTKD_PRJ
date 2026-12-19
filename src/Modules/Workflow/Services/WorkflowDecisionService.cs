@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
+using Qtkd.BuildingBlocks.Contracts;
 using Qtkd.BuildingBlocks.Exceptions;
 using Qtkd.BuildingBlocks.Workflow;
 using Qtkd.Modules.Workflow.DTOs;
@@ -9,7 +10,8 @@ using Qtkd.Modules.Workflow.Persistence;
 namespace Qtkd.Modules.Workflow.Services;
 
 public sealed class WorkflowDecisionService(WorkflowDbContext db, IUserDirectoryLookup users,
-    IWorkflowAssigneeResolver resolver, IContractStatusSyncService outcomes, IWorkflowDecisionUnitOfWork unitOfWork)
+    IWorkflowAssigneeResolver resolver, IContractStatusSyncService outcomes, IWorkflowDecisionUnitOfWork unitOfWork,
+    IEnumerable<IWorkflowEntityStatusSyncHandler>? entitySyncHandlers = null)
 {
     public async Task<WorkflowDecisionResultDto> DecideAsync(Guid instanceId, Guid actorId,
         WorkflowAction action, WorkflowDecisionRequest request, CancellationToken ct = default)
@@ -41,7 +43,7 @@ public sealed class WorkflowDecisionService(WorkflowDbContext db, IUserDirectory
                 if (instance.Status != WorkflowInstanceStatus.Running || current.Status != WorkflowStepStatus.Pending
                     || current.StepOrder != instance.CurrentStepOrder || current.ActedByUserId.HasValue || current.ActedAt.HasValue)
                     throw new ConflictException("Bước không còn chờ bạn xử lý, đã được xử lý hoặc chưa đến lượt (APR-02). Hãy tải lại hồ sơ.");
-                if (instance.EntityType is not (WorkflowEntityType.Contract or WorkflowEntityType.Addendum))
+                if (instance.EntityType is not (WorkflowEntityType.Contract or WorkflowEntityType.Addendum or WorkflowEntityType.PaymentStatement))
                     throw new UnprocessableEntityException("Chưa có adapter đồng bộ kết quả duyệt cho loại hồ sơ này.");
 
                 var definitions = instance.Definition?.Steps.OrderBy(x => x.StepOrder).ToList() ?? [];
@@ -99,7 +101,22 @@ public sealed class WorkflowDecisionService(WorkflowDbContext db, IUserDirectory
                     await db.SaveChangesAsync(token);
                 }
                 if (instance.Status != WorkflowInstanceStatus.Running)
-                    await outcomes.SyncStatusAsync(new(instance.EntityType.ToString(), instance.EntityId, instance.Status.ToString(), actorId, comment), token);
+                {
+                    if (instance.EntityType is WorkflowEntityType.Contract or WorkflowEntityType.Addendum)
+                    {
+                        await outcomes.SyncStatusAsync(new(instance.EntityType.ToString(), instance.EntityId, instance.Status.ToString(), actorId, comment), token);
+                    }
+                    else if (entitySyncHandlers is not null)
+                    {
+                        foreach (var handler in entitySyncHandlers)
+                        {
+                            if (string.Equals(handler.EntityType, instance.EntityType.ToString(), StringComparison.OrdinalIgnoreCase))
+                            {
+                                await handler.SyncOutcomeAsync(instance.EntityId, instance.Status.ToString(), actorId, comment, token);
+                            }
+                        }
+                    }
+                }
 
                 return new WorkflowDecisionResultDto(instance.Id, current.Id, history.Id, action.ToString(), current.Status.ToString(), instance.Status.ToString(),
                     next?.StepOrder, next?.Id, nextAssignee, now, instance.CompletedAt, cancelled);

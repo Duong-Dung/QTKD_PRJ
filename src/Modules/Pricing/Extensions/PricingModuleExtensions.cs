@@ -1,7 +1,10 @@
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Qtkd.BuildingBlocks.Contracts;
 using Qtkd.BuildingBlocks.Persistence;
+using Qtkd.BuildingBlocks.Scheduling;
 using Qtkd.Modules.Pricing.Persistence;
+using Qtkd.Modules.Pricing.Services;
 
 namespace Qtkd.Modules.Pricing.Extensions;
 
@@ -14,6 +17,11 @@ public static class PricingModuleExtensions
 
         services.AddDbContext<PricingDbContext>(options =>
             PostgresDbContextOptions.Configure(options, connectionString, "public"));
+
+        services.AddScoped<PricingService>();
+        services.AddScoped<IPricingService>(sp => sp.GetRequiredService<PricingService>());
+        services.AddScoped<IPricingUsageTracker>(sp => sp.GetRequiredService<PricingService>());
+        services.AddScoped<IDailyStatusTransitionHandler, PriceListStatusTransitionHandler>();
 
         return services;
     }

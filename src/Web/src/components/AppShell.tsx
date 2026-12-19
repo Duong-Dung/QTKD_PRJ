@@ -9,6 +9,7 @@ import UsersPage from "../pages/UsersPage";
 import WorkflowConfigurationPage from "../pages/WorkflowConfigurationPage";
 import ProfilePage from "../pages/ProfilePage";
 import ContractsPage from "../pages/ContractsPage";
+import Sprint3ModuleWorkspacePage from "../pages/Sprint3ModuleWorkspacePage";
 import WorkflowInboxPage from "../pages/WorkflowInboxPage";
 import WorkflowReviewPage from "../pages/WorkflowReviewPage";
 import { getWorkflowInbox } from "../services/api";
@@ -510,6 +511,18 @@ export default function AppShell() {
             />
             <Route path="/contracts" element={<ContractsPage />} />
             <Route
+              path="/pricing"
+              element={<Sprint3ModuleWorkspacePage mode="pricing" />}
+            />
+            <Route
+              path="/production"
+              element={<Sprint3ModuleWorkspacePage mode="production" />}
+            />
+            <Route
+              path="/payments"
+              element={<Sprint3ModuleWorkspacePage mode="payments" />}
+            />
+            <Route
               path="/approvals"
               element={<WorkflowInboxPage />}
             />
@@ -529,6 +542,9 @@ export default function AppShell() {
                     "overview",
                     "customers",
                     "contracts",
+                    "pricing",
+                    "production",
+                    "payments",
                     "approvals",
                     "users",
                     "workflows",

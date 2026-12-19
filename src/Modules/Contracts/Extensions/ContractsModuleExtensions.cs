@@ -2,6 +2,7 @@ using FluentValidation;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Qtkd.BuildingBlocks.Contracts;
 using Qtkd.BuildingBlocks.Events;
 using Qtkd.BuildingBlocks.Persistence;
 using Qtkd.BuildingBlocks.Workflow;
@@ -28,6 +29,7 @@ public static class ContractsModuleExtensions
         // Đăng ký Service nghiệp vụ
         services.AddScoped<IContractCodeGenerator, ContractCodeGenerator>();
         services.AddScoped<IContractService, ContractService>();
+        services.AddScoped<IContractLookupService, ContractLookupService>();
         services.AddScoped<IAddendumService, AddendumService>();
         services.AddScoped<IContractStatusSyncService, ContractStatusSyncService>();
 

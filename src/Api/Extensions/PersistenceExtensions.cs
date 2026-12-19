@@ -2,6 +2,8 @@ using Microsoft.EntityFrameworkCore;
 using Qtkd.Api.Persistence;
 using Qtkd.BuildingBlocks.Persistence;
 using Qtkd.BuildingBlocks.Workflow;
+using Qtkd.Modules.Payments.Persistence;
+using Qtkd.Modules.Production.Persistence;
 
 namespace Qtkd.Api.Extensions;
 
@@ -31,8 +33,9 @@ public static class PersistenceExtensions
         }
 
         using var scope = app.Services.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<QtkdDbContext>();
-        db.Database.Migrate();
+        scope.ServiceProvider.GetRequiredService<QtkdDbContext>().Database.Migrate();
+        scope.ServiceProvider.GetRequiredService<ProductionDbContext>().Database.Migrate();
+        scope.ServiceProvider.GetRequiredService<PaymentsDbContext>().Database.Migrate();
 
         return app;
     }

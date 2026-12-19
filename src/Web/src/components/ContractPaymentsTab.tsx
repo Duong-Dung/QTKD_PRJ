@@ -1,0 +1,656 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  Ban,
+  CheckCircle2,
+  ClipboardCheck,
+  Clock,
+  Lock,
+  Plus,
+  Send,
+  ShieldCheck,
+  X,
+} from 'lucide-react';
+import { paymentService } from '../services/paymentService';
+import { productionService } from '../services/productionService';
+import { ApiError } from '../services/api';
+import type { BillingPeriodDto } from '../types/production';
+import type { PaymentStatementDto } from '../types/payment';
+import type { WorkflowTimelineDto } from '../types/workflow';
+import { StatusBadge } from './StatusBadge';
+import { WorkflowApprovalStepper } from './WorkflowApprovalStepper';
+
+interface ContractPaymentsTabProps {
+  contractId: string;
+  contractCode: string;
+  onNotify?: (title: string, desc: string) => void;
+}
+
+const CANCELLABLE_STATUSES = new Set(['Draft', 'Calculated', 'Reconciled']);
+const LOCKED_AFTER_SUBMIT_STATUSES = new Set([
+  'Submitted',
+  'Approved',
+  'Signing',
+  'Signed',
+  'Issued',
+]);
+
+export const ContractPaymentsTab: React.FC<ContractPaymentsTabProps> = ({
+  contractId,
+  contractCode,
+  onNotify,
+}) => {
+  const [statements, setStatements] = useState<PaymentStatementDto[]>([]);
+  const [periods, setPeriods] = useState<BillingPeriodDto[]>([]);
+  const [selectedStatement, setSelectedStatement] = useState<PaymentStatementDto | null>(null);
+  const [timeline, setTimeline] = useState<WorkflowTimelineDto | null>(null);
+  const [isLoading, setIsLoading] = useState(false);
+  const [errorBanner, setErrorBanner] = useState<string | null>(null);
+
+  // Create modal
+  const [showCreateModal, setShowCreateModal] = useState(false);
+  const [selectedPeriodId, setSelectedPeriodId] = useState('');
+  const [createError, setCreateError] = useState<string | null>(null);
+
+  // Reconcile modal (TASK-93)
+  const [reconcileTarget, setReconcileTarget] = useState<PaymentStatementDto | null>(null);
+  const [confirmationNote, setConfirmationNote] = useState('');
+  const [reconcileError, setReconcileError] = useState<string | null>(null);
+
+  // Cancel modal (TASK-92)
+  const [cancelTarget, setCancelTarget] = useState<PaymentStatementDto | null>(null);
+  const [cancelReason, setCancelReason] = useState('');
+  const [cancelError, setCancelError] = useState<string | null>(null);
+
+  const [isBusy, setIsBusy] = useState(false);
+
+  const loadTimeline = useCallback(async (statement: PaymentStatementDto | null) => {
+    if (!statement || (!statement.workflowInstanceId && !LOCKED_AFTER_SUBMIT_STATUSES.has(statement.statusName))) {
+      setTimeline(null);
+      return;
+    }
+    const wf = await paymentService.getWorkflowTimeline(statement.id);
+    setTimeline(wf);
+  }, []);
+
+  const loadAll = useCallback(async () => {
+    setIsLoading(true);
+    setErrorBanner(null);
+    try {
+      const [stmtList, periodList] = await Promise.all([
+        paymentService.getByContract(contractId),
+        productionService.getPeriodsByContract(contractId),
+      ]);
+      setStatements(stmtList);
+      setPeriods(periodList);
+      const nextSelected = selectedStatement
+        ? stmtList.find((s) => s.id === selectedStatement.id) ?? stmtList[0] ?? null
+        : stmtList[0] ?? null;
+      setSelectedStatement(nextSelected);
+      await loadTimeline(nextSelected);
+    } catch (err) {
+      setErrorBanner(err instanceof Error ? err.message : 'Không thể tải danh sách bảng thanh toán.');
+    } finally {
+      setIsLoading(false);
+    }
+  }, [contractId, loadTimeline, selectedStatement]);
+
+  useEffect(() => {
+    void loadAll();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [contractId]);
+
+  const handleSelectStatement = async (stmt: PaymentStatementDto) => {
+    setSelectedStatement(stmt);
+    await loadTimeline(stmt);
+  };
+
+  const closedPeriods = periods.filter((p) => p.statusName === 'Closed' || p.isLocked);
+
+  const handleCreateStatement = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedPeriodId) return;
+    setCreateError(null);
+    setIsBusy(true);
+    try {
+      const created = await paymentService.create({
+        contractId,
+        periodId: selectedPeriodId,
+      });
+      setShowCreateModal(false);
+      onNotify?.('Tạo bảng thanh toán thành công', `Đã khởi tạo ${created.statementNumber}.`);
+      setSelectedStatement(created);
+      await loadAll();
+    } catch (err) {
+      const msg = err instanceof ApiError || err instanceof Error ? err.message : 'Không thể tạo bảng thanh toán.';
+      setCreateError(msg);
+    } finally {
+      setIsBusy(false);
+    }
+  };
+
+  const handleReconcile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!reconcileTarget) return;
+    setReconcileError(null);
+    setIsBusy(true);
+    try {
+      const updated = await paymentService.reconcile(reconcileTarget.id, confirmationNote);
+      setReconcileTarget(null);
+      setConfirmationNote('');
+      onNotify?.(
+        'Đối soát khách hàng thành công',
+        `Bảng ${updated.statementNumber} đã chuyển sang trạng thái Đã đối soát (Reconciled).`,
+      );
+      setSelectedStatement(updated);
+      await loadAll();
+    } catch (err) {
+      const msg = err instanceof ApiError || err instanceof Error ? err.message : 'Đối soát thất bại.';
+      setReconcileError(msg);
+    } finally {
+      setIsBusy(false);
+    }
+  };
+
+  const handleSubmitApproval = async (stmt: PaymentStatementDto) => {
+    setErrorBanner(null);
+    setIsBusy(true);
+    try {
+      const updated = await paymentService.submit(stmt.id, 'Gửi duyệt bảng thanh toán');
+      onNotify?.(
+        'Gửi duyệt thành công',
+        `Bảng ${updated.statementNumber} đã được gửi lên Quản lý Kế toán → Ban Giám đốc.`,
+      );
+      setSelectedStatement(updated);
+      await loadAll();
+    } catch (err) {
+      setErrorBanner(err instanceof Error ? err.message : 'Không thể gửi duyệt bảng thanh toán.');
+    } finally {
+      setIsBusy(false);
+    }
+  };
+
+  const handleCancelStatement = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!cancelTarget) return;
+    setCancelError(null);
+    setIsBusy(true);
+    try {
+      const updated = await paymentService.cancel(cancelTarget.id, cancelReason);
+      setCancelTarget(null);
+      setCancelReason('');
+      onNotify?.(
+        'Đã hủy bảng thanh toán',
+        `Bảng ${updated.statementNumber} đã được hủy. Có thể lập bảng thanh toán mới cho kỳ ${updated.periodName}.`,
+      );
+      setSelectedStatement(updated);
+      await loadAll();
+    } catch (err) {
+      const msg = err instanceof ApiError || err instanceof Error ? err.message : 'Không thể hủy bảng thanh toán.';
+      setCancelError(msg);
+    } finally {
+      setIsBusy(false);
+    }
+  };
+
+  const formatMoney = (val: number) => `${new Intl.NumberFormat('vi-VN').format(val)} đ`;
+
+  const isLocked = selectedStatement ? LOCKED_AFTER_SUBMIT_STATUSES.has(selectedStatement.statusName) : false;
+  const canCancel = selectedStatement ? CANCELLABLE_STATUSES.has(selectedStatement.statusName) : false;
+  const canReconcile =
+    selectedStatement !== null &&
+    (selectedStatement.statusName === 'Calculated' || selectedStatement.statusName === 'Draft');
+  const canSubmit = selectedStatement?.statusName === 'Reconciled';
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div>
+          <h3 className="text-sm font-bold text-[#111827]">
+            Thanh toán &amp; Đối soát — {contractCode}
+          </h3>
+          <p className="text-xs text-[#4B5563] mt-0.5">
+            Đối soát với khách hàng (Khai thác), gửi duyệt Kế toán → Ban Giám đốc và hủy bảng chưa duyệt (TASK-92, TASK-93).
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => {
+            setSelectedPeriodId(closedPeriods[0]?.id ?? '');
+            setCreateError(null);
+            setShowCreateModal(true);
+          }}
+          className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-[#2563EB] hover:bg-blue-700 text-white text-xs font-semibold shadow-sm"
+        >
+          <Plus className="w-3.5 h-3.5" />
+          <span>Tạo bảng thanh toán</span>
+        </button>
+      </div>
+
+      {errorBanner && (
+        <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-700 flex items-center justify-between gap-2">
+          <span>{errorBanner}</span>
+          <button type="button" onClick={() => setErrorBanner(null)} className="p-0.5">
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
+      {isLoading ? (
+        <div className="py-10 text-center text-xs text-[#6B7280]">Đang tải bảng thanh toán...</div>
+      ) : statements.length === 0 ? (
+        <div className="py-10 text-center border border-dashed border-[#E5E7EB] rounded-xl bg-[#F8FAFC]">
+          <p className="text-xs font-semibold text-[#111827]">Chưa có bảng thanh toán nào</p>
+          <p className="text-[11px] text-[#6B7280] mt-1">
+            Chốt kỳ thanh toán ở tab Kỳ thanh toán trước khi lập bảng thanh toán.
+          </p>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          {/* Left: Statements List */}
+          <div className="lg:col-span-5 space-y-2.5">
+            {statements.map((stmt) => {
+              const isSelected = selectedStatement?.id === stmt.id;
+              return (
+                <button
+                  key={stmt.id}
+                  type="button"
+                  onClick={() => void handleSelectStatement(stmt)}
+                  className={`w-full text-left p-3.5 rounded-xl border transition-all ${
+                    isSelected
+                      ? 'border-[#2563EB] bg-[#EFF6FF]/60 shadow-sm'
+                      : 'border-[#E5E7EB] bg-white hover:bg-[#F8FAFC]'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono text-xs font-bold text-[#1E3A8A]">
+                      {stmt.statementNumber}
+                    </span>
+                    <StatusBadge status={stmt.statusName} />
+                  </div>
+                  <p className="text-[11px] text-[#4B5563] mt-1">
+                    Kỳ: <strong>{stmt.periodName || stmt.periodCode}</strong>
+                  </p>
+                  <p className="text-xs font-bold text-[#111827] mt-1.5">
+                    Tổng cộng: {formatMoney(stmt.grandTotal)}
+                  </p>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Right: Selected Statement Detail + Reconcile / Submit / Cancel / Workflow Stepper */}
+          {selectedStatement && (
+            <div className="lg:col-span-7 border border-[#E5E7EB] rounded-xl bg-white p-5 space-y-4 shadow-sm">
+              <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#E5E7EB] pb-4">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h4 className="font-mono text-sm font-bold text-[#1E3A8A]">
+                      {selectedStatement.statementNumber}
+                    </h4>
+                    <StatusBadge status={selectedStatement.statusName} />
+                  </div>
+                  <p className="text-xs text-[#4B5563] mt-1">
+                    Kỳ thanh toán: <strong>{selectedStatement.periodName}</strong>
+                  </p>
+                </div>
+
+                {/* Actions (TASK-92 & TASK-93) */}
+                <div className="flex flex-wrap items-center gap-2">
+                  {canReconcile && !isLocked && (
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => {
+                        setReconcileTarget(selectedStatement);
+                        setConfirmationNote('');
+                        setReconcileError(null);
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0891B2] hover:bg-cyan-700 text-white text-xs font-semibold"
+                    >
+                      <ClipboardCheck className="w-3.5 h-3.5" />
+                      <span>Đối soát với khách hàng</span>
+                    </button>
+                  )}
+
+                  {!isLocked && selectedStatement.statusName !== 'Cancelled' && (
+                    <button
+                      type="button"
+                      disabled={!canSubmit || isBusy}
+                      onClick={() => void handleSubmitApproval(selectedStatement)}
+                      title={!canSubmit ? 'Cần Khai thác đối soát với khách hàng trước khi gửi duyệt' : undefined}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#2563EB] hover:bg-blue-700 disabled:bg-slate-300 disabled:cursor-not-allowed text-white text-xs font-semibold"
+                    >
+                      <Send className="w-3.5 h-3.5" />
+                      <span>Gửi duyệt</span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    disabled={!canCancel || isBusy}
+                    onClick={() => {
+                      setCancelTarget(selectedStatement);
+                      setCancelReason('');
+                      setCancelError(null);
+                    }}
+                    title={
+                      !canCancel
+                        ? 'Bảng thanh toán đã gửi duyệt trở đi không thể hủy trực tiếp'
+                        : 'Hủy bảng thanh toán chưa duyệt'
+                    }
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-rose-300 text-rose-700 hover:bg-rose-50 disabled:opacity-40 disabled:cursor-not-allowed text-xs font-semibold"
+                  >
+                    <Ban className="w-3.5 h-3.5" />
+                    <span>Hủy bảng thanh toán</span>
+                  </button>
+                </div>
+              </div>
+
+              {isLocked && (
+                <div className="p-3 rounded-lg bg-blue-50 border border-blue-200 text-xs text-blue-900 flex items-center gap-2">
+                  <Lock className="w-4 h-4 shrink-0" />
+                  <span>
+                    Bảng thanh toán đã ở trạng thái <strong>{selectedStatement.statusName}</strong> — mọi thao tác sửa, đối soát và hủy trực tiếp đã được khóa.
+                  </span>
+                </div>
+              )}
+
+              {!canSubmit && !isLocked && selectedStatement.statusName !== 'Cancelled' && (
+                <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-[11px] text-amber-900">
+                  Lưu ý: Nút <strong>Gửi duyệt</strong> chỉ mở khi phòng Khai thác đã thực hiện{' '}
+                  <strong>Đối soát với khách hàng</strong>.
+                </div>
+              )}
+
+              {/* Reconciliation Info */}
+              {selectedStatement.reconciledAt && (
+                <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 space-y-1">
+                  <div className="flex items-center gap-1.5 font-bold">
+                    <ShieldCheck className="w-4 h-4 text-emerald-700" />
+                    <span>Thông tin đối soát với khách hàng</span>
+                  </div>
+                  <p>
+                    Người đối soát: <strong>{selectedStatement.reconciledByName}</strong> • Thời điểm:{' '}
+                    {new Date(selectedStatement.reconciledAt).toLocaleString('vi-VN')}
+                  </p>
+                  <p>Ghi chú xác nhận: {selectedStatement.customerConfirmationNote}</p>
+                </div>
+              )}
+
+              {/* Cancellation Info */}
+              {selectedStatement.statusName === 'Cancelled' && (
+                <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-900 space-y-1">
+                  <p className="font-bold">Bảng thanh toán đã bị hủy</p>
+                  <p>
+                    Người hủy: <strong>{selectedStatement.cancelledByName || 'Hệ thống'}</strong> • Lý do:{' '}
+                    {selectedStatement.cancelReason}
+                  </p>
+                </div>
+              )}
+
+              {/* Line Items Table */}
+              <div className="overflow-x-auto border border-[#E5E7EB] rounded-lg">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead className="bg-[#F8FAFC] text-[11px] text-[#4B5563]">
+                    <tr>
+                      <th className="py-2 px-3 border-b border-[#E5E7EB]">Dịch vụ</th>
+                      <th className="py-2 px-3 border-b border-[#E5E7EB] text-right">Đơn giá</th>
+                      <th className="py-2 px-3 border-b border-[#E5E7EB] text-right">SL</th>
+                      <th className="py-2 px-3 border-b border-[#E5E7EB] text-right">Thành tiền</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#E5E7EB]">
+                    {selectedStatement.lines.map((line) => (
+                      <tr key={line.id}>
+                        <td className="py-2 px-3">
+                          <span className="font-semibold text-[#111827]">{line.serviceName}</span>{' '}
+                          <span className="text-[#6B7280]">({line.unit})</span>
+                        </td>
+                        <td className="py-2 px-3 text-right">{formatMoney(line.unitPrice)}</td>
+                        <td className="py-2 px-3 text-right">{line.quantity}</td>
+                        <td className="py-2 px-3 text-right font-semibold">{formatMoney(line.amount)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="bg-[#F8FAFC] border border-[#E5E7EB] rounded-lg p-3.5 text-xs space-y-1.5">
+                <div className="flex justify-between text-[#4B5563]">
+                  <span>Tiền hàng trước thuế:</span>
+                  <span className="font-semibold text-[#111827]">{formatMoney(selectedStatement.totalAmount)}</span>
+                </div>
+                <div className="flex justify-between text-[#4B5563]">
+                  <span>Thuế VAT (10%):</span>
+                  <span className="font-semibold text-[#111827]">{formatMoney(selectedStatement.vatAmount)}</span>
+                </div>
+                <div className="flex justify-between text-sm font-bold text-[#1E3A8A] pt-1.5 border-t border-[#E5E7EB]">
+                  <span>Tổng thanh toán:</span>
+                  <span>{formatMoney(selectedStatement.grandTotal)}</span>
+                </div>
+              </div>
+
+              {/* Workflow Progress Stepper (TASK-93) */}
+              <div className="border-t border-[#E5E7EB] pt-4 space-y-3">
+                <h5 className="text-xs font-bold text-[#111827] flex items-center gap-1.5">
+                  <Clock className="w-3.5 h-3.5 text-[#2563EB]" />
+                  <span>Tiến độ phê duyệt bảng thanh toán</span>
+                </h5>
+
+                {timeline ? (
+                  <WorkflowApprovalStepper
+                    timeline={timeline}
+                    isLoading={false}
+                    error={null}
+                    variant="stepper"
+                  />
+                ) : (
+                  <div className="grid grid-cols-2 gap-2 text-xs">
+                    <div className="p-2.5 rounded-lg border border-[#E5E7EB] bg-[#F8FAFC]">
+                      <span className="font-semibold">1. Quản lý Kế toán</span>
+                      <p className="text-[11px] text-[#6B7280]">Chờ gửi duyệt</p>
+                    </div>
+                    <div className="p-2.5 rounded-lg border border-[#E5E7EB] bg-[#F8FAFC]">
+                      <span className="font-semibold">2. Ban Giám đốc</span>
+                      <p className="text-[11px] text-[#6B7280]">Chờ bước 1</p>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Modal Tạo bảng thanh toán */}
+      {showCreateModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-sm p-4">
+          <form
+            onSubmit={(e) => void handleCreateStatement(e)}
+            className="bg-white rounded-xl max-w-md w-full p-6 shadow-2xl border border-[#E5E7EB] space-y-4"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-bold text-[#111827]">Tạo bảng thanh toán theo kỳ</h3>
+              <button
+                type="button"
+                onClick={() => setShowCreateModal(false)}
+                className="p-1 text-[#9CA3AF] hover:text-[#111827]"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {createError && (
+              <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-700">
+                {createError}
+              </div>
+            )}
+
+            <div className="text-xs">
+              <label className="block font-semibold text-[#4B5563] mb-1">Chọn kỳ đã chốt *</label>
+              {closedPeriods.length === 0 ? (
+                <p className="text-amber-700 bg-amber-50 p-2.5 rounded border border-amber-200">
+                  Chưa có kỳ nào ở trạng thái Đã chốt (Closed).
+                </p>
+              ) : (
+                <select
+                  required
+                  value={selectedPeriodId}
+                  onChange={(e) => setSelectedPeriodId(e.target.value)}
+                  className="w-full h-9 px-3 rounded-lg border border-[#E5E7EB] bg-white"
+                >
+                  {closedPeriods.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.periodCode} — {p.name} ({p.fromDate} → {p.toDate})
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#E5E7EB]">
+              <button
+                type="button"
+                onClick={() => setShowCreateModal(false)}
+                className="px-3.5 py-2 text-xs font-semibold text-[#4B5563] hover:bg-[#F3F4F6] rounded-lg"
+              >
+                Đóng
+              </button>
+              <button
+                type="submit"
+                disabled={!selectedPeriodId || isBusy}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#2563EB] hover:bg-blue-700 disabled:opacity-50 rounded-lg"
+              >
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                <span>Tạo bảng</span>
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Modal Đối soát với khách hàng (TASK-93) */}
+      {reconcileTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-sm p-4">
+          <form
+            onSubmit={(e) => void handleReconcile(e)}
+            className="bg-white rounded-xl max-w-md w-full p-6 shadow-2xl border border-[#E5E7EB] space-y-4"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-bold text-[#111827]">
+                Đối soát với khách hàng — {reconcileTarget.statementNumber}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setReconcileTarget(null)}
+                className="p-1 text-[#9CA3AF] hover:text-[#111827]"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {reconcileError && (
+              <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-700">
+                {reconcileError}
+              </div>
+            )}
+
+            <div className="text-xs">
+              <label className="block font-semibold text-[#4B5563] mb-1">
+                Ghi chú xác nhận của khách hàng <span className="text-[#DC2626]">*</span>
+              </label>
+              <textarea
+                rows={4}
+                required
+                value={confirmationNote}
+                onChange={(e) => setConfirmationNote(e.target.value)}
+                placeholder="Nhập biên bản / email / xác nhận số liệu từ phía khách hàng..."
+                className="w-full p-3 border border-[#E5E7EB] rounded-lg"
+              />
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#E5E7EB]">
+              <button
+                type="button"
+                onClick={() => setReconcileTarget(null)}
+                className="px-3.5 py-2 text-xs font-semibold text-[#4B5563] hover:bg-[#F3F4F6] rounded-lg"
+              >
+                Đóng
+              </button>
+              <button
+                type="submit"
+                disabled={!confirmationNote.trim() || isBusy}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#0891B2] hover:bg-cyan-700 disabled:opacity-50 rounded-lg"
+              >
+                <ClipboardCheck className="w-3.5 h-3.5" />
+                <span>Xác nhận đối soát</span>
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Modal Hủy bảng thanh toán chưa duyệt (TASK-92) */}
+      {cancelTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-sm p-4">
+          <form
+            onSubmit={(e) => void handleCancelStatement(e)}
+            className="bg-white rounded-xl max-w-md w-full p-6 shadow-2xl border border-[#E5E7EB] space-y-4"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-bold text-[#111827]">
+                Hủy bảng thanh toán — {cancelTarget.statementNumber}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setCancelTarget(null)}
+                className="p-1 text-[#9CA3AF] hover:text-[#111827]"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {cancelError && (
+              <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-700">
+                {cancelError}
+              </div>
+            )}
+
+            <div className="text-xs">
+              <label className="block font-semibold text-[#4B5563] mb-1">
+                Lý do hủy bảng thanh toán <span className="text-[#DC2626]">*</span>
+              </label>
+              <textarea
+                rows={3}
+                required
+                value={cancelReason}
+                onChange={(e) => setCancelReason(e.target.value)}
+                placeholder="Nhập lý do hủy bảng thanh toán chưa duyệt..."
+                className="w-full p-3 border border-[#E5E7EB] rounded-lg"
+              />
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#E5E7EB]">
+              <button
+                type="button"
+                onClick={() => setCancelTarget(null)}
+                className="px-3.5 py-2 text-xs font-semibold text-[#4B5563] hover:bg-[#F3F4F6] rounded-lg"
+              >
+                Đóng
+              </button>
+              <button
+                type="submit"
+                disabled={!cancelReason.trim() || isBusy}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#DC2626] hover:bg-rose-700 disabled:opacity-50 rounded-lg"
+              >
+                <Ban className="w-3.5 h-3.5" />
+                <span>Xác nhận hủy</span>
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+};

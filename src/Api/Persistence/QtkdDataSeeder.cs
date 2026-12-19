@@ -58,6 +58,9 @@ public static class QtkdDataSeeder
         public static readonly Guid WorkflowAddendumApproval = Guid.Parse("019318a0-0910-7000-8000-000000000910");
         public static readonly Guid WorkflowAddendumStepPhapCheReview = Guid.Parse("019318a0-0911-7000-8000-000000000911");
         public static readonly Guid WorkflowAddendumStepGiamDocApprove = Guid.Parse("019318a0-0912-7000-8000-000000000912");
+        public static readonly Guid WorkflowPaymentApproval = Guid.Parse("019318a0-0920-7000-8000-000000000920");
+        public static readonly Guid WorkflowPaymentStepKeToanReview = Guid.Parse("019318a0-0921-7000-8000-000000000921");
+        public static readonly Guid WorkflowPaymentStepGiamDocApprove = Guid.Parse("019318a0-0922-7000-8000-000000000922");
 
         // Đơn vị tính chuẩn (Units of Measure - TASK-68)
         public static readonly Guid UomContainer = Guid.Parse("019318a0-0a01-7000-8000-000000000a01");
@@ -185,9 +188,14 @@ public static class QtkdDataSeeder
             new() { Code = "role.manage", Module = "Identity", Description = "Quản lý vai trò và quyền hạn" },
             new() { Code = "audit.read", Module = "Audit", Description = "Xem nhật ký kiểm toán hệ thống" },
 
-            // Pricing & Payments
+            // Pricing, Production & Payments
             new() { Code = "pricing.manage", Module = "Pricing", Description = "Quản lý biểu giá dịch vụ" },
-            new() { Code = "payment.manage", Module = "Payments", Description = "Quản lý bảng thanh toán đối soát" }
+            new() { Code = "production.manage", Module = "Production", Description = "Quản lý sản lượng và chốt kỳ thanh toán" },
+            new() { Code = "production.unlock", Module = "Production", Description = "Mở khóa kỳ thanh toán đã chốt" },
+            new() { Code = "payment.manage", Module = "Payments", Description = "Quản lý bảng thanh toán đối soát" },
+            new() { Code = "payment.reconcile", Module = "Payments", Description = "Đối soát bảng thanh toán với khách hàng" },
+            new() { Code = "payment.submit", Module = "Payments", Description = "Gửi duyệt bảng thanh toán" },
+            new() { Code = "payment.cancel", Module = "Payments", Description = "Hủy bảng thanh toán chưa duyệt" }
         };
 
         var toAddPerms = permissions.Where(p => !existingCodes.Contains(p.Code)).ToList();
@@ -237,14 +245,15 @@ public static class QtkdDataSeeder
                 "contract.create", "contract.read", "contract.update", "contract.submit", "contract.approve", "contract.reject",
                 "customer.create", "customer.read", "customer.update",
                 "workflow.read", "workflow.approve", "workflow.reject",
-                "pricing.manage", "payment.manage");
+                "pricing.manage", "production.manage", "production.unlock",
+                "payment.manage", "payment.reconcile", "payment.submit", "payment.cancel");
 
-        // 4. STAFF: Soạn thảo hợp đồng, gửi duyệt, quản lý khách hàng
+        // 4. STAFF: Soạn thảo hợp đồng, gửi duyệt, quản lý khách hàng, sản lượng/thanh toán cơ bản
         if (rolesMap.TryGetValue("STAFF", out var staffId))
             Assign(staffId,
                 "contract.create", "contract.read", "contract.update", "contract.submit",
                 "customer.create", "customer.read", "customer.update",
-                "workflow.read");
+                "workflow.read", "production.manage", "payment.reconcile", "payment.submit", "payment.cancel");
 
         if (rolePermsToAdd.Count > 0)
         {
@@ -529,6 +538,7 @@ public static class QtkdDataSeeder
         var directorRoleId = rolesMap.TryGetValue("DIRECTOR", out var dId) ? dId : (Guid?)null;
         var kinhDoanhDeptId = deptsMap.TryGetValue("KD", out var kdId) ? kdId : (Guid?)null;
         var phapCheDeptId = deptsMap.TryGetValue("PC", out var pcId) ? pcId : (Guid?)null;
+        var keToanDeptId = deptsMap.TryGetValue("TCKT", out var tcktId) ? tcktId : (Guid?)null;
         var banGiamDocDeptId = deptsMap.TryGetValue("BGD", out var bgdId) ? bgdId : (Guid?)null;
 
         var existingWorkflow = await context.WorkflowDefinitions
@@ -665,6 +675,49 @@ public static class QtkdDataSeeder
             };
 
             await context.WorkflowDefinitions.AddAsync(addendumWorkflow);
+            await context.SaveChangesAsync();
+        }
+
+        var hasPaymentWorkflow = await context.WorkflowDefinitions
+            .AnyAsync(w => (w.Code == "PAYMENT_STATEMENT_APPROVAL" && w.Version == 1)
+                           || (w.EntityType == WorkflowEntityType.PaymentStatement && w.IsActive));
+
+        if (!hasPaymentWorkflow)
+        {
+            var paymentWorkflow = new WorkflowDefinition
+            {
+                Id = Ids.WorkflowPaymentApproval,
+                Code = "PAYMENT_STATEMENT_APPROVAL",
+                EntityType = WorkflowEntityType.PaymentStatement,
+                Name = "Quy trình phê duyệt bảng thanh toán",
+                Version = 1,
+                IsActive = true,
+                Steps = new List<WorkflowStepDefinition>
+                {
+                    new()
+                    {
+                        Id = Ids.WorkflowPaymentStepKeToanReview,
+                        StepOrder = 1,
+                        Name = "Quản lý Kế toán kiểm tra bảng thanh toán",
+                        AssigneeType = AssigneeType.RoleInDepartment,
+                        AssigneeRoleId = managerRoleId,
+                        AssigneeDepartmentId = keToanDeptId,
+                        OnReject = OnRejectAction.Rejected
+                    },
+                    new()
+                    {
+                        Id = Ids.WorkflowPaymentStepGiamDocApprove,
+                        StepOrder = 2,
+                        Name = "Ban Giám đốc phê duyệt bảng thanh toán",
+                        AssigneeType = AssigneeType.RoleInDepartment,
+                        AssigneeRoleId = directorRoleId,
+                        AssigneeDepartmentId = banGiamDocDeptId,
+                        OnReject = OnRejectAction.Rejected
+                    }
+                }
+            };
+
+            await context.WorkflowDefinitions.AddAsync(paymentWorkflow);
             await context.SaveChangesAsync();
         }
     }

@@ -23,6 +23,8 @@ public class PaymentStatement : AuditableEntity
     public Guid ContractId { get; set; }
     public Guid CustomerId { get; set; }
     public Guid PeriodId { get; set; }
+    public string PeriodCode { get; set; } = string.Empty;
+    public string PeriodName { get; set; } = string.Empty;
 
     public decimal TotalAmount { get; set; }
     public decimal VatAmount { get; set; }
@@ -31,7 +33,25 @@ public class PaymentStatement : AuditableEntity
     public PaymentStatementStatus Status { get; set; } = PaymentStatementStatus.Draft;
 
     /// <summary>
-    /// Đánh dấu đây là hồ sơ điều chỉnh thay thế hoặc bù trừ (PAY-05)
+    /// Thông tin đối soát bởi Khai thác (TASK-91, TASK-93).
+    /// </summary>
+    public Guid? ReconciledByUserId { get; set; }
+    public string? ReconciledByName { get; set; }
+    public DateTimeOffset? ReconciledAt { get; set; }
+    public string? CustomerConfirmationNote { get; set; }
+
+    /// <summary>
+    /// Thông tin hủy bảng thanh toán chưa duyệt (TASK-92).
+    /// </summary>
+    public string? CancelReason { get; set; }
+    public DateTimeOffset? CancelledAt { get; set; }
+    public Guid? CancelledByUserId { get; set; }
+    public string? CancelledByName { get; set; }
+
+    public Guid? WorkflowInstanceId { get; set; }
+
+    /// <summary>
+    /// Đánh dấu đây là hồ sơ điều chỉnh thay thế hoặc bù trừ (PAY-05).
     /// </summary>
     public bool IsAdjustment { get; set; } = false;
     public Guid? OriginalStatementId { get; set; }
@@ -49,12 +69,12 @@ public class PaymentLine : BaseEntity
     public string Unit { get; set; } = string.Empty;
 
     /// <summary>
-    /// Đơn giá snapshot tại thời điểm tính phí (PAY-03: không bị đổi khi bảng giá thay đổi)
+    /// Đơn giá snapshot tại thời điểm tính phí (PAY-03).
     /// </summary>
     public decimal UnitPrice { get; set; }
     public decimal Quantity { get; set; }
     public decimal Amount { get; set; }
-    public decimal VatRate { get; set; } = 0.10m; // 10% VAT
+    public decimal VatRate { get; set; } = 0.10m;
     public decimal VatAmount { get; set; }
     public decimal LineTotal { get; set; }
 }

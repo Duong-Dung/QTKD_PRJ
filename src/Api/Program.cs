@@ -2,6 +2,7 @@ using Microsoft.OpenApi;
 using Serilog;
 using Qtkd.Api.Extensions;
 using Qtkd.BuildingBlocks.Middleware;
+using Qtkd.BuildingBlocks.Scheduling;
 using Qtkd.Modules.Identity.Extensions;
 using Qtkd.Modules.Customers.Extensions;
 using Qtkd.Modules.Contracts.Extensions;
@@ -95,6 +96,12 @@ try
     builder.Services.AddAuditModule(builder.Configuration);
     builder.Services.AddESignModule(builder.Configuration);
     builder.Services.AddNotificationModule(builder.Configuration);
+
+    // 8. Job nền cập nhật trạng thái theo ngày (TASK-76)
+    builder.Services.AddSingleton(TimeProvider.System);
+    builder.Services.Configure<DailyStatusTransitionOptions>(
+        builder.Configuration.GetSection(DailyStatusTransitionOptions.SectionName));
+    builder.Services.AddHostedService<DailyStatusTransitionHostedService>();
 
     var app = builder.Build();
 
