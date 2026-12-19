@@ -59,6 +59,14 @@ export interface CreateAddendumPayload {
   newPaymentTerms?: string;
 }
 
+export interface ContractAccountantDto {
+  contractId: string;
+  paymentOwnerUserId?: string | null;
+  paymentOwnerName?: string | null;
+  paymentOwnerUsername?: string | null;
+  updatedAt?: string | null;
+}
+
 export interface Contract {
   id: string;
   code: string;
@@ -78,6 +86,7 @@ export interface Contract {
   status: ContractStatus;
   ownerName: string;
   ownerId?: string;
+  paymentOwnerUserId?: string | null;
   currentAssignee?: string;
   cancelledReason?: string;
   cancelledAt?: string;

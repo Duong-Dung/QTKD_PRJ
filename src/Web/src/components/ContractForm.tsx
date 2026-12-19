@@ -1,4 +1,4 @@
-﻿import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react';
+import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react';
 import {
   ArrowLeft,
   ChevronRight,
@@ -37,6 +37,7 @@ import { StatusBadge } from './StatusBadge';
 import { ContractPricingTab } from './ContractPricingTab';
 import { ContractPeriodsTab } from './ContractPeriodsTab';
 import { ContractPaymentsTab } from './ContractPaymentsTab';
+import { ContractAccountantCard } from './ContractAccountantCard';
 import { WorkflowApprovalStepper } from './WorkflowApprovalStepper';
 
 export interface SubmitErrorState {
@@ -1157,6 +1158,12 @@ export const ContractForm: React.FC<ContractFormProps> = ({
                         {contract.serviceTerms || 'Cam kết chất lượng vận tải và an toàn bốc dỡ cảng biển.'}
                       </p>
                     </div>
+
+                    {/* TASK-86: Kế toán phụ trách thanh toán */}
+                    <ContractAccountantCard
+                      contractId={contract.id}
+                      paymentOwnerUserId={contract.paymentOwnerUserId}
+                    />
                   </div>
                 </div>
 

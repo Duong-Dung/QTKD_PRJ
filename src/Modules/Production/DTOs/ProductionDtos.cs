@@ -53,3 +53,13 @@ public record ProductionRecordDto(Guid Id, Guid ContractId, Guid ServiceCatalogI
     string ServiceCode, Guid UnitOfMeasureId, string Unit, DateOnly OccurredOn, decimal Quantity, string Note);
 public record ProductionTotalDto(Guid ServiceCatalogItemId, string ServiceCode,
     Guid UnitOfMeasureId, string Unit, decimal Quantity);
+
+public sealed record ProductionCsvRowErrorDto(
+    int LineNumber,
+    string Field,
+    string Message);
+
+public sealed record ImportProductionCsvResultDto(
+    int TotalRows,
+    int ImportedCount,
+    IReadOnlyList<ProductionRecordDto> Records);

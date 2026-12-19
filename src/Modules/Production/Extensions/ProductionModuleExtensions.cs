@@ -24,6 +24,7 @@ public static class ProductionModuleExtensions
         services.AddScoped<IBillingPeriodLookupService>(sp => sp.GetRequiredService<Services.ProductionPeriodService>());
 
         services.AddScoped<ProductionService>();
+        services.AddScoped<ProductionCsvImportService>();
         services.TryAddSingleton<TimeProvider>(TimeProvider.System);
         services.AddScoped<ProductionPeriodAccess>();
         services.AddScoped<Periods.ProductionPeriodService>();

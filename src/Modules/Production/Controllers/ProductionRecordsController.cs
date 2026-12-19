@@ -12,10 +12,38 @@ namespace Qtkd.Modules.Production.Controllers;
 [Authorize]
 [Route("api/v1/production/records")]
 [Tags("Production")]
-public class ProductionRecordsController(ProductionService service) : ControllerBase
+public class ProductionRecordsController(
+    ProductionService service,
+    ProductionCsvImportService csvImportService) : ControllerBase
 {
     private Guid ActorId => Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier)
         ?? User.FindFirstValue("sub"), out var id) ? id : throw new UnauthorizedException();
+
+    [HttpGet("csv-template")]
+    public IActionResult DownloadCsvTemplate()
+    {
+        var bytes = csvImportService.BuildSampleTemplateBytes();
+        return File(bytes, "text/csv; charset=utf-8", ProductionCsvImportService.TemplateFileName);
+    }
+
+    [HttpPost("import-csv")]
+    [Consumes("multipart/form-data")]
+    public async Task<ActionResult<ImportProductionCsvResultDto>> ImportCsv(IFormFile? file, CancellationToken ct)
+    {
+        if (file is null || file.Length == 0)
+        {
+            throw new ValidationAppException("file", "Vui lòng chọn file CSV sản lượng để nhập.");
+        }
+
+        if (!file.FileName.EndsWith(".csv", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new ValidationAppException("file", "Chỉ chấp nhận tệp định dạng .csv.");
+        }
+
+        await using var stream = file.OpenReadStream();
+        var result = await csvImportService.ImportAsync(ActorId, stream, ct);
+        return Ok(result);
+    }
 
     [HttpGet]
     public async Task<ActionResult<IReadOnlyList<ProductionRecordDto>>> List(
