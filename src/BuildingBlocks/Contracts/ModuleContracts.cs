@@ -9,7 +9,8 @@ public sealed record ContractLookupDto(
     DateOnly EffectiveTo,
     string Status,
     bool IsApprovedOrActive,
-    Guid OwnerUserId);
+    Guid OwnerUserId,
+    Guid? PaymentOwnerUserId = null);
 
 /// <summary>
 /// Tra cứu thông tin hợp đồng từ các module Pricing, Production, Payments mà không tạo tham chiếu vòng.
@@ -50,6 +51,63 @@ public interface IPaymentPeriodUsageChecker
 public interface IPricingUsageTracker
 {
     Task MarkContractPriceListsUsedAsync(Guid contractId, DateOnly fromDate, DateOnly toDate, CancellationToken ct = default);
+    Task MarkPriceListsUsedAsync(IReadOnlyCollection<Guid> priceListIds, CancellationToken ct = default)
+        => Task.CompletedTask;
+}
+
+public sealed record ProductionBillingRecordDto(
+    Guid Id,
+    Guid ContractId,
+    Guid ServiceCatalogItemId,
+    Guid UnitOfMeasureId,
+    string ServiceCode,
+    string Unit,
+    DateOnly OccurredOn,
+    decimal Quantity);
+
+/// <summary>
+/// Tra cứu bản ghi sản lượng thuộc kỳ đã chốt để tính bảng thanh toán (TASK-88).
+/// </summary>
+public interface IProductionRecordLookupService
+{
+    Task<IReadOnlyList<ProductionBillingRecordDto>> GetRecordsForPeriodAsync(
+        Guid contractId,
+        DateOnly fromDate,
+        DateOnly toDate,
+        CancellationToken ct = default);
+}
+
+public sealed record EffectivePriceItemDto(
+    Guid PriceListId,
+    string PriceListCode,
+    int Version,
+    DateOnly ValidFrom,
+    DateOnly ValidTo,
+    Guid? ServiceCatalogItemId,
+    Guid? UnitOfMeasureId,
+    string ServiceCode,
+    string ServiceName,
+    string Unit,
+    decimal UnitPrice,
+    decimal VatRate);
+
+public sealed record RequiredBillingServiceDto(
+    Guid ServiceCatalogItemId,
+    string ServiceCode,
+    string ServiceName);
+
+/// <summary>
+/// Tra cứu đơn giá hiệu lực và dịch vụ bắt buộc để tính bảng thanh toán (TASK-88).
+/// </summary>
+public interface IPricingBillingLookupService
+{
+    Task<IReadOnlyList<EffectivePriceItemDto>> GetEffectivePriceItemsAsync(
+        Guid contractId,
+        DateOnly fromDate,
+        DateOnly toDate,
+        CancellationToken ct = default);
+
+    Task<IReadOnlyList<RequiredBillingServiceDto>> GetRequiredBillingServicesAsync(CancellationToken ct = default);
 }
 
 /// <summary>

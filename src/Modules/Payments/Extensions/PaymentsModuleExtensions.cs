@@ -20,6 +20,7 @@ public static class PaymentsModuleExtensions
         services.AddDbContext<PaymentsDbContext>(options =>
             PostgresDbContextOptions.Configure(options, connectionString, "payments"));
 
+        services.AddScoped<PaymentCalculator>();
         services.AddScoped<PaymentStatementService>();
         services.AddScoped<IPaymentStatementService>(sp => sp.GetRequiredService<PaymentStatementService>());
         services.AddScoped<IPaymentPeriodUsageChecker>(sp => sp.GetRequiredService<PaymentStatementService>());

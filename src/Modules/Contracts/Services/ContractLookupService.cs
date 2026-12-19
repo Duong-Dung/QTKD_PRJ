@@ -34,6 +34,7 @@ public sealed class ContractLookupService : IContractLookupService
             contract.EffectiveTo,
             contract.Status.ToString(),
             contract.Status is ContractStatus.Approved or ContractStatus.Active,
-            contract.OwnerUserId);
+            contract.OwnerUserId,
+            contract.PaymentOwnerUserId);
     }
 }

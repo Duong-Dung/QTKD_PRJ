@@ -59,10 +59,12 @@ public class PaymentsController : ControllerBase
     [Authorize]
     [ProducesResponseType(typeof(PaymentStatementDto), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     public async Task<IActionResult> Create([FromBody] CreatePaymentStatementRequest request, CancellationToken ct)
     {
-        var created = await _paymentService.CreateAsync(request, GetActorName(), ct);
+        var actorId = GetActorId() ?? Guid.Empty;
+        var created = await _paymentService.CreateAsync(request, GetActorName(), ct, actorId);
         return CreatedAtAction(nameof(GetById), new { id = created.Id }, created);
     }
 

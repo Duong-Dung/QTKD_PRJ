@@ -545,6 +545,32 @@ public sealed class PricingService : IPricingService, IPricingUsageTracker
         await _dbContext.SaveChangesAsync(ct);
     }
 
+    public async Task MarkPriceListsUsedAsync(IReadOnlyCollection<Guid> priceListIds, CancellationToken ct = default)
+    {
+        if (priceListIds is null || priceListIds.Count == 0)
+        {
+            return;
+        }
+
+        var targets = await _dbContext.PriceLists
+            .Where(p => priceListIds.Contains(p.Id) && !p.IsUsed)
+            .ToListAsync(ct);
+
+        if (targets.Count == 0)
+        {
+            return;
+        }
+
+        var now = DateTimeOffset.UtcNow;
+        foreach (var pl in targets)
+        {
+            pl.IsUsed = true;
+            pl.UpdatedAt = now;
+        }
+
+        await _dbContext.SaveChangesAsync(ct);
+    }
+
     private async Task<List<PriceList>> LoadVersionChainAsync(Guid id, CancellationToken ct)
     {
         var target = await _dbContext.PriceLists

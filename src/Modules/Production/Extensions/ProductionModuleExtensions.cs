@@ -22,6 +22,7 @@ public static class ProductionModuleExtensions
         services.AddScoped<Services.ProductionPeriodService>();
         services.AddScoped<IProductionPeriodService>(sp => sp.GetRequiredService<Services.ProductionPeriodService>());
         services.AddScoped<IBillingPeriodLookupService>(sp => sp.GetRequiredService<Services.ProductionPeriodService>());
+        services.AddScoped<IProductionRecordLookupService, ProductionRecordLookupService>();
 
         services.AddScoped<ProductionService>();
         services.AddScoped<ProductionCsvImportService>();

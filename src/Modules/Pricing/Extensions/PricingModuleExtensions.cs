@@ -23,6 +23,7 @@ public static class PricingModuleExtensions
         services.AddScoped<PricingService>();
         services.AddScoped<IPricingService>(sp => sp.GetRequiredService<PricingService>());
         services.AddScoped<IPricingUsageTracker>(sp => sp.GetRequiredService<PricingService>());
+        services.AddScoped<IPricingBillingLookupService, PricingBillingLookupService>();
         services.AddScoped<IDailyStatusTransitionHandler, PriceListStatusTransitionHandler>();
 
         services.AddScoped<PriceListWorkflowSubject>();

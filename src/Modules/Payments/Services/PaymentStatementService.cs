@@ -12,7 +12,11 @@ public interface IPaymentStatementService
 {
     Task<IReadOnlyList<PaymentStatementDto>> GetByContractAsync(Guid contractId, CancellationToken ct = default);
     Task<PaymentStatementDto> GetByIdAsync(Guid id, CancellationToken ct = default);
-    Task<PaymentStatementDto> CreateAsync(CreatePaymentStatementRequest request, string? actorName = null, CancellationToken ct = default);
+    Task<PaymentStatementDto> CreateAsync(
+        CreatePaymentStatementRequest request,
+        string? actorName = null,
+        CancellationToken ct = default,
+        Guid? actorUserId = null);
     Task<PaymentStatementDto> ReconcileAsync(Guid id, string confirmationNote, Guid actorUserId, string actorName, CancellationToken ct = default);
     Task<PaymentStatementDto> SubmitAsync(Guid id, Guid actorUserId, string? idempotencyKey, string? comment, CancellationToken ct = default);
     Task<PaymentStatementDto> CancelAsync(Guid id, string reason, Guid actorUserId, string actorName, CancellationToken ct = default);
@@ -28,6 +32,9 @@ public sealed class PaymentStatementService :
     private readonly IBillingPeriodLookupService _periodLookup;
     private readonly IPricingUsageTracker? _pricingUsageTracker;
     private readonly IWorkflowSubmissionClient? _workflowClient;
+    private readonly IProductionRecordLookupService? _productionRecordLookup;
+    private readonly IPricingBillingLookupService? _pricingBillingLookup;
+    private readonly PaymentCalculator _calculator;
 
     public string EntityType => "PaymentStatement";
 
@@ -36,13 +43,19 @@ public sealed class PaymentStatementService :
         IContractLookupService contractLookup,
         IBillingPeriodLookupService periodLookup,
         IPricingUsageTracker? pricingUsageTracker = null,
-        IWorkflowSubmissionClient? workflowClient = null)
+        IWorkflowSubmissionClient? workflowClient = null,
+        IProductionRecordLookupService? productionRecordLookup = null,
+        IPricingBillingLookupService? pricingBillingLookup = null,
+        PaymentCalculator? calculator = null)
     {
         _dbContext = dbContext;
         _contractLookup = contractLookup;
         _periodLookup = periodLookup;
         _pricingUsageTracker = pricingUsageTracker;
         _workflowClient = workflowClient;
+        _productionRecordLookup = productionRecordLookup;
+        _pricingBillingLookup = pricingBillingLookup;
+        _calculator = calculator ?? new PaymentCalculator();
     }
 
     public async Task<IReadOnlyList<PaymentStatementDto>> GetByContractAsync(Guid contractId, CancellationToken ct = default)
@@ -80,7 +93,8 @@ public sealed class PaymentStatementService :
     public async Task<PaymentStatementDto> CreateAsync(
         CreatePaymentStatementRequest request,
         string? actorName = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        Guid? actorUserId = null)
     {
         if (request.ContractId == Guid.Empty)
         {
@@ -95,9 +109,29 @@ public sealed class PaymentStatementService :
         var contract = await _contractLookup.GetByIdAsync(request.ContractId, ct)
             ?? throw new NotFoundException("Hợp đồng", request.ContractId);
 
+        // TASK-88: Chỉ Kế toán phụ trách hợp đồng được tạo bảng thanh toán
+        if (actorUserId.HasValue)
+        {
+            if (actorUserId.Value == Guid.Empty)
+            {
+                throw new UnauthorizedException();
+            }
+
+            if (!contract.PaymentOwnerUserId.HasValue || contract.PaymentOwnerUserId == Guid.Empty)
+            {
+                throw new ConflictException("CONTRACT_ACCOUNTANT_REQUIRED: Hợp đồng chưa có Kế toán phụ trách, chưa thể lập bảng thanh toán.");
+            }
+
+            if (contract.PaymentOwnerUserId.Value != actorUserId.Value)
+            {
+                throw new ForbiddenException("Chỉ Kế toán phụ trách hợp đồng mới được lập bảng thanh toán.");
+            }
+        }
+
+        // PAY-01: Hợp đồng còn hiệu lực
         if (!contract.IsApprovedOrActive)
         {
-            throw new ConflictException($"Hợp đồng '{contract.Code}' chưa được duyệt, không thể lập bảng thanh toán.");
+            throw new ConflictException($"Hợp đồng '{contract.Code}' đang ở trạng thái '{contract.Status}', chưa được duyệt hoặc không còn hiệu lực (PAY-01).");
         }
 
         var period = await _periodLookup.GetByIdAsync(request.PeriodId, ct)
@@ -108,6 +142,12 @@ public sealed class PaymentStatementService :
             throw new ValidationAppException(nameof(request.PeriodId), "Kỳ thanh toán không thuộc hợp đồng đã chọn.");
         }
 
+        if (period.ToDate < contract.EffectiveFrom || period.FromDate > contract.EffectiveTo)
+        {
+            throw new ConflictException($"Kỳ '{period.Name}' nằm ngoài thời hạn hiệu lực của hợp đồng '{contract.Code}' (PAY-01).");
+        }
+
+        // PAY-02: Kỳ phải được chốt trước khi lập bảng thanh toán
         if (!period.IsClosed)
         {
             throw new ConflictException($"Kỳ '{period.Name}' chưa được chốt (PAY-02). Vui lòng chốt kỳ trước khi lập bảng thanh toán.");
@@ -126,44 +166,87 @@ public sealed class PaymentStatementService :
                 $"Kỳ '{period.Name}' đã có bảng thanh toán đang hoạt động ({existingActive.StatementNumber} - {existingActive.Status}). Hãy hủy bảng chưa duyệt trước nếu muốn lập lại.");
         }
 
-        var inputLines = request.Lines is { Count: > 0 }
-            ? request.Lines
-            :
-            [
-                new CreatePaymentLineRequest("CONT", "Nâng hạ / xử lý container", "container", 500000m, 10m)
-            ];
+        List<PaymentLine> lines;
+        decimal totalAmount;
+        decimal vatAmount;
+        decimal grandTotal;
+        IReadOnlyCollection<Guid>? usedPriceListIds = null;
 
-        var lines = new List<PaymentLine>(inputLines.Count);
-        foreach (var item in inputLines)
+        if (request.Lines is { Count: > 0 })
         {
-            if (item.UnitPrice < 0 || item.Quantity < 0)
+            IReadOnlyList<RequiredBillingServiceDto>? requiredServices = null;
+            if (_pricingBillingLookup is not null)
             {
-                throw new ValidationAppException("Lines", "Đơn giá và số lượng không được âm.");
+                var effectivePrices = await _pricingBillingLookup.GetEffectivePriceItemsAsync(contract.Id, period.FromDate, period.ToDate, ct);
+                if (effectivePrices.Count == 0)
+                {
+                    throw new ConflictException("Hợp đồng chưa có bảng giá đang hiệu lực trong kỳ để lập bảng thanh toán (PAY-01).");
+                }
+                requiredServices = await _pricingBillingLookup.GetRequiredBillingServicesAsync(ct);
             }
 
-            var amount = RoundToTenDong(item.UnitPrice * item.Quantity);
-            var lineVat = RoundToTenDong(amount * 0.10m);
-            lines.Add(new PaymentLine
+            lines = new List<PaymentLine>(request.Lines.Count);
+            foreach (var item in request.Lines)
             {
-                Id = Guid.CreateVersion7(),
-                ServiceCode = item.ServiceCode.Trim(),
-                ServiceName = item.ServiceName.Trim(),
-                Unit = item.Unit.Trim(),
-                UnitPrice = item.UnitPrice,
-                Quantity = item.Quantity,
-                Amount = amount,
-                VatRate = 0.10m,
-                VatAmount = lineVat,
-                LineTotal = amount + lineVat
-            });
-        }
+                if (item.UnitPrice < 0 || item.Quantity < 0)
+                {
+                    throw new ValidationAppException("Lines", "Đơn giá và số lượng không được âm (PAY-04).");
+                }
 
-        var totalAmount = lines.Sum(l => l.Amount);
-        var vatAmount = RoundToTenDong(totalAmount * 0.10m);
-        var grandTotal = totalAmount + vatAmount;
-        if (grandTotal < 0)
+                var amount = PaymentCalculator.RoundToTenDong(item.UnitPrice * item.Quantity);
+                var lineVat = PaymentCalculator.RoundToTenDong(amount * PaymentCalculator.StandardVatRate);
+                lines.Add(new PaymentLine
+                {
+                    Id = Guid.CreateVersion7(),
+                    ServiceCode = item.ServiceCode.Trim(),
+                    ServiceName = item.ServiceName.Trim(),
+                    Unit = item.Unit.Trim(),
+                    UnitPrice = item.UnitPrice,
+                    Quantity = item.Quantity,
+                    Amount = amount,
+                    VatRate = PaymentCalculator.StandardVatRate,
+                    VatAmount = lineVat,
+                    LineTotal = amount + lineVat
+                });
+            }
+
+            PaymentCalculator.ValidateCalculatedResult(lines, requiredServices, out totalAmount, out vatAmount, out grandTotal);
+        }
+        else if (_productionRecordLookup is not null && _pricingBillingLookup is not null)
         {
-            throw new ValidationAppException("GrandTotal", "Tổng tiền bảng thanh toán không được âm (PAY-04).");
+            var records = await _productionRecordLookup.GetRecordsForPeriodAsync(contract.Id, period.FromDate, period.ToDate, ct);
+            var effectivePrices = await _pricingBillingLookup.GetEffectivePriceItemsAsync(contract.Id, period.FromDate, period.ToDate, ct);
+            var requiredServices = await _pricingBillingLookup.GetRequiredBillingServicesAsync(ct);
+
+            var calculated = _calculator.Calculate(records, effectivePrices, requiredServices);
+            lines = calculated.Lines.ToList();
+            totalAmount = calculated.TotalAmount;
+            vatAmount = calculated.VatAmount;
+            grandTotal = calculated.GrandTotal;
+            usedPriceListIds = calculated.UsedPriceListIds;
+        }
+        else
+        {
+            var fallbackLine = new CreatePaymentLineRequest("CONT", "Nâng hạ / xử lý container", "container", 500000m, 10m);
+            var amount = PaymentCalculator.RoundToTenDong(fallbackLine.UnitPrice * fallbackLine.Quantity);
+            var lineVat = PaymentCalculator.RoundToTenDong(amount * PaymentCalculator.StandardVatRate);
+            lines =
+            [
+                new PaymentLine
+                {
+                    Id = Guid.CreateVersion7(),
+                    ServiceCode = fallbackLine.ServiceCode,
+                    ServiceName = fallbackLine.ServiceName,
+                    Unit = fallbackLine.Unit,
+                    UnitPrice = fallbackLine.UnitPrice,
+                    Quantity = fallbackLine.Quantity,
+                    Amount = amount,
+                    VatRate = PaymentCalculator.StandardVatRate,
+                    VatAmount = lineVat,
+                    LineTotal = amount + lineVat
+                }
+            ];
+            PaymentCalculator.ValidateCalculatedResult(lines, null, out totalAmount, out vatAmount, out grandTotal);
         }
 
         var statementNumber = await GenerateStatementNumberAsync(contract.Code, period.PeriodCode, ct);
@@ -181,7 +264,7 @@ public sealed class PaymentStatementService :
             GrandTotal = grandTotal,
             Status = PaymentStatementStatus.Calculated,
             CreatedAt = DateTimeOffset.UtcNow,
-            CreatedBy = ParseActorId(actorName),
+            CreatedBy = actorUserId is { } uid && uid != Guid.Empty ? uid : ParseActorId(actorName),
             Lines = lines
         };
 
@@ -190,7 +273,14 @@ public sealed class PaymentStatementService :
 
         if (_pricingUsageTracker is not null)
         {
-            await _pricingUsageTracker.MarkContractPriceListsUsedAsync(contract.Id, period.FromDate, period.ToDate, ct);
+            if (usedPriceListIds is { Count: > 0 })
+            {
+                await _pricingUsageTracker.MarkPriceListsUsedAsync(usedPriceListIds, ct);
+            }
+            else
+            {
+                await _pricingUsageTracker.MarkContractPriceListsUsedAsync(contract.Id, period.FromDate, period.ToDate, ct);
+            }
         }
 
         return MapToDto(statement);
