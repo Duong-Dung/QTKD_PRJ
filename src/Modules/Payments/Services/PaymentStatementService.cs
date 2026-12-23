@@ -12,6 +12,7 @@ public interface IPaymentStatementService
 {
     Task<IReadOnlyList<PaymentStatementDto>> GetByContractAsync(Guid contractId, CancellationToken ct = default);
     Task<PaymentStatementDto> GetByIdAsync(Guid id, CancellationToken ct = default);
+    Task<PaymentCalculationPreviewDto> PreviewAsync(Guid contractId, Guid periodId, Guid actorUserId, CancellationToken ct = default);
     Task<PaymentStatementDto> CreateAsync(
         CreatePaymentStatementRequest request,
         string? actorName = null,
@@ -88,6 +89,97 @@ public sealed class PaymentStatementService :
         }
 
         return MapToDto(statement);
+    }
+
+    public async Task<PaymentCalculationPreviewDto> PreviewAsync(
+        Guid contractId,
+        Guid periodId,
+        Guid actorUserId,
+        CancellationToken ct = default)
+    {
+        if (contractId == Guid.Empty || periodId == Guid.Empty)
+        {
+            throw new ValidationAppException("periodId", "Hãy chọn hợp đồng và kỳ thanh toán.");
+        }
+
+        if (actorUserId == Guid.Empty)
+        {
+            throw new UnauthorizedException();
+        }
+
+        var contract = await _contractLookup.GetByIdAsync(contractId, ct)
+            ?? throw new NotFoundException("Hợp đồng", contractId);
+
+        if (!contract.PaymentOwnerUserId.HasValue || contract.PaymentOwnerUserId == Guid.Empty)
+        {
+            throw new ConflictException("CONTRACT_ACCOUNTANT_REQUIRED: Hợp đồng chưa có Kế toán phụ trách, chưa thể xem trước bảng thanh toán.");
+        }
+
+        if (contract.PaymentOwnerUserId.Value != actorUserId)
+        {
+            throw new ForbiddenException("Chỉ Kế toán phụ trách hợp đồng mới được xem trước bảng thanh toán.");
+        }
+
+        if (!contract.IsApprovedOrActive)
+        {
+            throw new ConflictException($"Hợp đồng '{contract.Code}' đang ở trạng thái '{contract.Status}', chưa được duyệt hoặc không còn hiệu lực (PAY-01).");
+        }
+
+        var period = await _periodLookup.GetByIdAsync(periodId, ct)
+            ?? throw new NotFoundException("Kỳ thanh toán", periodId);
+        if (period.ContractId != contract.Id)
+        {
+            throw new ValidationAppException(nameof(periodId), "Kỳ thanh toán không thuộc hợp đồng đã chọn.");
+        }
+        if (period.ToDate < contract.EffectiveFrom || period.FromDate > contract.EffectiveTo)
+        {
+            throw new ConflictException($"Kỳ '{period.Name}' nằm ngoài thời hạn hiệu lực của hợp đồng '{contract.Code}' (PAY-01).");
+        }
+        if (!period.IsClosed)
+        {
+            throw new ConflictException($"Kỳ '{period.Name}' chưa được chốt (PAY-02). Vui lòng chốt kỳ trước khi xem trước bảng thanh toán.");
+        }
+
+        var existingActive = await _dbContext.Statements
+            .AsNoTracking()
+            .FirstOrDefaultAsync(statement =>
+                statement.ContractId == contractId
+                && statement.PeriodId == periodId
+                && statement.Status != PaymentStatementStatus.Cancelled, ct);
+        if (existingActive is not null)
+        {
+            throw new ConflictException(
+                $"Kỳ '{period.Name}' đã có bảng thanh toán đang hoạt động ({existingActive.StatementNumber} - {existingActive.Status}).");
+        }
+
+        if (_productionRecordLookup is null || _pricingBillingLookup is null)
+        {
+            throw new ConflictException("PAYMENT_PREVIEW_DEPENDENCY_NOT_READY: Chưa thể tính xem trước sản lượng và đơn giá.");
+        }
+
+        var records = await _productionRecordLookup.GetRecordsForPeriodAsync(contract.Id, period.FromDate, period.ToDate, ct);
+        var effectivePrices = await _pricingBillingLookup.GetEffectivePriceItemsAsync(contract.Id, period.FromDate, period.ToDate, ct);
+        var requiredServices = await _pricingBillingLookup.GetRequiredBillingServicesAsync(ct);
+        var calculation = _calculator.Calculate(records, effectivePrices, requiredServices);
+
+        return new PaymentCalculationPreviewDto(
+            period.Id,
+            period.PeriodCode,
+            period.Name,
+            calculation.TotalAmount,
+            calculation.VatAmount,
+            calculation.GrandTotal,
+            calculation.Lines.Select(line => new PaymentLineDto(
+                line.Id,
+                line.ServiceCode,
+                line.ServiceName,
+                line.Unit,
+                line.UnitPrice,
+                line.Quantity,
+                line.Amount,
+                line.VatRate,
+                line.VatAmount,
+                line.LineTotal)).ToArray());
     }
 
     public async Task<PaymentStatementDto> CreateAsync(

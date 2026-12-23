@@ -4,6 +4,7 @@ import type { Contract } from '../types/contract';
 import { ContractPricingTab } from '../components/ContractPricingTab';
 import { ContractPeriodsTab } from '../components/ContractPeriodsTab';
 import { ContractPaymentsTab } from '../components/ContractPaymentsTab';
+import { ProductionRecordsTab } from '../components/ProductionRecordsTab';
 
 interface Sprint3ModuleWorkspacePageProps {
   mode: 'pricing' | 'production' | 'payments';
@@ -104,18 +105,26 @@ export default function Sprint3ModuleWorkspacePage({ mode }: Sprint3ModuleWorksp
             />
           )}
           {mode === 'production' && (
-            <ContractPeriodsTab
-              contractId={selectedContract.id}
-              contractCode={selectedContract.code}
-              contractStatus={selectedContract.status}
-              contractEffectiveFrom={selectedContract.effectiveFrom.split('T')[0]}
-              contractEffectiveTo={selectedContract.effectiveTo.split('T')[0]}
-            />
+            <div className="space-y-8">
+              <ProductionRecordsTab
+                contractId={selectedContract.id}
+                contractCode={selectedContract.code}
+                contractStatus={selectedContract.status}
+              />
+              <ContractPeriodsTab
+                contractId={selectedContract.id}
+                contractCode={selectedContract.code}
+                contractStatus={selectedContract.status}
+                contractEffectiveFrom={selectedContract.effectiveFrom.split('T')[0]}
+                contractEffectiveTo={selectedContract.effectiveTo.split('T')[0]}
+              />
+            </div>
           )}
           {mode === 'payments' && (
             <ContractPaymentsTab
               contractId={selectedContract.id}
               contractCode={selectedContract.code}
+              paymentOwnerUserId={selectedContract.paymentOwnerUserId}
             />
           )}
         </div>

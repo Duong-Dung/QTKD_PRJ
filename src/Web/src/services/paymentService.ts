@@ -1,5 +1,9 @@
 import { apiRequest, getWorkflowTimeline } from './api';
-import type { CreatePaymentStatementRequest, PaymentStatementDto } from '../types/payment';
+import type {
+  CreatePaymentStatementRequest,
+  PaymentCalculationPreviewDto,
+  PaymentStatementDto,
+} from '../types/payment';
 import type { WorkflowTimelineDto } from '../types/workflow';
 
 export const paymentService = {
@@ -14,6 +18,13 @@ export const paymentService = {
 
   async create(payload: CreatePaymentStatementRequest): Promise<PaymentStatementDto> {
     return apiRequest<PaymentStatementDto>('/api/v1/payments', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  async preview(payload: CreatePaymentStatementRequest): Promise<PaymentCalculationPreviewDto> {
+    return apiRequest<PaymentCalculationPreviewDto>('/api/v1/payments/preview', {
       method: 'POST',
       body: JSON.stringify(payload),
     });

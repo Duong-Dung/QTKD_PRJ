@@ -10,6 +10,7 @@ import {
   getWorkflowTimeline,
   submitWorkflowDecision,
 } from "../services/api";
+import { pricingService } from "../services/pricingService";
 import type {
   ReviewAddendumDto,
   ReviewContractDto,
@@ -19,6 +20,7 @@ import type {
   WorkflowTimelineDto,
   WorkflowTimelineStep,
 } from "../types/workflow";
+import type { PriceListDto } from "../types/pricing";
 
 type ReasonAction = "reject" | "request-revision";
 
@@ -65,6 +67,10 @@ function statusLabel(status: string) {
     Rejected: "Đã từ chối",
     RevisionRequested: "Yêu cầu chỉnh sửa",
     Cancelled: "Đã hủy",
+    Draft: "Bản nháp",
+    Submitted: "Chờ duyệt",
+    Effective: "Đang hiệu lực",
+    Expired: "Hết hiệu lực",
   };
   return labels[status] ?? status;
 }
@@ -100,10 +106,11 @@ export default function WorkflowReviewPage({ onInboxChanged }: WorkflowReviewPag
   const stepInstanceId = searchParams.get("stepInstanceId") ?? "";
   const contractId = searchParams.get("contractId");
   const inboxItem = (location.state as { inboxItem?: WorkflowInboxItemDto } | null)?.inboxItem;
-  const supported = entityType === "Contract" || entityType === "Addendum";
+  const supported = entityType === "Contract" || entityType === "Addendum" || entityType === "PriceList";
 
   const [contract, setContract] = useState<ReviewContractDto | null>(null);
   const [addendum, setAddendum] = useState<ReviewAddendumDto | null>(null);
+  const [priceList, setPriceList] = useState<PriceListDto | null>(null);
   const [attachments, setAttachments] = useState<WorkflowAttachmentDto[]>([]);
   const [timeline, setTimeline] = useState<WorkflowTimelineDto | null>(null);
   const [cancelledSteps, setCancelledSteps] = useState<WorkflowTimelineStep[]>([]);
@@ -134,6 +141,7 @@ export default function WorkflowReviewPage({ onInboxChanged }: WorkflowReviewPag
         const document = await getReviewContract(entityId);
         setContract(document);
         setAddendum(null);
+        setPriceList(null);
         try {
           setAttachments(await getWorkflowAttachments(entityId));
         } catch (error) {
@@ -150,22 +158,31 @@ export default function WorkflowReviewPage({ onInboxChanged }: WorkflowReviewPag
         ]);
         setContract(parent);
         setAddendum(document);
+        setPriceList(null);
         try {
           setAttachments(await getWorkflowAttachments(contractId, entityId));
         } catch (error) {
           setAttachments([]);
           setAttachmentError(errorText(error));
         }
+      } else if (entityType === "PriceList") {
+        const document = await pricingService.getById(entityId);
+        setPriceList(document);
+        setContract(null);
+        setAddendum(null);
+        setAttachments([]);
       } else {
         setContract(null);
         setAddendum(null);
+        setPriceList(null);
         setDocumentError(
-          "Màn hình chi tiết hiện hỗ trợ Hợp đồng và Phụ lục. API nghiệp vụ cho loại hồ sơ này chưa được nối vào giao diện.",
+          "Màn hình chi tiết hiện hỗ trợ Hợp đồng, Phụ lục và Bảng giá. API nghiệp vụ cho loại hồ sơ này chưa được nối vào giao diện.",
         );
       }
     } catch (error) {
       setContract(null);
       setAddendum(null);
+      setPriceList(null);
       setDocumentError(errorText(error));
     } finally {
       await timelineTask;
@@ -269,11 +286,13 @@ export default function WorkflowReviewPage({ onInboxChanged }: WorkflowReviewPag
   }
 
   const title =
+    priceList?.code ??
     addendum?.code ??
     contract?.code ??
     inboxItem?.entityCode ??
     `${entityType} · ${entityId.slice(0, 8)}`;
   const documentStatus =
+    priceList?.statusName ??
     addendum?.statusName ??
     contract?.statusName ??
     String(addendum?.status ?? contract?.status ?? "—");
@@ -293,7 +312,7 @@ export default function WorkflowReviewPage({ onInboxChanged }: WorkflowReviewPag
           </button>
           <div className="min-w-0">
             <p className="text-xs font-bold uppercase tracking-[0.14em] text-blue-700">
-              {entityType === "Addendum" ? "Phụ lục hợp đồng" : entityType === "Contract" ? "Hợp đồng" : entityType}
+              {entityType === "Addendum" ? "Phụ lục hợp đồng" : entityType === "Contract" ? "Hợp đồng" : entityType === "PriceList" ? "Bảng giá" : entityType}
             </p>
             <h1 className="mt-1 break-words text-2xl font-extrabold leading-tight text-slate-900">{title}</h1>
             <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-slate-600">
@@ -335,7 +354,7 @@ export default function WorkflowReviewPage({ onInboxChanged }: WorkflowReviewPag
         <div className="rounded-xl border border-slate-200 bg-white p-12 text-center text-slate-500">Đang tải nội dung hồ sơ…</div>
       ) : (
         <>
-          {(contract || addendum) && (
+          {(contract || addendum || priceList) && (
             <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm md:p-6">
               <div className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
                 <div>
@@ -368,10 +387,31 @@ export default function WorkflowReviewPage({ onInboxChanged }: WorkflowReviewPag
                   <Info label="Nội dung điều chỉnh" value={addendum.description ?? "—"} wide />
                 </div>
               )}
+              {priceList && (
+                <div className="space-y-4">
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <Info label="Mã bảng giá" value={priceList.code} />
+                    <Info label="Hợp đồng" value={inboxItem?.contractCode ?? priceList.contractId} />
+                    <Info label="Tên bảng giá" value={priceList.name} />
+                    <Info label="Nhóm dịch vụ" value={priceList.serviceCategory} />
+                    <Info label="Hiệu lực" value={`${formatDate(priceList.validFrom)} – ${formatDate(priceList.validTo)}`} />
+                    <Info label="Phiên bản" value={`v${priceList.version}`} />
+                    {priceList.rejectionReason && <Info label="Lý do từ chối / yêu cầu chỉnh sửa" value={priceList.rejectionReason} wide />}
+                  </div>
+                  <div className="overflow-x-auto rounded-lg border border-slate-200">
+                    <table className="w-full min-w-[560px] text-left text-sm">
+                      <thead className="bg-slate-50 text-xs text-slate-600"><tr><th className="px-3 py-2">Dịch vụ</th><th className="px-3 py-2">Đơn vị</th><th className="px-3 py-2 text-right">Đơn giá</th></tr></thead>
+                      <tbody className="divide-y divide-slate-100">{priceList.items.map((item) => (
+                        <tr key={item.id}><td className="px-3 py-2"><strong>{item.serviceCode}</strong> · {item.serviceName}</td><td className="px-3 py-2">{item.unit}</td><td className="px-3 py-2 text-right">{formatMoney(item.unitPrice, priceList.currency)}</td></tr>
+                      ))}</tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
             </section>
           )}
 
-          <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+          {entityType !== "PriceList" && <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
             <div className="mb-4 flex items-center justify-between border-b border-slate-100 pb-3">
               <div>
                 <h2 className="text-lg font-bold text-slate-900">Tệp đính kèm</h2>
@@ -424,7 +464,7 @@ export default function WorkflowReviewPage({ onInboxChanged }: WorkflowReviewPag
                 {loading ? "Đang tải tệp…" : "Không có tệp đính kèm hoặc API chưa trả về danh sách tệp."}
               </p>
             )}
-          </section>
+          </section>}
 
           <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
             <div className="mb-4 border-b border-slate-100 pb-3">

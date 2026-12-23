@@ -145,3 +145,11 @@ export interface WorkflowDecisionResultDto {
   completedAt: string | null;
   cancelledStepInstanceIds: string[];
 }
+
+export interface WorkflowSubmissionResultDto {
+  workflowInstanceId: string;
+  currentStepOrder: number;
+  currentAssigneeUserId: string;
+  status: string;
+  isIdempotentReplay: boolean;
+}

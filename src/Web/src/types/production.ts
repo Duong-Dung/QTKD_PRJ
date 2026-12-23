@@ -55,3 +55,20 @@ export interface ImportProductionCsvResultDto {
   importedCount: number;
   records: ProductionRecordDto[];
 }
+
+export interface SaveProductionRecordRequest {
+  contractId: string;
+  serviceCatalogItemId: string;
+  unitOfMeasureId: string;
+  occurredOn: string;
+  quantity: number;
+  note: string;
+}
+
+export interface ProductionTotalDto {
+  serviceCatalogItemId: string;
+  serviceCode: string;
+  unitOfMeasureId: string;
+  unit: string;
+  quantity: number;
+}

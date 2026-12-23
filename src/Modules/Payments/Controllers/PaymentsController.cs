@@ -32,6 +32,7 @@ public class PaymentsController : ControllerBase
             Endpoints = new[]
             {
                 "/api/v1/payments",
+                "/api/v1/payments/preview",
                 "/api/v1/payments/{id}",
                 "/api/v1/payments/{id}/reconcile",
                 "/api/v1/payments/{id}/submit",
@@ -53,6 +54,17 @@ public class PaymentsController : ControllerBase
     public async Task<IActionResult> GetById([FromRoute] Guid id, CancellationToken ct)
     {
         return Ok(await _paymentService.GetByIdAsync(id, ct));
+    }
+
+    [HttpPost("preview")]
+    [Authorize]
+    [ProducesResponseType(typeof(PaymentCalculationPreviewDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> Preview([FromBody] CreatePaymentStatementRequest request, CancellationToken ct)
+    {
+        var actorId = GetActorId() ?? Guid.Empty;
+        return Ok(await _paymentService.PreviewAsync(request.ContractId, request.PeriodId, actorId, ct));
     }
 
     [HttpPost]

@@ -8,19 +8,21 @@ import {
   Lock,
   Plus,
   Send,
-  ShieldCheck,
   Trash2,
   X,
 } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { pricingService } from '../services/pricingService';
-import { ApiError } from '../services/api';
+import { ApiError, getWorkflowTimeline } from '../services/api';
 import type {
   PriceItemRequest,
   PriceListDto,
   PriceListOverlapResult,
   PricingCatalogDto,
 } from '../types/pricing';
+import type { WorkflowTimelineDto } from '../types/workflow';
 import { StatusBadge } from './StatusBadge';
+import { WorkflowApprovalStepper } from './WorkflowApprovalStepper';
 
 interface ContractPricingTabProps {
   contractId: string;
@@ -46,6 +48,8 @@ export const ContractPricingTab: React.FC<ContractPricingTabProps> = ({
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [isLoading, setIsLoading] = useState(false);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
+  const [workflowTimelines, setWorkflowTimelines] = useState<Record<string, WorkflowTimelineDto | null>>({});
+  const [workflowErrors, setWorkflowErrors] = useState<Record<string, string>>({});
 
   // Version history state (TASK-73)
   const [selectedForVersions, setSelectedForVersions] = useState<PriceListDto | null>(null);
@@ -61,6 +65,7 @@ export const ContractPricingTab: React.FC<ContractPricingTabProps> = ({
   const [formValidTo, setFormValidTo] = useState(defaultValidTo);
   const [formItems, setFormItems] = useState<PriceItemRequest[]>([]);
   const [formError, setFormError] = useState<string | null>(null);
+  const [formValidationErrors, setFormValidationErrors] = useState<string[]>([]);
   const [overlapWarning, setOverlapWarning] = useState<PriceListOverlapResult | null>(null);
   const [isSaving, setIsSaving] = useState(false);
 
@@ -76,6 +81,25 @@ export const ContractPricingTab: React.FC<ContractPricingTabProps> = ({
       ]);
       setCatalog(cat);
       setPriceLists(paged.items);
+      setWorkflowErrors({});
+      const workflowResults = await Promise.all(
+        paged.items
+          .filter((priceList) => ['Submitted', 'Approved', 'Rejected'].includes(priceList.statusName))
+          .map(async (priceList) => {
+            try {
+              return [priceList.id, await getWorkflowTimeline('PriceList', priceList.id)] as const;
+            } catch (workflowError) {
+              setWorkflowErrors((current) => ({
+                ...current,
+                [priceList.id]: workflowError instanceof Error
+                  ? workflowError.message
+                  : 'Không thể tải tiến độ phê duyệt.',
+              }));
+              return [priceList.id, null] as const;
+            }
+          }),
+      );
+      setWorkflowTimelines(Object.fromEntries(workflowResults));
     } catch (err) {
       setErrorBanner(err instanceof Error ? err.message : 'Không thể tải danh sách bảng giá.');
     } finally {
@@ -137,6 +161,7 @@ export const ContractPricingTab: React.FC<ContractPricingTabProps> = ({
         : [{ serviceCode: 'BX_CONT_20', unit: 'Container', unitPrice: 0 }],
     );
     setFormError(null);
+    setFormValidationErrors([]);
     setOverlapWarning(null);
   };
 
@@ -161,6 +186,7 @@ export const ContractPricingTab: React.FC<ContractPricingTabProps> = ({
       })),
     );
     setFormError(null);
+    setFormValidationErrors([]);
     setOverlapWarning(null);
   };
 
@@ -179,6 +205,7 @@ export const ContractPricingTab: React.FC<ContractPricingTabProps> = ({
       })),
     );
     setFormError(null);
+    setFormValidationErrors([]);
     setOverlapWarning(null);
   };
 
@@ -215,6 +242,7 @@ export const ContractPricingTab: React.FC<ContractPricingTabProps> = ({
   const handleSubmitModal = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError(null);
+    setFormValidationErrors([]);
     setIsSaving(true);
     try {
       if (modalMode === 'create') {
@@ -257,24 +285,28 @@ export const ContractPricingTab: React.FC<ContractPricingTabProps> = ({
     } catch (err) {
       const msg = err instanceof ApiError || err instanceof Error ? err.message : 'Thao tác thất bại.';
       setFormError(msg);
+      setFormValidationErrors(err instanceof ApiError
+        ? Object.values(err.errors ?? {}).flat()
+        : []);
     } finally {
       setIsSaving(false);
     }
   };
 
-  const handleWorkflowAction = async (pl: PriceListDto, action: 'submit' | 'approve') => {
+  const handleWorkflowAction = async (pl: PriceListDto) => {
     setErrorBanner(null);
     try {
-      if (action === 'submit') {
-        await pricingService.submit(pl.id);
-        onNotify?.('Đã gửi duyệt bảng giá', `Bảng giá ${pl.code} đã chuyển sang trạng thái Chờ duyệt.`);
-      } else {
-        await pricingService.approve(pl.id);
-        onNotify?.('Đã duyệt bảng giá', `Bảng giá ${pl.code} đã chuyển sang Đã duyệt (Approved).`);
-      }
+      await pricingService.submit(pl.id);
+      onNotify?.('Đã gửi duyệt bảng giá', `Bảng giá ${pl.code} đã chuyển sang trạng thái Chờ duyệt.`);
       await loadData();
     } catch (err) {
-      setErrorBanner(err instanceof Error ? err.message : 'Không thể chuyển trạng thái bảng giá.');
+      if (err instanceof ApiError && err.status === 403) {
+        setErrorBanner(`Bạn không có quyền gửi duyệt bảng giá ${pl.code}. ${err.message}`);
+      } else if (err instanceof ApiError && err.status === 409) {
+        setErrorBanner(`Bảng giá ${pl.code} đã thay đổi hoặc đang có quy trình xử lý. Tải lại danh sách trước khi thử lại. ${err.message}`);
+      } else {
+        setErrorBanner(err instanceof Error ? err.message : 'Không thể gửi duyệt bảng giá.');
+      }
     }
   };
 
@@ -424,7 +456,7 @@ export const ContractPricingTab: React.FC<ContractPricingTabProps> = ({
                     {canEditStatus && (
                       <button
                         type="button"
-                        onClick={() => void handleWorkflowAction(pl, 'submit')}
+                        onClick={() => void handleWorkflowAction(pl)}
                         className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#2563EB] hover:bg-blue-700 text-white text-xs font-semibold"
                       >
                         <Send className="w-3.5 h-3.5" />
@@ -433,17 +465,41 @@ export const ContractPricingTab: React.FC<ContractPricingTabProps> = ({
                     )}
 
                     {pl.statusName === 'Submitted' && (
-                      <button
-                        type="button"
-                        onClick={() => void handleWorkflowAction(pl, 'approve')}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#16A34A] hover:bg-emerald-700 text-white text-xs font-semibold"
-                      >
-                        <ShieldCheck className="w-3.5 h-3.5" />
-                        <span>Phê duyệt</span>
-                      </button>
+                      <span className="text-[11px] text-slate-500">Chờ xử lý trong hộp thư phê duyệt</span>
                     )}
                   </div>
                 </div>
+
+                {pl.statusName === 'Rejected' && pl.rejectionReason && (
+                  <div className="rounded-lg border border-rose-200 bg-rose-50 p-2.5 text-xs text-rose-800">
+                    <strong>Lý do cần chỉnh sửa:</strong> {pl.rejectionReason}
+                  </div>
+                )}
+
+                {['Submitted', 'Approved', 'Rejected'].includes(pl.statusName) && (
+                  <div className="space-y-2 border-t border-slate-100 pt-3">
+                    <WorkflowApprovalStepper
+                      timeline={workflowTimelines[pl.id] ?? null}
+                      isLoading={isLoading}
+                      error={workflowErrors[pl.id] ?? null}
+                      fallbackReason={pl.rejectionReason}
+                      variant="stepper"
+                    />
+                    {workflowTimelines[pl.id]?.workflowInstanceId &&
+                      workflowTimelines[pl.id]?.inProgressSteps[0]?.stepInstanceId && (
+                        <Link
+                          to={`/approvals/PriceList/${pl.id}?${new URLSearchParams({
+                            workflowInstanceId: workflowTimelines[pl.id]!.workflowInstanceId!,
+                            stepInstanceId: workflowTimelines[pl.id]!.inProgressSteps[0].stepInstanceId!,
+                            contractId,
+                          }).toString()}`}
+                          className="inline-flex rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-800 hover:bg-blue-100"
+                        >
+                          Mở trang duyệt
+                        </Link>
+                      )}
+                  </div>
+                )}
 
                 {pl.isUsed && (
                   <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-[11px] text-amber-900 flex items-center gap-2">
@@ -571,8 +627,13 @@ export const ContractPricingTab: React.FC<ContractPricingTabProps> = ({
             </div>
 
             {formError && (
-              <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-700">
-                {formError}
+              <div role="alert" className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-700 space-y-1">
+                <p>{formError}</p>
+                {formValidationErrors.length > 0 && (
+                  <ul className="list-disc space-y-0.5 pl-5">
+                    {formValidationErrors.map((validationError, index) => <li key={`${index}-${validationError}`}>{validationError}</li>)}
+                  </ul>
+                )}
               </div>
             )}
 
@@ -724,7 +785,6 @@ export const ContractPricingTab: React.FC<ContractPricingTabProps> = ({
                     <div className="col-span-1 flex justify-end">
                       <button
                         type="button"
-                        disabled={formItems.length <= 1}
                         onClick={() => handleRemoveRow(idx)}
                         className="p-1 text-[#9CA3AF] hover:text-[#DC2626] disabled:opacity-30"
                         title="Xóa dòng"

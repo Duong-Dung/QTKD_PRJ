@@ -56,3 +56,12 @@ public sealed record PaymentStatementDto(
     Guid? WorkflowInstanceId,
     DateTimeOffset CreatedAt,
     IReadOnlyList<PaymentLineDto> Lines);
+
+public sealed record PaymentCalculationPreviewDto(
+    Guid PeriodId,
+    string PeriodCode,
+    string PeriodName,
+    decimal TotalAmount,
+    decimal VatAmount,
+    decimal GrandTotal,
+    IReadOnlyList<PaymentLineDto> Lines);

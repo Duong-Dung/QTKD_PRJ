@@ -28,6 +28,10 @@ Triển khai bộ tính bảng thanh toán (`PaymentCalculator`) và nối vào 
 4. **PAY-04:** Chặn (`400 ValidationAppException`) nếu số lượng, đơn giá, tiền hàng, thuế hoặc tổng tiền bị âm, hoặc thiếu dịch vụ bắt buộc (`ServiceCatalogItem.IsRequiredForBilling = true`).
 5. **PAY-03 & PRC-05:** Lưu snapshot (`ServiceCode`, `ServiceName`, `Unit`, `UnitPrice`, `Quantity`, `Amount`, `VatRate`, `VatAmount`, `LineTotal`) vào `payment_lines` và đánh dấu `IsUsed = true` trên các bảng giá đã tham gia tính tiền.
 
+### 2.3. API xem trước kết quả
+
+`POST /api/v1/payments/preview` nhận `contractId` và `periodId`, áp dụng cùng kiểm tra Kế toán phụ trách, hợp đồng, kỳ đã chốt, bảng trùng và bộ tính với luồng tạo bảng. Trả các dòng snapshot dự kiến cùng tiền hàng, VAT và tổng; không tạo bảng thanh toán, không đánh dấu bảng giá đã sử dụng. Chỉ tài khoản Kế toán phụ trách được gọi.
+
 ---
 
 ## 3. Các tệp đã thêm / cập nhật
@@ -38,14 +42,14 @@ Triển khai bộ tính bảng thanh toán (`PaymentCalculator`) và nối vào 
 | Module Contracts | `src/Modules/Contracts/Services/ContractLookupService.cs` | Trả thêm `PaymentOwnerUserId` khi tra cứu hợp đồng. |
 | Module Production | `src/Modules/Production/Services/ProductionRecordLookupService.cs`<br>`src/Modules/Production/Extensions/ProductionModuleExtensions.cs` | Triển khai & đăng ký `IProductionRecordLookupService` lấy sản lượng theo `(ContractId, FromDate, ToDate)`. |
 | Module Pricing | `src/Modules/Pricing/Services/PricingBillingLookupService.cs`<br>`src/Modules/Pricing/Services/PricingService.cs`<br>`src/Modules/Pricing/Extensions/PricingModuleExtensions.cs` | Triển khai & đăng ký `IPricingBillingLookupService` lấy đơn giá `Effective` và dịch vụ bắt buộc; thêm `MarkPriceListsUsedAsync`. |
-| Module Payments | `src/Modules/Payments/Services/PaymentCalculator.cs`<br>`src/Modules/Payments/Services/PaymentStatementService.cs`<br>`src/Modules/Payments/Controllers/PaymentsController.cs`<br>`src/Modules/Payments/Extensions/PaymentsModuleExtensions.cs` | Cài đặt `PaymentCalculator`, nối vào `PaymentStatementService.CreateAsync` và truyền `actorUserId` từ JWT tại `PaymentsController.Create`. |
-| Unit Tests | `tests/UnitTests/PaymentCalculatorUnitTests.cs` | Kiểm thử 3 kịch bản số (số nguyên, số lẻ làm tròn 10đ, đổi giá giữa kỳ tách dòng), kiểm tra quyền kế toán phụ trách, trùng `409`, `PAY-04` và `IsUsed`. |
+| Module Payments | `src/Modules/Payments/Services/PaymentCalculator.cs`<br>`src/Modules/Payments/Services/PaymentStatementService.cs`<br>`src/Modules/Payments/Controllers/PaymentsController.cs`<br>`src/Modules/Payments/DTOs/PaymentDtos.cs`<br>`src/Modules/Payments/Extensions/PaymentsModuleExtensions.cs` | Cài đặt `PaymentCalculator`, API xem trước không ghi dữ liệu, nối vào luồng tạo và truyền `actorUserId` từ JWT. |
+| Unit Tests | `tests/UnitTests/PaymentCalculatorUnitTests.cs` | Kiểm thử 3 kịch bản số, quyền kế toán phụ trách, tính xem trước không lưu dữ liệu, trùng `409`, `PAY-04` và `IsUsed`. |
 
 ---
 
-## 4. Kiểm thử đã chạy
+## 4. Kiểm thử
 Lệnh kiểm tra:
 ```powershell
 dotnet test tests/UnitTests/Qtkd.UnitTests.csproj --no-restore --filter "FullyQualifiedName~PaymentCalculatorUnitTests|FullyQualifiedName~PaymentStatementCancellationUnitTests|FullyQualifiedName~PaymentSchemaUnitTests"
 ```
-Kết quả: **7/7 PASS** (`0` lỗi biên dịch trên toàn bộ module liên quan).
+Trước khi bổ sung API xem trước, lần chạy được ghi nhận là **7/7 PASS**. Thay đổi này thêm kiểm tra unit cho preview; chưa chạy lại nhóm kiểm thử trong môi trường hiện tại vì không có .NET SDK.

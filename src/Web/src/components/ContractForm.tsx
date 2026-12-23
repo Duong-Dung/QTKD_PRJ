@@ -1312,6 +1312,7 @@ export const ContractForm: React.FC<ContractFormProps> = ({
               <ContractPaymentsTab
                 contractId={contract.id}
                 contractCode={contract.code}
+                paymentOwnerUserId={paymentOwnerUserId}
               />
             )}
 

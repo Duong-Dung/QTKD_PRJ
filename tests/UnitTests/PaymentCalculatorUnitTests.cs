@@ -230,6 +230,14 @@ public class PaymentCalculatorUnitTests
             new FakeProductionLookup(records),
             new FakePricingBillingLookup(prices, required));
 
+        var preview = await svc.PreviewAsync(contractId, periodId, accountantId);
+        Assert.Equal(5_000_000m, preview.TotalAmount);
+        Assert.Equal(500_000m, preview.VatAmount);
+        Assert.Equal(5_500_000m, preview.GrandTotal);
+        Assert.Single(preview.Lines);
+        Assert.Empty(await db.Statements.ToListAsync());
+        await Assert.ThrowsAsync<ForbiddenException>(() => svc.PreviewAsync(contractId, periodId, otherUserId));
+
         // Sai Kế toán phụ trách -> 403 Forbidden
         await Assert.ThrowsAsync<ForbiddenException>(() =>
             svc.CreateAsync(new CreatePaymentStatementRequest(contractId, periodId), null, CancellationToken.None, otherUserId));
@@ -252,6 +260,9 @@ public class PaymentCalculatorUnitTests
             svc.CreateAsync(new CreatePaymentStatementRequest(contractId, periodId), null, CancellationToken.None, accountantId));
         Assert.Contains(created.StatementNumber, dupEx.Message);
         Assert.Contains("Calculated", dupEx.Message);
+        var duplicatePreview = await Assert.ThrowsAsync<ConflictException>(() =>
+            svc.PreviewAsync(contractId, periodId, accountantId));
+        Assert.Contains(created.StatementNumber, duplicatePreview.Message);
 
         // PAY-04: Thiếu dòng dịch vụ bắt buộc
         var period2Id = Guid.NewGuid();

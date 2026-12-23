@@ -4,6 +4,9 @@ import type {
   BillingPeriodOverlapResult,
   CreateBillingPeriodRequest,
   ImportProductionCsvResultDto,
+  ProductionRecordDto,
+  ProductionTotalDto,
+  SaveProductionRecordRequest,
 } from '../types/production';
 
 export const productionService = {
@@ -47,6 +50,30 @@ export const productionService = {
       method: 'POST',
       body: JSON.stringify({ reason }),
     });
+  },
+
+  async getRecords(contractId: string, from: string, to: string): Promise<ProductionRecordDto[]> {
+    const qs = new URLSearchParams({ contractId, from, to });
+    return apiRequest<ProductionRecordDto[]>(`/api/v1/production/records?${qs.toString()}`);
+  },
+
+  async getTotals(contractId: string, from: string, to: string): Promise<ProductionTotalDto[]> {
+    const qs = new URLSearchParams({ contractId, from, to });
+    return apiRequest<ProductionTotalDto[]>(`/api/v1/production/records/totals?${qs.toString()}`);
+  },
+
+  async saveRecord(payload: SaveProductionRecordRequest, id?: string): Promise<ProductionRecordDto> {
+    return apiRequest<ProductionRecordDto>(
+      id ? `/api/v1/production/records/${id}` : '/api/v1/production/records',
+      {
+        method: id ? 'PUT' : 'POST',
+        body: JSON.stringify(payload),
+      },
+    );
+  },
+
+  async deleteRecord(id: string): Promise<void> {
+    return apiRequest<void>(`/api/v1/production/records/${id}`, { method: 'DELETE' });
   },
 
   async downloadCsvTemplate(): Promise<Blob> {

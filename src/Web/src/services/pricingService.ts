@@ -8,6 +8,8 @@ import type {
   PricingCatalogDto,
   UpdatePriceListRequest,
 } from '../types/pricing';
+import type { WorkflowSubmissionResultDto } from '../types/workflow';
+import { generateIdempotencyKey } from './contractService';
 
 export const pricingService = {
   async getCatalog(): Promise<PricingCatalogDto> {
@@ -75,8 +77,12 @@ export const pricingService = {
     return apiRequest<PriceListOverlapResult>(`/api/v1/pricing/check-overlap?${qs.toString()}`);
   },
 
-  async submit(id: string): Promise<PriceListDto> {
-    return apiRequest<PriceListDto>(`/api/v1/pricing/${id}/submit`, { method: 'POST' });
+  async submit(id: string): Promise<WorkflowSubmissionResultDto> {
+    return apiRequest<WorkflowSubmissionResultDto>(`/api/v1/pricing/price-lists/${id}/submit`, {
+      method: 'POST',
+      headers: { 'Idempotency-Key': generateIdempotencyKey() },
+      body: JSON.stringify({}),
+    });
   },
 
   async approve(id: string): Promise<PriceListDto> {

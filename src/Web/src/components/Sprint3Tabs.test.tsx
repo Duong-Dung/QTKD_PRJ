@@ -4,9 +4,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ContractPricingTab } from './ContractPricingTab';
 import { ContractPeriodsTab } from './ContractPeriodsTab';
 import { ContractPaymentsTab } from './ContractPaymentsTab';
+import { ProductionRecordsTab } from './ProductionRecordsTab';
 import { pricingService } from '../services/pricingService';
 import { productionService } from '../services/productionService';
 import { paymentService } from '../services/paymentService';
+import { getWorkflowTimeline } from '../services/api';
 import type { PriceListDto } from '../types/pricing';
 import type { BillingPeriodDto } from '../types/production';
 import type { PaymentStatementDto } from '../types/payment';
@@ -29,6 +31,12 @@ vi.mock('../services/pricingService', () => ({
 vi.mock('../services/productionService', () => ({
   productionService: {
     getPeriodsByContract: vi.fn(),
+    getRecords: vi.fn(),
+    getTotals: vi.fn(),
+    saveRecord: vi.fn(),
+    deleteRecord: vi.fn(),
+    importCsv: vi.fn(),
+    downloadCsvTemplate: vi.fn(),
     checkOverlap: vi.fn(),
     createPeriod: vi.fn(),
     closePeriod: vi.fn(),
@@ -41,11 +49,21 @@ vi.mock('../services/paymentService', () => ({
     getByContract: vi.fn(),
     getById: vi.fn(),
     create: vi.fn(),
+    preview: vi.fn(),
     reconcile: vi.fn(),
     submit: vi.fn(),
     cancel: vi.fn(),
     getWorkflowTimeline: vi.fn(),
   },
+}));
+
+vi.mock('../services/api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../services/api')>();
+  return { ...actual, getWorkflowTimeline: vi.fn() };
+});
+
+vi.mock('../auth/AuthContext', () => ({
+  useAuth: () => ({ user: { id: 'owner-1', fullName: 'Kế toán phụ trách' } }),
 }));
 
 const samplePriceListUsed: PriceListDto = {
@@ -152,6 +170,144 @@ describe('Sprint 03 Hoang UI Tabs', () => {
       conflictingPeriods: [],
     });
     vi.mocked(paymentService.getWorkflowTimeline).mockResolvedValue(null);
+    vi.mocked(getWorkflowTimeline).mockResolvedValue({
+      entityType: 'PriceList',
+      entityId: 'pl-submitted',
+      workflowInstanceId: 'wf-price',
+      workflowDefinitionCode: 'PRICELIST_APPROVAL',
+      workflowDefinitionName: 'Duyệt bảng giá',
+      instanceStatus: 'Running',
+      currentStepOrder: 1,
+      completedSteps: [],
+      inProgressSteps: [{
+        stepInstanceId: 'step-price',
+        stepOrder: 1,
+        stepName: 'Quản lý Kinh doanh',
+        status: 'Pending',
+        assigneeUserId: 'reviewer-1',
+      }],
+      remainingSteps: [],
+    });
+  });
+
+  it('TASK-77: shows the shared workflow stepper and opens the PriceList review route', async () => {
+    vi.mocked(pricingService.getByContract).mockResolvedValue({
+      items: [{ ...samplePriceListUsed, id: 'pl-submitted', isUsed: false, statusName: 'Submitted' }],
+      pageIndex: 1,
+      pageSize: 50,
+      totalCount: 1,
+      totalPages: 1,
+    });
+
+    render(
+      <ContractPricingTab
+        contractId="c-1"
+        contractCode="HD-2026-001"
+        contractStatus="Approved"
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText(/tiến độ phê duyệt/i)).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: /mở trang duyệt/i })).toHaveAttribute(
+        'href',
+        expect.stringContaining('/approvals/PriceList/pl-submitted'),
+      );
+    });
+    expect(getWorkflowTimeline).toHaveBeenCalledWith('PriceList', 'pl-submitted');
+  });
+
+  it('TASK-80: shows closed-period status and disables record edits for locked rows', async () => {
+    vi.mocked(pricingService.getCatalog).mockResolvedValue({
+      categories: [],
+      services: [{
+        id: 'svc-1',
+        code: 'BX_CONT_20',
+        name: 'Bốc xếp container',
+        serviceCategoryId: 'cat-1',
+        serviceCategoryCode: 'PORT_HANDLING',
+        serviceCategoryName: 'Khai thác',
+        unitOfMeasureId: 'unit-1',
+        defaultUnit: 'Container',
+        defaultUnitPrice: 100,
+        vatRate: 0.1,
+      }],
+      units: [],
+    });
+    vi.mocked(productionService.getPeriodsByContract).mockResolvedValue([sampleClosedPeriod]);
+    vi.mocked(productionService.getRecords).mockResolvedValue([{
+      id: 'record-1',
+      contractId: 'c-1',
+      serviceCatalogItemId: 'svc-1',
+      serviceCode: 'BX_CONT_20',
+      unitOfMeasureId: 'unit-1',
+      unit: 'CONTAINER',
+      occurredOn: '2026-01-05',
+      quantity: 3,
+      note: '',
+    }]);
+    vi.mocked(productionService.getTotals).mockResolvedValue([{
+      serviceCatalogItemId: 'svc-1',
+      serviceCode: 'BX_CONT_20',
+      unitOfMeasureId: 'unit-1',
+      unit: 'CONTAINER',
+      quantity: 3,
+    }]);
+
+    render(<ProductionRecordsTab contractId="c-1" contractCode="HD-2026-001" contractStatus="Active" />);
+
+    await waitFor(() => {
+      expect(screen.getByText('Đã chốt')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /sửa sản lượng BX_CONT_20/i })).toBeDisabled();
+      expect(screen.getByRole('button', { name: /xóa sản lượng BX_CONT_20/i })).toBeDisabled();
+    });
+  });
+
+  it('TASK-89: requires a server preview before creating a payment statement', async () => {
+    const user = userEvent.setup();
+    vi.mocked(productionService.getPeriodsByContract).mockResolvedValue([sampleClosedPeriod]);
+    vi.mocked(paymentService.getByContract).mockResolvedValue([]);
+    vi.mocked(paymentService.preview).mockResolvedValue({
+      periodId: 'per-1',
+      periodCode: '2026-01',
+      periodName: 'Kỳ tháng 01/2026',
+      totalAmount: 1000,
+      vatAmount: 100,
+      grandTotal: 1100,
+      lines: [{
+        id: 'preview-line-1',
+        serviceCode: 'BX_CONT_20',
+        serviceName: 'Bốc xếp container',
+        unit: 'Container',
+        unitPrice: 100,
+        quantity: 10,
+        amount: 1000,
+        vatRate: 0.1,
+        vatAmount: 100,
+        lineTotal: 1100,
+      }],
+    });
+    vi.mocked(paymentService.create).mockResolvedValue(sampleCalculatedStatement);
+
+    render(
+      <ContractPaymentsTab
+        contractId="c-1"
+        contractCode="HD-2026-001"
+        paymentOwnerUserId="owner-1"
+      />,
+    );
+
+    await waitFor(() => expect(screen.getByRole('button', { name: /tạo bảng thanh toán/i })).toBeEnabled());
+    await user.click(screen.getByRole('button', { name: /tạo bảng thanh toán/i }));
+    expect(screen.getByRole('button', { name: /tạo bảng$/i })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: /xem trước kết quả tính/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/tổng thanh toán/i)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /tạo bảng$/i })).toBeEnabled();
+    });
+    expect(paymentService.create).not.toHaveBeenCalled();
+    expect(paymentService.preview).toHaveBeenCalledWith({ contractId: 'c-1', periodId: 'per-1' });
   });
 
   it('TASK-73: shows "hãy tạo phiên bản mới" when price list isUsed and loads version history', async () => {

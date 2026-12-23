@@ -18,10 +18,12 @@ import type { PaymentStatementDto } from '../types/payment';
 import type { WorkflowTimelineDto } from '../types/workflow';
 import { StatusBadge } from './StatusBadge';
 import { WorkflowApprovalStepper } from './WorkflowApprovalStepper';
+import { useAuth } from '../auth/AuthContext';
 
 interface ContractPaymentsTabProps {
   contractId: string;
   contractCode: string;
+  paymentOwnerUserId?: string | null;
   onNotify?: (title: string, desc: string) => void;
 }
 
@@ -37,8 +39,10 @@ const LOCKED_AFTER_SUBMIT_STATUSES = new Set([
 export const ContractPaymentsTab: React.FC<ContractPaymentsTabProps> = ({
   contractId,
   contractCode,
+  paymentOwnerUserId,
   onNotify,
 }) => {
+  const { user } = useAuth();
   const [statements, setStatements] = useState<PaymentStatementDto[]>([]);
   const [periods, setPeriods] = useState<BillingPeriodDto[]>([]);
   const [selectedStatement, setSelectedStatement] = useState<PaymentStatementDto | null>(null);
@@ -50,6 +54,8 @@ export const ContractPaymentsTab: React.FC<ContractPaymentsTabProps> = ({
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [selectedPeriodId, setSelectedPeriodId] = useState('');
   const [createError, setCreateError] = useState<string | null>(null);
+  const [preview, setPreview] = useState<Awaited<ReturnType<typeof paymentService.preview>> | null>(null);
+  const [isPreviewing, setIsPreviewing] = useState(false);
 
   // Reconcile modal (TASK-93)
   const [reconcileTarget, setReconcileTarget] = useState<PaymentStatementDto | null>(null);
@@ -105,10 +111,41 @@ export const ContractPaymentsTab: React.FC<ContractPaymentsTabProps> = ({
   };
 
   const closedPeriods = periods.filter((p) => p.statusName === 'Closed' || p.isLocked);
+  const activeStatementForSelectedPeriod = statements.find(
+    (statement) => statement.periodId === selectedPeriodId && statement.statusName !== 'Cancelled',
+  );
+  const isPaymentOwner = Boolean(paymentOwnerUserId && user?.id === paymentOwnerUserId);
+  const accountantLabel = !paymentOwnerUserId
+    ? 'Chưa phân công'
+    : isPaymentOwner
+      ? `${user?.fullName ?? 'Bạn'} (bạn)`
+      : `Mã tài khoản ${paymentOwnerUserId}`;
+
+  const handlePreview = async () => {
+    if (!selectedPeriodId || !isPaymentOwner) return;
+    setCreateError(null);
+    setPreview(null);
+    setIsPreviewing(true);
+    try {
+      const result = await paymentService.preview({ contractId, periodId: selectedPeriodId });
+      setPreview(result);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Không thể tính xem trước bảng thanh toán.';
+      if (err instanceof ApiError && err.status === 403) {
+        setCreateError(`Bạn không phải Kế toán phụ trách hợp đồng. ${message}`);
+      } else if (err instanceof ApiError && err.status === 409) {
+        setCreateError(message);
+      } else {
+        setCreateError(message);
+      }
+    } finally {
+      setIsPreviewing(false);
+    }
+  };
 
   const handleCreateStatement = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedPeriodId) return;
+    if (!selectedPeriodId || !preview || !isPaymentOwner || activeStatementForSelectedPeriod) return;
     setCreateError(null);
     setIsBusy(true);
     try {
@@ -123,6 +160,9 @@ export const ContractPaymentsTab: React.FC<ContractPaymentsTabProps> = ({
     } catch (err) {
       const msg = err instanceof ApiError || err instanceof Error ? err.message : 'Không thể tạo bảng thanh toán.';
       setCreateError(msg);
+      if (err instanceof ApiError && err.status === 409) {
+        await loadAll();
+      }
     } finally {
       setIsBusy(false);
     }
@@ -215,16 +255,24 @@ export const ContractPaymentsTab: React.FC<ContractPaymentsTabProps> = ({
 
         <button
           type="button"
+          disabled={!isPaymentOwner}
           onClick={() => {
             setSelectedPeriodId(closedPeriods[0]?.id ?? '');
             setCreateError(null);
+            setPreview(null);
             setShowCreateModal(true);
           }}
-          className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-[#2563EB] hover:bg-blue-700 text-white text-xs font-semibold shadow-sm"
+          title={!isPaymentOwner ? `Chỉ Kế toán phụ trách (${accountantLabel}) mới được tạo bảng thanh toán.` : undefined}
+          className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-[#2563EB] hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-slate-300 text-white text-xs font-semibold shadow-sm"
         >
           <Plus className="w-3.5 h-3.5" />
           <span>Tạo bảng thanh toán</span>
         </button>
+      </div>
+
+      <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700">
+        Kế toán phụ trách: <strong>{accountantLabel}</strong>
+        {!isPaymentOwner && <span className="ml-1 text-slate-500">— chỉ người được phân công mới có thể lập bảng.</span>}
       </div>
 
       {errorBanner && (
@@ -271,6 +319,7 @@ export const ContractPaymentsTab: React.FC<ContractPaymentsTabProps> = ({
                   <p className="text-[11px] text-[#4B5563] mt-1">
                     Kỳ: <strong>{stmt.periodName || stmt.periodCode}</strong>
                   </p>
+                  <p className="text-[11px] text-[#6B7280] mt-1">Kế toán phụ trách: {accountantLabel}</p>
                   <p className="text-xs font-bold text-[#111827] mt-1.5">
                     Tổng cộng: {formatMoney(stmt.grandTotal)}
                   </p>
@@ -482,7 +531,7 @@ export const ContractPaymentsTab: React.FC<ContractPaymentsTabProps> = ({
             </div>
 
             {createError && (
-              <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-700">
+              <div role="alert" className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-700">
                 {createError}
               </div>
             )}
@@ -497,17 +546,67 @@ export const ContractPaymentsTab: React.FC<ContractPaymentsTabProps> = ({
                 <select
                   required
                   value={selectedPeriodId}
-                  onChange={(e) => setSelectedPeriodId(e.target.value)}
+                  onChange={(e) => {
+                    setSelectedPeriodId(e.target.value);
+                    setPreview(null);
+                    setCreateError(null);
+                  }}
                   className="w-full h-9 px-3 rounded-lg border border-[#E5E7EB] bg-white"
                 >
                   {closedPeriods.map((p) => (
                     <option key={p.id} value={p.id}>
                       {p.periodCode} — {p.name} ({p.fromDate} → {p.toDate})
+                      {statements.some((statement) => statement.periodId === p.id && statement.statusName !== 'Cancelled') ? ' · Đã có bảng' : ''}
                     </option>
                   ))}
                 </select>
               )}
             </div>
+
+            {activeStatementForSelectedPeriod && (
+              <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+                Kỳ này đã có bảng thanh toán đang hoạt động ({activeStatementForSelectedPeriod.statementNumber}).
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedStatement(activeStatementForSelectedPeriod);
+                    setShowCreateModal(false);
+                  }}
+                  className="ml-1 font-bold underline"
+                >
+                  Xem bảng thanh toán
+                </button>
+              </div>
+            )}
+
+            {selectedPeriodId && !activeStatementForSelectedPeriod && (
+              <button
+                type="button"
+                disabled={isPreviewing || isBusy}
+                onClick={() => void handlePreview()}
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 text-xs font-semibold text-blue-800 disabled:opacity-50"
+              >
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                {isPreviewing ? 'Đang tính…' : 'Xem trước kết quả tính'}
+              </button>
+            )}
+
+            {preview && (
+              <div className="space-y-2 rounded-lg border border-blue-200 bg-blue-50/50 p-3">
+                <h4 className="text-xs font-bold text-blue-900">Xem trước — {preview.periodName}</h4>
+                <div className="overflow-x-auto rounded border border-blue-100 bg-white">
+                  <table className="w-full min-w-[440px] text-left text-[11px]">
+                    <thead className="bg-slate-50 text-slate-600"><tr><th className="px-2 py-1.5">Dịch vụ</th><th className="px-2 py-1.5 text-right">Đơn giá</th><th className="px-2 py-1.5 text-right">Sản lượng</th><th className="px-2 py-1.5 text-right">Thành tiền</th></tr></thead>
+                    <tbody className="divide-y divide-slate-100">{preview.lines.map((line) => <tr key={line.id}><td className="px-2 py-1.5">{line.serviceName} ({line.unit})</td><td className="px-2 py-1.5 text-right">{formatMoney(line.unitPrice)}</td><td className="px-2 py-1.5 text-right">{line.quantity}</td><td className="px-2 py-1.5 text-right">{formatMoney(line.amount)}</td></tr>)}</tbody>
+                  </table>
+                </div>
+                <div className="space-y-1 text-xs">
+                  <p className="flex justify-between">Tiền hàng <strong>{formatMoney(preview.totalAmount)}</strong></p>
+                  <p className="flex justify-between">VAT 10% <strong>{formatMoney(preview.vatAmount)}</strong></p>
+                  <p className="flex justify-between border-t border-blue-200 pt-1 font-bold text-blue-900">Tổng thanh toán <strong>{formatMoney(preview.grandTotal)}</strong></p>
+                </div>
+              </div>
+            )}
 
             <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#E5E7EB]">
               <button
@@ -519,7 +618,7 @@ export const ContractPaymentsTab: React.FC<ContractPaymentsTabProps> = ({
               </button>
               <button
                 type="submit"
-                disabled={!selectedPeriodId || isBusy}
+                disabled={!selectedPeriodId || !preview || !!activeStatementForSelectedPeriod || isBusy || !isPaymentOwner}
                 className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#2563EB] hover:bg-blue-700 disabled:opacity-50 rounded-lg"
               >
                 <CheckCircle2 className="w-3.5 h-3.5" />

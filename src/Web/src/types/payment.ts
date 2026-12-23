@@ -50,6 +50,16 @@ export interface PaymentStatementDto {
   lines: PaymentLineDto[];
 }
 
+export interface PaymentCalculationPreviewDto {
+  periodId: string;
+  periodCode: string;
+  periodName: string;
+  totalAmount: number;
+  vatAmount: number;
+  grandTotal: number;
+  lines: PaymentLineDto[];
+}
+
 export interface CreatePaymentLineRequest {
   serviceCode: string;
   serviceName: string;
