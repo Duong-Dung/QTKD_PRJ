@@ -58,6 +58,12 @@ public partial class HardenPaymentsSchema : Migration
                 END IF;
             END $$;
 
+            ALTER TABLE payments.payment_lines
+            ADD COLUMN IF NOT EXISTS created_at timestamp with time zone NOT NULL DEFAULT now();
+
+            ALTER TABLE payments.payment_lines
+            ADD COLUMN IF NOT EXISTS updated_at timestamp with time zone NULL;
+
             DO $$
             BEGIN
                 IF NOT EXISTS (
