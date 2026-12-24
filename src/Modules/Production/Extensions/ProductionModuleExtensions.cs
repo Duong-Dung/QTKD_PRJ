@@ -29,8 +29,8 @@ public static class ProductionModuleExtensions
         services.TryAddSingleton<TimeProvider>(TimeProvider.System);
         services.AddScoped<ProductionPeriodAccess>();
         services.AddScoped<Periods.ProductionPeriodService>();
-        services.TryAddScoped<IProductionPeriodStore, UnavailableProductionPeriodStore>();
-        services.TryAddScoped<IProductionPeriodPaymentGuard, UnavailableProductionPeriodPaymentGuard>();
+        services.TryAddScoped<IProductionPeriodStore, ProductionPeriodStore>();
+        services.TryAddScoped<IProductionPeriodPaymentGuard, ProductionPeriodPaymentGuard>();
         services.TryAddScoped<IProductionPeriodGuard, ProductionPeriodRecordGuard>();
 
         return services;

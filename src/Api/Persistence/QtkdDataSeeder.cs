@@ -554,7 +554,8 @@ public static class QtkdDataSeeder
         if (existingWorkflow is null)
         {
             var hasActiveContractWorkflow = await context.WorkflowDefinitions
-                .AnyAsync(w => w.EntityType == WorkflowEntityType.Contract && w.IsActive);
+                .AnyAsync(w => w.Id == Ids.WorkflowContractApproval
+                               || (w.EntityType == WorkflowEntityType.Contract && w.IsActive));
 
             if (!hasActiveContractWorkflow)
             {
@@ -642,7 +643,8 @@ public static class QtkdDataSeeder
         }
 
         var hasAddendumWorkflow = await context.WorkflowDefinitions
-            .AnyAsync(w => (w.Code == "ADDENDUM_APPROVAL" && w.Version == 1)
+            .AnyAsync(w => w.Id == Ids.WorkflowAddendumApproval
+                           || (w.Code == "ADDENDUM_APPROVAL" && w.Version == 1)
                            || (w.EntityType == WorkflowEntityType.Addendum && w.IsActive));
 
         if (!hasAddendumWorkflow)
@@ -686,7 +688,8 @@ public static class QtkdDataSeeder
 
         // TASK-91 / TASK-75: preserve active custom workflows and disabled seed versions.
         var hasPaymentWorkflow = await context.WorkflowDefinitions
-            .AnyAsync(w => (w.Code == "PAYMENT_STATEMENT_APPROVAL" && w.Version == 1)
+            .AnyAsync(w => w.Id == Ids.WorkflowPaymentApproval
+                           || (w.Code == "PAYMENT_STATEMENT_APPROVAL" && w.Version == 1)
                            || (w.EntityType == WorkflowEntityType.PaymentStatement && w.IsActive));
 
         if (!hasPaymentWorkflow)
@@ -729,7 +732,8 @@ public static class QtkdDataSeeder
         }
 
         var hasPriceListWorkflow = await context.WorkflowDefinitions.AnyAsync(w =>
-            (w.EntityType == WorkflowEntityType.PriceList && w.IsActive)
+            w.Id == Ids.WorkflowPriceListApproval
+            || (w.EntityType == WorkflowEntityType.PriceList && w.IsActive)
             || (w.Code == "PRICELIST_APPROVAL" && w.Version == 1));
         if (!hasPriceListWorkflow)
         {

@@ -4,7 +4,6 @@ import { useAuth } from '../auth/AuthContext';
 import { ContractList } from '../components/ContractList';
 import { ContractForm } from '../components/ContractForm';
 import type { Contract, Customer } from '../types/contract';
-import { INITIAL_CONTRACTS, INITIAL_CUSTOMERS } from '../data/mockData';
 import {
   contractService,
   generateIdempotencyKey,
@@ -18,8 +17,8 @@ export default function ContractsPage() {
   const { user } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
-  const [contracts, setContracts] = useState<Contract[]>(INITIAL_CONTRACTS);
-  const [customers, setCustomers] = useState<Customer[]>(INITIAL_CUSTOMERS);
+  const [contracts, setContracts] = useState<Contract[]>([]);
+  const [customers, setCustomers] = useState<Customer[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [viewMode, setViewMode] = useState<'list' | 'create' | 'detail' | 'edit'>('list');
   const [selectedContract, setSelectedContract] = useState<Contract | null>(null);
@@ -41,11 +40,10 @@ export default function ContractsPage() {
     setIsLoading(true);
     try {
       const paged = await contractService.getContracts({ pageSize: 100 });
-      if (paged.items && paged.items.length > 0) {
-        setContracts(paged.items);
-      }
+      setContracts(paged.items ?? []);
     } catch (err) {
-      console.warn('Không thể tải hợp đồng từ API Backend, tiếp tục với dữ liệu mẫu:', err);
+      console.warn('Không thể tải hợp đồng từ API Backend:', err);
+      setContracts([]);
     } finally {
       setIsLoading(false);
     }
@@ -55,25 +53,24 @@ export default function ContractsPage() {
   const loadCustomers = useCallback(async () => {
     try {
       const paged = await customerService.getCustomers({ pageSize: 100 });
-      if (paged.items && paged.items.length > 0) {
-        setCustomers(
-          paged.items.map((c) => {
-            const isActive =
-              c.statusName === 'Active' ||
-              c.status === 1 ||
-              String(c.status).toLowerCase() === 'active';
-            return {
-              id: c.id,
-              code: c.code,
-              name: c.name,
-              taxCode: c.taxCode,
-              status: (isActive ? 'Active' : 'Suspended') as 'Active' | 'Suspended',
-            };
-          })
-        );
-      }
+      setCustomers(
+        (paged.items ?? []).map((c) => {
+          const isActive =
+            c.statusName === 'Active' ||
+            c.status === 1 ||
+            String(c.status).toLowerCase() === 'active';
+          return {
+            id: c.id,
+            code: c.code,
+            name: c.name,
+            taxCode: c.taxCode,
+            status: (isActive ? 'Active' : 'Suspended') as 'Active' | 'Suspended',
+          };
+        })
+      );
     } catch (err) {
       console.warn('Không thể tải danh sách khách hàng từ API Backend:', err);
+      setCustomers([]);
     }
   }, []);
 

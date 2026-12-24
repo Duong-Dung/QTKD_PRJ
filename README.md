@@ -204,9 +204,13 @@ Tất cả tài khoản mẫu dùng chung mật khẩu mặc định: **`Passwor
 | `tp_kinhdoanh` | `MANAGER` | Kinh doanh (`KD`) | Lê Trưởng Kinh Doanh | Duyệt bước 1 quy trình hợp đồng; dùng để demo chọn người ít việc nhất (TASK-67) |
 | `tp_kinhdoanh_2` | `MANAGER` | Kinh doanh (`KD`) | Đặng Quản Lý Kinh Doanh 2 | Trưởng phòng KD thứ 2; demo APR-01 (Quản lý A không duyệt được hồ sơ giao Quản lý B) |
 | `tp_phapche` | `MANAGER` | Pháp chế (`PC`) | Hoàng Pháp Chế | Duyệt bước 2 quy trình hợp đồng / bước 1 phụ lục |
-| `tp_ketoan` | `MANAGER` | Tài chính Kế toán (`TCKT`) | Đỗ Kế Toán Trưởng | Quản lý biểu giá, bảng thanh toán (`pricing.manage`, `payment.manage`) |
-| `nv_kinhdoanh` | `STAFF` | Kinh doanh (`KD`) | Phạm Nhân Viên KD | Tạo & sửa khách hàng, soạn hợp đồng / phụ lục, gửi duyệt (`contract.submit`) |
-| `nv_khaithac` | `STAFF` | Khai thác (`KT`) | Vũ Khai Thác | Nhân viên phòng Khai thác; kiểm tra phân quyền sở hữu hồ sơ (`403 Forbidden`) |
+| `tp_ketoan` | `MANAGER` | Tài chính Kế toán (`TCKT`) | Đỗ Kế Toán Trưởng | Quản lý biểu giá, gán Kế toán phụ trách, duyệt bước 1 bảng thanh toán (`contract.assign_accountant`, `pricing.manage`, `payment.manage`) |
+| `nv_ketoan_1` | `STAFF` | Tài chính Kế toán (`TCKT`) | Nguyễn Kế Toán 1 | Kế toán viên phòng TCKT; lập và gửi duyệt bảng thanh toán cho hợp đồng được phân công (`payment.manage`) |
+| `nv_ketoan_2` | `STAFF` | Tài chính Kế toán (`TCKT`) | Trần Kế Toán 2 | Kế toán viên phòng TCKT thứ 2; kiểm tra phân quyền chỉ Kế toán phụ trách mới được lập bảng thanh toán (`403 Forbidden`) |
+| `nv_kinhdoanh` | `STAFF` | Kinh doanh (`KD`) | Phạm Nhân Viên KD | Tạo & sửa khách hàng, soạn hợp đồng / phụ lục / bảng giá, gửi duyệt (`contract.submit`) |
+| `tp_khaithac` | `MANAGER` | Khai thác (`KT`) | Lê Trưởng Khai Thác | Trưởng phòng Khai thác; nhập sản lượng, tạo/chốt/mở khóa kỳ, đối soát bảng thanh toán (`production.manage`, `production.unlock`, `payment.reconcile`) |
+| `nv_khaithac` | `STAFF` | Khai thác (`KT`) | Vũ Khai Thác | Nhân viên phòng Khai thác; nhập sản lượng, chốt kỳ, đối soát bảng thanh toán (`production.manage`, `payment.reconcile`) |
+| `nv_khaithac_2` | `STAFF` | Khai thác (`KT`) | Bùi Khai Thác 2 | Nhân viên phòng Khai thác thứ 2; hỗ trợ nhập sản lượng CSV và đối soát bảng thanh toán |
 
 ### 5.5. Chạy Frontend React & Kiểm tra Clone sạch trên máy khác
 

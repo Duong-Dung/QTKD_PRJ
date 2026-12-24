@@ -1,10 +1,11 @@
-﻿import { useState } from 'react';
+﻿import { useEffect, useState } from 'react';
 import { Sidebar } from '../components/Sidebar';
 import { Header } from '../components/Header';
 import { ContractList } from '../components/ContractList';
 import { ContractForm } from '../components/ContractForm';
-import { INITIAL_CONTRACTS, INITIAL_CUSTOMERS } from '../data/mockData';
 import { Contract, Customer } from '../types/contract';
+import { contractService } from '../services/contractService';
+import { customerService } from '../services/customerService';
 import { useNavigate } from 'react-router-dom';
 
 export function StandaloneContractApp() {
@@ -12,9 +13,45 @@ export function StandaloneContractApp() {
   const [currentSidebarTab, setCurrentSidebarTab] = useState('contracts');
   const [view, setView] = useState<'list' | 'create' | 'detail'>('list');
   const [selectedContract, setSelectedContract] = useState<Contract | null>(null);
-  const [contracts, setContracts] = useState<Contract[]>(INITIAL_CONTRACTS);
-  const [customers] = useState<Customer[]>(INITIAL_CUSTOMERS);
+  const [contracts, setContracts] = useState<Contract[]>([]);
+  const [customers, setCustomers] = useState<Customer[]>([]);
   const [toastMessage, setToastMessage] = useState<{ title: string; desc: string } | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    void (async () => {
+      try {
+        const [contractsPaged, customersPaged] = await Promise.all([
+          contractService.getContracts({ pageSize: 100 }),
+          customerService.getCustomers({ pageSize: 100 }),
+        ]);
+        if (!active) return;
+        setContracts(contractsPaged.items ?? []);
+        setCustomers(
+          (customersPaged.items ?? []).map((c) => ({
+            id: c.id,
+            code: c.code,
+            name: c.name,
+            taxCode: c.taxCode,
+            status: (
+              c.statusName === 'Active' ||
+              c.status === 1 ||
+              String(c.status).toLowerCase() === 'active'
+                ? 'Active'
+                : 'Suspended'
+            ) as 'Active' | 'Suspended',
+          }))
+        );
+      } catch {
+        if (!active) return;
+        setContracts([]);
+        setCustomers([]);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const handleOpenCreate = () => {
     setSelectedContract(null);

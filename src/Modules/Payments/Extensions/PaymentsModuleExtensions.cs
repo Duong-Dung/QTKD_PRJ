@@ -23,11 +23,11 @@ public static class PaymentsModuleExtensions
         services.AddScoped<PaymentCalculator>();
         services.AddScoped<PaymentStatementService>();
         services.AddScoped<IPaymentStatementService>(sp => sp.GetRequiredService<PaymentStatementService>());
-        services.AddScoped<IPaymentPeriodUsageChecker>(sp => sp.GetRequiredService<PaymentStatementService>());
+        services.AddScoped<IPaymentPeriodUsageChecker, PaymentPeriodUsageChecker>();
         services.AddScoped<IWorkflowEntityStatusSyncHandler>(sp => sp.GetRequiredService<PaymentStatementService>());
 
         services.TryAddSingleton<TimeProvider>(TimeProvider.System);
-        services.TryAddScoped<IPaymentWorkflowStore, UnavailablePaymentWorkflowStore>();
+        services.TryAddScoped<IPaymentWorkflowStore, PaymentWorkflowStore>();
         services.AddScoped<PaymentWorkflowSubject>();
         services.AddScoped<IWorkflowSubject>(sp => sp.GetRequiredService<PaymentWorkflowSubject>());
         services.AddScoped<PaymentReconciliationService>();

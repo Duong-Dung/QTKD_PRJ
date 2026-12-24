@@ -865,13 +865,6 @@ export const ContractForm: React.FC<ContractFormProps> = ({
           >
             <ArrowLeft className="w-4 h-4" />
           </button>
-
-          <div className="flex items-center gap-2">
-            <span className="text-xs text-[#9CA3AF]">Mã hồ sơ:</span>
-            <span className="font-mono text-xs font-bold text-[#1E3A8A] bg-white px-2 py-0.5 rounded border border-[#E5E7EB]">
-              {contract.code}
-            </span>
-          </div>
         </div>
 
         {/* Contract Header Banner */}
@@ -884,29 +877,14 @@ export const ContractForm: React.FC<ContractFormProps> = ({
                 </h1>
                 <StatusBadge status={contract.status} />
               </div>
-              <p className="text-xs text-[#4B5563] mt-1.5 flex items-center gap-3 flex-wrap">
-                <span className="flex items-center gap-1 font-medium text-[#111827]">
-                  <Building2 className="w-3.5 h-3.5 text-[#2563EB]" />
-                  {contract.customerName}
-                </span>
-                <span>•</span>
-                <span>
-                  Loại HĐ: <strong>{contract.contractType || 'Chưa phân loại'}</strong>
-                </span>
-                <span>•</span>
-                <span>
-                  Thời hạn: <strong>{contract.effectiveFrom}</strong> đến{' '}
-                  <strong>{contract.effectiveTo}</strong>
-                </span>
-              </p>
             </div>
 
-            {/* Hành động hồ sơ: chỉ sửa/xóa theo trạng thái; quyết định duyệt nằm trong Hộp thư phê duyệt. */}
+            {/* Hành động hồ sơ: chỉ hiển thị sửa/xóa khi trạng thái cho phép; quyết định duyệt nằm trong Hộp thư phê duyệt. */}
             <div className="flex items-center gap-2.5 flex-wrap">
-              <span title={isDraft || isRevision ? 'Chỉnh sửa hồ sơ' : 'Chỉ sửa được hồ sơ Nháp hoặc Yêu cầu chỉnh sửa.'}>
+              {(isDraft || isRevision) && (
                 <button
                   type="button"
-                  disabled={(!isDraft && !isRevision) || isSubmitting || isUploadingFiles}
+                  disabled={isSubmitting || isUploadingFiles}
                   onClick={() => {
                     setSubmitError(null);
                     beginEditing();
@@ -916,12 +894,12 @@ export const ContractForm: React.FC<ContractFormProps> = ({
                   <FileEdit className="w-3.5 h-3.5" />
                   <span>Sửa hồ sơ</span>
                 </button>
-              </span>
+              )}
 
-              <span title={isDraft ? 'Xóa hồ sơ' : contract.status === 'Active' ? 'Hợp đồng đang có hiệu lực không thể xóa (CTR-06).' : 'Chỉ xóa được hồ sơ Nháp.'}>
+              {isDraft && onDelete && (
                 <button
                   type="button"
-                  disabled={!isDraft || !onDelete || isSubmitting || isUploadingFiles}
+                  disabled={isSubmitting || isUploadingFiles}
                   onClick={() => {
                     setDeleteError(null);
                     setShowDeleteConfirmModal(true);
@@ -931,7 +909,7 @@ export const ContractForm: React.FC<ContractFormProps> = ({
                   <Trash2 className="w-3.5 h-3.5" />
                   <span>Xóa hồ sơ</span>
                 </button>
-              </span>
+              )}
 
               {(isDraft || isRevision) && (
                 <button
@@ -965,21 +943,6 @@ export const ContractForm: React.FC<ContractFormProps> = ({
                   </button>
                 </>
               )}
-            </div>
-          </div>
-
-          {/* Assignee Banner */}
-          <div className="mt-4 pt-3.5 border-t border-[#E5E7EB] flex items-center justify-between flex-wrap gap-2 text-xs">
-            <div className="flex items-center gap-2">
-              <span className="text-[#9CA3AF]">Cán bộ đang phụ trách xử lý:</span>
-              <span className="font-semibold text-[#1E3A8A] bg-[#EFF6FF] px-2.5 py-1 rounded border border-[#DBEAFE] flex items-center gap-1.5">
-                <ShieldCheck className="w-3.5 h-3.5 text-[#2563EB]" />
-                {currentAssignee}
-              </span>
-            </div>
-
-            <div className="text-[11px] text-[#9CA3AF]">
-              Khởi tạo ngày: <span className="text-[#4B5563] font-medium">{contract.createdAt || 'Hôm nay'}</span>
             </div>
           </div>
         </div>
@@ -1126,6 +1089,18 @@ export const ContractForm: React.FC<ContractFormProps> = ({
                         Thời hạn &amp; Giá trị hợp đồng
                       </h3>
                       <div className="grid grid-cols-2 gap-4">
+                        <div>
+                          <span className="text-[#9CA3AF]">Mã hợp đồng:</span>
+                          <p className="font-mono font-bold text-[#1E3A8A] mt-0.5">
+                            {contract.code}
+                          </p>
+                        </div>
+                        <div>
+                          <span className="text-[#9CA3AF]">Loại hợp đồng:</span>
+                          <p className="font-semibold text-[#111827] mt-0.5">
+                            {contract.contractType || 'Chưa phân loại'}
+                          </p>
+                        </div>
                         <div>
                           <span className="text-[#9CA3AF]">Ngày bắt đầu:</span>
                           <p className="font-medium text-[#111827] mt-0.5">{contract.effectiveFrom}</p>
@@ -1643,8 +1618,6 @@ export const ContractForm: React.FC<ContractFormProps> = ({
                     onChange={(e) => setContractType(e.target.value)}
                     className="w-full px-3 py-2 border border-[#E5E7EB] bg-white rounded-lg text-xs font-medium text-[#111827] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
                   >
-                    <option value="">Chọn loại hợp đồng</option>
-                    <option value="">Chọn loại hợp đồng</option>
                     <option value="Dịch vụ cảng">Dịch vụ cảng biển</option>
                     <option value="Vận chuyển hàng hóa">Vận chuyển hàng hóa</option>
                     <option value="Kho bãi & lưu kho">Kho bãi &amp; lưu kho bãi</option>
