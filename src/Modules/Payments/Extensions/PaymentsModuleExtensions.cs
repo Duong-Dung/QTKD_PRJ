@@ -27,7 +27,7 @@ public static class PaymentsModuleExtensions
         services.AddScoped<IWorkflowEntityStatusSyncHandler>(sp => sp.GetRequiredService<PaymentStatementService>());
 
         services.TryAddSingleton<TimeProvider>(TimeProvider.System);
-        services.TryAddScoped<IPaymentWorkflowStore, PaymentWorkflowStore>();
+        services.TryAddScoped<IPaymentWorkflowStore, EfPaymentWorkflowStore>();
         services.AddScoped<PaymentWorkflowSubject>();
         services.AddScoped<IWorkflowSubject>(sp => sp.GetRequiredService<PaymentWorkflowSubject>());
         services.AddScoped<PaymentReconciliationService>();

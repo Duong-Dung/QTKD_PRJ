@@ -6,7 +6,9 @@ using Qtkd.Modules.Payments.Persistence;
 namespace Qtkd.Modules.Payments.Services;
 
 /// <summary>
-/// Standalone lookup for <see cref="IPaymentPeriodUsageChecker"/> to avoid circular DI between Production and Payments.
+/// Kiểm tra nhanh kỳ thanh toán đã có bảng thanh toán đang hoạt động hay chưa,
+/// tách riêng khỏi <see cref="PaymentStatementService"/> để tránh phụ thuộc vòng (circular DI)
+/// với <see cref="IBillingPeriodLookupService"/>.
 /// </summary>
 public sealed class PaymentPeriodUsageChecker(PaymentsDbContext dbContext) : IPaymentPeriodUsageChecker
 {

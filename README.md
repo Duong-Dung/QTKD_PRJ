@@ -39,7 +39,7 @@ Hệ thống được tổ chức theo mô hình **Modular Monolith** kết hợ
 - Giảm thiểu phụ thuộc trực tiếp giữa các module: giao tiếp qua **In-memory Contracts/Interfaces** hoặc thông qua **Domain/Integration Events** bất đồng bộ qua RabbitMQ với **Outbox Pattern** để đảm bảo tính nhất quán (Eventual Consistency).
 
 ### 3.2. Công nghệ sử dụng:
-- **Backend**: C# 12 / .NET Core 8 / 9 Web API
+- **Backend**: C# 13 / .NET 10 Web API (Modular Monolith)
 - **Database**: PostgreSQL 16 (hỗ trợ kiểu `numeric(18,2)`, `timestamptz`, `daterange` với `EXCLUDE USING gist`)
 - **Event Bus / Message Broker**: RabbitMQ
 - **Object Storage / Attachments**: Local Volume / MinIO
@@ -159,18 +159,19 @@ Tại thư mục gốc dự án `QTKD_PRJ`, chạy một trong các lệnh sau:
 
 ---
 
-### 5.3. Bước 2: Chạy kiểm thử tự động (Unit Tests & Integration Tests)
-- **Chạy Unit Tests** (chạy nhanh bằng InMemory DB, không cần Docker):
+### 5.3. Bước 2: Chạy kiểm thử tự động (Unit Tests & Integration Tests — Sprint 1–3)
+- **Chạy toàn bộ Unit Tests** (chạy nhanh bằng InMemory DB, không cần Docker; gồm các bộ `TASK-67`, `TASK-74`, `TASK-79`, `TASK-87`, `TASK-88`, `TASK-90`):
   ```bash
-  dotnet test tests/UnitTests/Qtkd.UnitTests.csproj
+  dotnet test tests/UnitTests/Qtkd.UnitTests.csproj --configuration Release
   ```
-- **Chạy Integration Tests** (bao gồm bộ Testcontainers PostgreSQL cho `TASK-49` — yêu cầu Docker Desktop đang chạy):
+- **Chạy Integration Tests Sprint 3 với PostgreSQL 16 thật (Testcontainers)** *(yêu cầu Docker Desktop đang chạy — gồm `TASK-74` ràng buộc `EXCLUDE USING gist`, `TASK-79` nhập sản lượng CSV 1 transaction, `TASK-84` migration/seed Kế toán phụ trách, `TASK-94` toàn chuỗi Bảng giá → Sản lượng → Chốt kỳ → Gán Kế toán → Bảng thanh toán → Đối soát → Gửi duyệt)*:
   ```bash
-  dotnet test tests/IntegrationTests/Qtkd.IntegrationTests.csproj
+  dotnet test tests/IntegrationTests/Qtkd.IntegrationTests.csproj --configuration Release --filter "Task=74|Task=79|Task=94|FullyQualifiedName~ContractPaymentOwnerTask84Tests|FullyQualifiedName~PricingSchemaAndSeedTests"
   ```
-- **Chạy toàn bộ Unit Test + Integration Test trên Solution**:
+- **Chạy riêng từng bộ test Sprint 3 theo mã task**:
   ```bash
-  dotnet test QtkdSolution.sln
+  dotnet test tests/UnitTests/Qtkd.UnitTests.csproj --filter "Task=74|Task=79|Task=90"
+  dotnet test tests/IntegrationTests/Qtkd.IntegrationTests.csproj --filter "Task=74|Task=79|Task=94"
   ```
 - **Kiểm tra Frontend TypeCheck & Build**:
   ```bash
@@ -199,18 +200,28 @@ Tất cả tài khoản mẫu dùng chung mật khẩu mặc định: **`Passwor
 
 | Tên đăng nhập (`Username`) | Vai trò (`Role`) | Phòng ban | Họ tên hiển thị | Quyền / Mục đích thử nghiệm |
 | :--- | :--- | :--- | :--- | :--- |
-| `admin` | `ADMIN` | Quản trị hệ thống (`QT`) | Nguyễn Quản Trị | Quản trị người dùng (`users.manage`), cấu hình quy trình duyệt (`workflow.configure`) |
-| `giamdoc` | `DIRECTOR` | Ban Giám đốc (`BGD`) | Trần Giám Đốc | Duyệt bước cuối quy trình hợp đồng / phụ lục (`workflow.approve`) |
-| `tp_kinhdoanh` | `MANAGER` | Kinh doanh (`KD`) | Lê Trưởng Kinh Doanh | Duyệt bước 1 quy trình hợp đồng; dùng để demo chọn người ít việc nhất (TASK-67) |
-| `tp_kinhdoanh_2` | `MANAGER` | Kinh doanh (`KD`) | Đặng Quản Lý Kinh Doanh 2 | Trưởng phòng KD thứ 2; demo APR-01 (Quản lý A không duyệt được hồ sơ giao Quản lý B) |
+| `admin` | `ADMIN` | Quản trị hệ thống (`QT`) | Nguyễn Quản Trị | Toàn quyền: quản trị người dùng (`users.manage`), cấu hình quy trình (`workflow.configure`), gán Kế toán phụ trách (`contract.assign_accountant`) |
+| `giamdoc` | `DIRECTOR` | Ban Giám đốc (`BGD`) | Trần Giám Đốc | Duyệt bước cuối quy trình hợp đồng / phụ lục / bảng giá / bảng thanh toán (`workflow.approve`) |
+| `tp_kinhdoanh` | `MANAGER` | Kinh doanh (`KD`) | Lê Trưởng Kinh Doanh | Duyệt bước 1 quy trình hợp đồng & bảng giá; demo chọn người ít việc nhất (`TASK-67`) |
+| `tp_kinhdoanh_2` | `MANAGER` | Kinh doanh (`KD`) | Đặng Quản Lý Kinh Doanh 2 | Trưởng phòng KD thứ 2; demo `APR-01` (Quản lý A không duyệt được hồ sơ giao Quản lý B) |
 | `tp_phapche` | `MANAGER` | Pháp chế (`PC`) | Hoàng Pháp Chế | Duyệt bước 2 quy trình hợp đồng / bước 1 phụ lục |
-| `tp_ketoan` | `MANAGER` | Tài chính Kế toán (`TCKT`) | Đỗ Kế Toán Trưởng | Quản lý biểu giá, gán Kế toán phụ trách, duyệt bước 1 bảng thanh toán (`contract.assign_accountant`, `pricing.manage`, `payment.manage`) |
-| `nv_ketoan_1` | `STAFF` | Tài chính Kế toán (`TCKT`) | Nguyễn Kế Toán 1 | Kế toán viên phòng TCKT; lập và gửi duyệt bảng thanh toán cho hợp đồng được phân công (`payment.manage`) |
-| `nv_ketoan_2` | `STAFF` | Tài chính Kế toán (`TCKT`) | Trần Kế Toán 2 | Kế toán viên phòng TCKT thứ 2; kiểm tra phân quyền chỉ Kế toán phụ trách mới được lập bảng thanh toán (`403 Forbidden`) |
-| `nv_kinhdoanh` | `STAFF` | Kinh doanh (`KD`) | Phạm Nhân Viên KD | Tạo & sửa khách hàng, soạn hợp đồng / phụ lục / bảng giá, gửi duyệt (`contract.submit`) |
-| `tp_khaithac` | `MANAGER` | Khai thác (`KT`) | Lê Trưởng Khai Thác | Trưởng phòng Khai thác; nhập sản lượng, tạo/chốt/mở khóa kỳ, đối soát bảng thanh toán (`production.manage`, `production.unlock`, `payment.reconcile`) |
-| `nv_khaithac` | `STAFF` | Khai thác (`KT`) | Vũ Khai Thác | Nhân viên phòng Khai thác; nhập sản lượng, chốt kỳ, đối soát bảng thanh toán (`production.manage`, `payment.reconcile`) |
-| `nv_khaithac_2` | `STAFF` | Khai thác (`KT`) | Bùi Khai Thác 2 | Nhân viên phòng Khai thác thứ 2; hỗ trợ nhập sản lượng CSV và đối soát bảng thanh toán |
+| `tp_ketoan` | `MANAGER` | Tài chính Kế toán (`TCKT`) | Đỗ Kế Toán Trưởng | Gán/đổi Kế toán phụ trách (`contract.assign_accountant`), duyệt bước 1 quy trình bảng thanh toán (`PaymentStatement`) |
+| `nv_ketoan_1` | `STAFF` | Tài chính Kế toán (`TCKT`) | Nguyễn Kế Toán 1 | Nhân viên Kế toán phụ trách hợp đồng: lập bảng thanh toán (`TASK-88`), gửi duyệt bảng thanh toán đã đối soát |
+| `nv_ketoan_2` | `STAFF` | Tài chính Kế toán (`TCKT`) | Trần Kế Toán 2 | Nhân viên Kế toán thứ 2: demo phân quyền chỉ Kế toán phụ trách mới được lập bảng thanh toán (người khác nhận `403`) |
+| `nv_kinhdoanh` | `STAFF` | Kinh doanh (`KD`) | Phạm Nhân Viên KD | Tạo & sửa khách hàng, soạn hợp đồng / phụ lục / bảng giá, gửi duyệt |
+| `tp_khaithac` | `MANAGER` | Khai thác (`KT`) | Lý Trưởng Phòng Khai Thác | Quản lý sản lượng, chốt kỳ & mở khóa kỳ (`production.manage`, `production.unlock`), đối soát với khách hàng (`payment.reconcile`) |
+| `nv_khaithac` | `STAFF` | Khai thác (`KT`) | Vũ Khai Thác | Nhập sản lượng trực tiếp / nhập từ file CSV (`TASK-78`, `TASK-79`), tạo & chốt kỳ, đối soát bảng thanh toán (`payment.reconcile`) |
+| `nv_khaithac_2` | `STAFF` | Khai thác (`KT`) | Bùi Nhân Viên Khai Thác 2 | Nhân viên Khai thác thứ 2 để demo phối hợp ghi nhận sản lượng và đối soát |
+
+#### 📦 Dữ liệu Mẫu Sprint 3 (Seed tự động & File mẫu)
+- **Khách hàng mẫu**: `CUST-0001` (Công ty Cổ phần Vận tải Biển Đông — `Active`), `CUST-0002` (Công ty TNHH Logistics Nam Á — `Active`).
+- **Danh mục dịch vụ & đơn vị tính chuẩn** (`public.service_categories`, `public.units_of_measure`, `public.service_catalog_items`): các nhóm Bốc xếp cảng (`PORT_HANDLING`), Kho bãi (`WAREHOUSING`), Vận chuyển (`TRANSPORT`) cùng đơn vị `CONTAINER`, `TAN`, `CHUYEN`, `NGAY_LUU_KHO`.
+- **Quy trình phê duyệt mặc định** (`public.workflow_definitions`):
+  - `Contract`: Quản lý Kinh doanh → Quản lý Pháp chế → Ban Giám đốc.
+  - `Addendum`: Quản lý Pháp chế → Ban Giám đốc.
+  - `PriceList`: Quản lý Kinh doanh → Ban Giám đốc.
+  - `PaymentStatement`: Quản lý Kế toán (`TCKT`) → Ban Giám đốc (`BGD`).
+- **File CSV sản lượng mẫu (TASK-79)**: [docs/sprint-3/production-import-sample.csv](./docs/sprint-3/production-import-sample.csv) (hoặc tải trực tiếp từ API `GET /api/v1/production/records/csv-template`).
 
 ### 5.5. Chạy Frontend React & Kiểm tra Clone sạch trên máy khác
 

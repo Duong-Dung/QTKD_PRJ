@@ -36,7 +36,7 @@ public static class ContractsModuleExtensions
         services.AddScoped<ContractAccountantAccess>();
         services.AddScoped<ContractAccountantService>();
         services.TryAddSingleton<TimeProvider>(TimeProvider.System);
-        services.TryAddScoped<IContractAccountantStore, ContractAccountantStore>();
+        services.TryAddScoped<IContractAccountantStore, EfContractAccountantStore>();
         services.TryAddScoped<IContractPaymentOwnerGuard, ContractPaymentOwnerGuard>();
 
         return services;
