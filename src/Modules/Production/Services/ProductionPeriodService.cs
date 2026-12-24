@@ -254,7 +254,7 @@ public sealed class ProductionPeriodService : IProductionPeriodService, IBilling
         period.IsLocked = false;
         period.UpdatedAt = now;
         period.UpdatedBy = actorUserId == Guid.Empty ? null : actorUserId;
-        period.UnlockLogs.Add(unlockLog);
+        _dbContext.UnlockLogs.Add(unlockLog);
 
         await _dbContext.SaveChangesAsync(ct);
         return MapToDto(period);
