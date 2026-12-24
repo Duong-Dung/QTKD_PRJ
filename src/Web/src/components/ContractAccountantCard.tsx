@@ -1,8 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
+  Check,
   CheckCircle2,
   Loader2,
+  Search,
   UserCheck,
   UserCog,
   X,
@@ -15,6 +17,8 @@ interface ContractAccountantCardProps {
   contractId: string;
   contractStatus?: string;
   paymentOwnerUserId?: string | null;
+  paymentOwnerName?: string | null;
+  paymentOwnerUsername?: string | null;
   onAssigned?: (newOwnerUserId: string) => void;
 }
 
@@ -37,6 +41,8 @@ export const ContractAccountantCard: React.FC<ContractAccountantCardProps> = ({
   contractId,
   contractStatus,
   paymentOwnerUserId,
+  paymentOwnerName,
+  paymentOwnerUsername,
   onAssigned,
 }) => {
   const [currentUser, setCurrentUser] = useState<UserDto | null>(null);
@@ -44,6 +50,7 @@ export const ContractAccountantCard: React.FC<ContractAccountantCardProps> = ({
   const [assignedUserId, setAssignedUserId] = useState<string | null>(paymentOwnerUserId ?? null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
+  const [searchQuery, setSearchQuery] = useState<string>('');
   const [selectedUserId, setSelectedUserId] = useState<string>('');
   const [isSaving, setIsSaving] = useState<boolean>(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -107,9 +114,21 @@ export const ContractAccountantCard: React.FC<ContractAccountantCardProps> = ({
     return allUsers.find((u) => u.id === assignedUserId) ?? null;
   }, [assignedUserId, allUsers, currentUser]);
 
+  const filteredAccountants = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return activeAccountants;
+    return activeAccountants.filter(
+      (u) =>
+        u.fullName.toLowerCase().includes(q) ||
+        u.username.toLowerCase().includes(q) ||
+        (u.email ?? '').toLowerCase().includes(q)
+    );
+  }, [activeAccountants, searchQuery]);
+
   const handleOpenModal = () => {
     setSaveError(null);
     setSuccessMessage(null);
+    setSearchQuery('');
     const initial =
       assignedUserId && activeAccountants.some((u) => u.id === assignedUserId)
         ? assignedUserId
@@ -214,9 +233,28 @@ export const ContractAccountantCard: React.FC<ContractAccountantCardProps> = ({
           </div>
         </div>
       ) : assignedUserId ? (
-        <div className="bg-white p-3 rounded-lg border border-[#E5E7EB]">
-          <p className="text-xs font-medium text-[#111827]">Đã gán Kế toán phụ trách</p>
-          <p className="text-[11px] font-mono text-[#6B7280] mt-0.5">{assignedUserId}</p>
+        <div className="flex items-center justify-between gap-3 bg-white p-3 rounded-lg border border-[#E5E7EB]">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-8 h-8 rounded-full bg-[#EFF6FF] text-[#1D4ED8] font-bold text-xs flex items-center justify-center shrink-0">
+              {(paymentOwnerName || 'KT')
+                .split(' ')
+                .filter(Boolean)
+                .slice(-2)
+                .map((part) => part[0]?.toUpperCase())
+                .join('') || 'KT'}
+            </div>
+            <div className="min-w-0">
+              <p className="font-semibold text-xs text-[#111827] truncate">
+                {paymentOwnerName || 'Đã gán Kế toán phụ trách'}
+              </p>
+              <p className="text-[11px] text-[#6B7280] truncate">
+                {paymentOwnerUsername ? `Mã NV: @${paymentOwnerUsername}` : assignedUserId}
+              </p>
+            </div>
+          </div>
+          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#ECFDF5] text-[#047857] border border-[#A7F3D0] shrink-0">
+            Tài chính - Kế toán
+          </span>
         </div>
       ) : (
         <div className="bg-white p-3 rounded-lg border border-dashed border-[#D1D5DB] text-xs text-[#6B7280]">
@@ -253,12 +291,12 @@ export const ContractAccountantCard: React.FC<ContractAccountantCardProps> = ({
             </div>
 
             <form onSubmit={handleSave} className="p-5 space-y-4">
-              <div className="space-y-1.5">
+              <div className="space-y-2.5">
                 <label
-                  htmlFor="contract-accountant-select"
+                  htmlFor="contract-accountant-search"
                   className="block text-xs font-semibold text-[#374151]"
                 >
-                  Chọn nhân sự phòng Tài chính - Kế toán (đang hoạt động)
+                  Tìm và chọn nhân sự phòng Tài chính - Kế toán (đang hoạt động)
                 </label>
 
                 {activeAccountants.length === 0 ? (
@@ -266,24 +304,55 @@ export const ContractAccountantCard: React.FC<ContractAccountantCardProps> = ({
                     Hiện không có nhân sự phòng Kế toán (TCKT) nào đang hoạt động.
                   </div>
                 ) : (
-                  <select
-                    id="contract-accountant-select"
-                    value={selectedUserId}
-                    onChange={(e) => setSelectedUserId(e.target.value)}
-                    className="w-full rounded-xl border border-[#D1D5DB] bg-white px-3 py-2.5 text-xs text-[#111827] focus:border-[#2563EB] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20"
-                  >
-                    <option value="">-- Chọn Kế toán phụ trách --</option>
-                    {activeAccountants.map((acc) => (
-                      <option key={acc.id} value={acc.id}>
-                        {acc.fullName} (@{acc.username}) — {acc.email}
-                      </option>
-                    ))}
-                  </select>
-                )}
+                  <>
+                    <div className="relative">
+                      <Search className="w-4 h-4 text-[#9CA3AF] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <input
+                        id="contract-accountant-search"
+                        type="search"
+                        value={searchQuery}
+                        onChange={(e) => setSearchQuery(e.target.value)}
+                        placeholder="Nhập tên, mã nhân viên (@username) hoặc email..."
+                        autoFocus
+                        className="w-full rounded-xl border border-[#D1D5DB] bg-white pl-9 pr-3 py-2 text-xs text-[#111827] placeholder-[#9CA3AF] focus:border-[#2563EB] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20"
+                      />
+                    </div>
 
-                <p className="text-[11px] text-[#6B7280]">
-                  Danh sách chỉ hiển thị tài khoản đang hoạt động thuộc phòng Tài chính - Kế toán (TCKT).
-                </p>
+                    <div className="max-h-56 overflow-y-auto rounded-xl border border-[#E5E7EB] divide-y divide-[#F3F4F6] bg-white">
+                      {filteredAccountants.length === 0 ? (
+                        <div className="p-4 text-center text-xs text-[#6B7280]">
+                          Không tìm thấy nhân sự Kế toán phù hợp với &ldquo;{searchQuery}&rdquo;.
+                        </div>
+                      ) : (
+                        filteredAccountants.map((acc) => {
+                          const isSelected = acc.id === selectedUserId;
+                          return (
+                            <button
+                              key={acc.id}
+                              type="button"
+                              onClick={() => setSelectedUserId(acc.id)}
+                              className={`w-full px-3.5 py-2.5 text-left flex items-center justify-between gap-2 transition-colors ${
+                                isSelected
+                                  ? 'bg-[#EFF6FF] text-[#1E3A8A]'
+                                  : 'hover:bg-[#F9FAFB] text-[#111827]'
+                              }`}
+                            >
+                              <div className="min-w-0">
+                                <p className="text-xs font-semibold truncate">{acc.fullName}</p>
+                                <p className="text-[11px] text-[#6B7280] truncate">
+                                  @{acc.username} · {acc.email}
+                                </p>
+                              </div>
+                              {isSelected && (
+                                <Check className="w-4 h-4 text-[#2563EB] shrink-0" />
+                              )}
+                            </button>
+                          );
+                        })
+                      )}
+                    </div>
+                  </>
+                )}
               </div>
 
               {saveError && (

@@ -13,6 +13,7 @@ using Qtkd.Modules.Contracts.Validators;
 using Qtkd.Modules.Customers.DTOs;
 using Qtkd.Modules.Customers.Entities;
 using Qtkd.Modules.Customers.Services;
+using Qtkd.Modules.Identity.Persistence;
 
 namespace Qtkd.Modules.Contracts.Services;
 
@@ -26,6 +27,7 @@ public class ContractService : IContractService
     private readonly IWorkflowSubmissionClient? _workflowSubmissionClient;
     private readonly IDomainEventPublisher _eventPublisher;
     private readonly IUserDirectoryLookup? _userDirectoryLookup;
+    private readonly IdentityDbContext? _identityDb;
 
     public ContractService(
         ContractsDbContext dbContext,
@@ -35,7 +37,8 @@ public class ContractService : IContractService
         IValidator<UpdateContractRequest>? updateValidator = null,
         IWorkflowSubmissionClient? workflowSubmissionClient = null,
         IDomainEventPublisher? eventPublisher = null,
-        IUserDirectoryLookup? userDirectoryLookup = null)
+        IUserDirectoryLookup? userDirectoryLookup = null,
+        IdentityDbContext? identityDb = null)
     {
         _dbContext = dbContext;
         _customerService = customerService;
@@ -45,6 +48,7 @@ public class ContractService : IContractService
         _workflowSubmissionClient = workflowSubmissionClient;
         _eventPublisher = eventPublisher ?? NoOpDomainEventPublisher.Instance;
         _userDirectoryLookup = userDirectoryLookup;
+        _identityDb = identityDb;
     }
 
     public async Task<ContractDto> CreateDraftAsync(CreateContractRequest request, CancellationToken ct = default)
@@ -135,6 +139,18 @@ public class ContractService : IContractService
             .ToListAsync(ct);
 
         var customerCache = new Dictionary<Guid, CustomerDto?>();
+        var ownerIds = items
+            .Where(c => c.PaymentOwnerUserId.HasValue)
+            .Select(c => c.PaymentOwnerUserId!.Value)
+            .Distinct()
+            .ToList();
+        var ownerMap = _identityDb is not null && ownerIds.Count > 0
+            ? await _identityDb.Users
+                .AsNoTracking()
+                .Where(u => ownerIds.Contains(u.Id))
+                .ToDictionaryAsync(u => u.Id, u => (u.FullName, u.Username), ct)
+            : new Dictionary<Guid, (string FullName, string Username)>();
+
         var result = new List<ContractDto>(items.Count);
         foreach (var contract in items)
         {
@@ -143,7 +159,11 @@ public class ContractService : IContractService
                 customer = await TryGetCustomerAsync(contract.CustomerId, ct);
                 customerCache[contract.CustomerId] = customer;
             }
-            result.Add(MapToDto(contract, customer));
+            (string FullName, string Username)? ownerInfo =
+                contract.PaymentOwnerUserId.HasValue && ownerMap.TryGetValue(contract.PaymentOwnerUserId.Value, out var info)
+                    ? info
+                    : null;
+            result.Add(MapToDto(contract, customer, ownerInfo));
         }
         return new PagedResult<ContractDto>(result, query.PageIndex, query.PageSize, totalCount);
     }
@@ -160,7 +180,20 @@ public class ContractService : IContractService
         }
 
         var customer = await TryGetCustomerAsync(contract.CustomerId, ct);
-        return MapToDto(contract, customer);
+        (string FullName, string Username)? ownerInfo = null;
+        if (_identityDb is not null && contract.PaymentOwnerUserId.HasValue)
+        {
+            var user = await _identityDb.Users
+                .AsNoTracking()
+                .Where(u => u.Id == contract.PaymentOwnerUserId.Value)
+                .Select(u => new { u.FullName, u.Username })
+                .FirstOrDefaultAsync(ct);
+            if (user is not null)
+            {
+                ownerInfo = (user.FullName, user.Username);
+            }
+        }
+        return MapToDto(contract, customer, ownerInfo);
     }
 
     public async Task<ContractDto> UpdateAsync(
@@ -503,7 +536,10 @@ public class ContractService : IContractService
         throw new ValidationAppException(errors, message);
     }
 
-    internal static ContractDto MapToDto(Contract c, CustomerDto? customer = null)
+    internal static ContractDto MapToDto(
+        Contract c,
+        CustomerDto? customer = null,
+        (string FullName, string Username)? paymentOwner = null)
     {
         return new ContractDto
         {
@@ -523,6 +559,8 @@ public class ContractService : IContractService
             Status = c.Status,
             OwnerUserId = c.OwnerUserId,
             PaymentOwnerUserId = c.PaymentOwnerUserId,
+            PaymentOwnerName = paymentOwner?.FullName,
+            PaymentOwnerUsername = paymentOwner?.Username,
             RevisionOfContractId = c.RevisionOfContractId,
             CancelledReason = c.CancelledReason,
             CancelledAt = c.CancelledAt,

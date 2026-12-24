@@ -87,6 +87,8 @@ export interface Contract {
   ownerName: string;
   ownerId?: string;
   paymentOwnerUserId?: string | null;
+  paymentOwnerName?: string | null;
+  paymentOwnerUsername?: string | null;
   currentAssignee?: string;
   cancelledReason?: string;
   cancelledAt?: string;

@@ -95,6 +95,9 @@ export interface ReviewContractDto {
   code: string;
   customerId: string;
   customerName: string | null;
+  customerTaxCode?: string | null;
+  contractType?: string | null;
+  ownerName?: string | null;
   title: string;
   effectiveFrom: string;
   effectiveTo: string;
@@ -104,6 +107,7 @@ export interface ReviewContractDto {
   serviceTerms: string | null;
   status: string | number;
   statusName?: string;
+  createdAt?: string | null;
 }
 
 export interface ReviewAddendumDto {

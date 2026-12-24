@@ -82,6 +82,8 @@ public class ContractDto
     public string StatusName => Status.ToString();
     public Guid OwnerUserId { get; set; }
     public Guid? PaymentOwnerUserId { get; set; }
+    public string? PaymentOwnerName { get; set; }
+    public string? PaymentOwnerUsername { get; set; }
     public Guid? RevisionOfContractId { get; set; }
     public string? CancelledReason { get; set; }
     public DateTimeOffset? CancelledAt { get; set; }

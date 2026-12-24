@@ -9,7 +9,9 @@ import {
   Calendar,
   DollarSign,
   Filter,
+  AlertCircle,
 } from 'lucide-react';
+import { useAuth } from '../auth/AuthContext';
 import type { Contract } from '../types/contract';
 import { StatusBadge } from './StatusBadge';
 
@@ -32,6 +34,8 @@ export const ContractList: React.FC<ContractListProps> = ({
   isLoading,
   onRefresh,
 }) => {
+  const { hasPermission } = useAuth();
+  const canAssignAccountant = hasPermission('contract.assign_accountant');
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [typeFilter, setTypeFilter] = useState<string>('all');
@@ -48,14 +52,21 @@ export const ContractList: React.FC<ContractListProps> = ({
     const approved = contracts.filter(
       (c) => c.status === 'Approved' || c.status === 'Active'
     ).length;
-    return { total, draft, pending, approved };
+    const unassignedAccountant = contracts.filter(
+      (c) => (c.status === 'Approved' || c.status === 'Active') && !c.paymentOwnerUserId
+    ).length;
+    return { total, draft, pending, approved, unassignedAccountant };
   }, [contracts]);
 
   // Bộ lọc dữ liệu
   const filteredContracts = useMemo(() => {
     return contracts.filter((contract) => {
       // Lọc theo Dropdown Trạng thái
-      if (statusFilter !== 'all' && contract.status !== statusFilter) {
+      if (statusFilter === '__unassigned_accountant__') {
+        if ((contract.status !== 'Approved' && contract.status !== 'Active') || contract.paymentOwnerUserId) {
+          return false;
+        }
+      } else if (statusFilter !== 'all' && contract.status !== statusFilter) {
         return false;
       }
 
@@ -140,7 +151,6 @@ export const ContractList: React.FC<ContractListProps> = ({
           <div className="text-2xl font-bold text-[#1E3A8A] mt-1.5">
             {stats.total.toString().padStart(2, '0')}
           </div>
-          <div className="text-[11px] text-[#9CA3AF] mt-1">Tất cả hồ sơ trong hệ thống</div>
         </div>
 
         {/* Card 2: Bản nháp */}
@@ -150,7 +160,6 @@ export const ContractList: React.FC<ContractListProps> = ({
           <div className="text-2xl font-bold text-[#4B5563] mt-1.5">
             {stats.draft.toString().padStart(2, '0')}
           </div>
-          <div className="text-[11px] text-[#9CA3AF] mt-1">Đang hoàn thiện thông tin</div>
         </div>
 
         {/* Card 3: Chờ duyệt */}
@@ -160,7 +169,6 @@ export const ContractList: React.FC<ContractListProps> = ({
           <div className="text-2xl font-bold text-[#D97706] mt-1.5">
             {stats.pending.toString().padStart(2, '0')}
           </div>
-          <div className="text-[11px] text-[#9CA3AF] mt-1">Đã chuyển sang các cấp rà soát</div>
         </div>
 
         {/* Card 4: Đã phê duyệt / Có hiệu lực */}
@@ -170,13 +178,22 @@ export const ContractList: React.FC<ContractListProps> = ({
           <div className="text-2xl font-bold text-[#16A34A] mt-1.5">
             {stats.approved.toString().padStart(2, '0')}
           </div>
-          <div className="text-[11px] text-[#9CA3AF] mt-1">Hồ sơ đã được ký duyệt chính thức</div>
         </div>
       </div>
 
       {/* Main Content Area */}
       <div className="bg-white rounded-xl border border-[#E5E7EB] shadow-sm flex flex-col flex-1 overflow-hidden">
-        {/* Filter and Search Bar (Figma Section 2.5: Search + Filter chip + Reset) */}
+        {/* Nhắc việc gán Kế toán phụ trách (dành cho Admin / Quản lý Kế toán) */}
+      {canAssignAccountant && stats.unassignedAccountant > 0 && (
+        <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 flex items-center gap-2 text-xs text-amber-900">
+          <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
+          <span>
+            Hiện có <strong>{stats.unassignedAccountant}</strong> hợp đồng đã phê duyệt chưa được gán Kế toán phụ trách thanh toán.
+          </span>
+        </div>
+      )}
+
+      {/* Filter and Search Bar (Figma Section 2.5: Search + Filter chip + Reset) */}
         <div className="p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-[#E5E7EB] bg-[#F8FAFC]">
           <div className="flex flex-1 items-center gap-3">
             {/* Search Input */}
@@ -210,6 +227,9 @@ export const ContractList: React.FC<ContractListProps> = ({
               <option value="RevisionRequested">Yêu cầu chỉnh sửa</option>
               <option value="Approved">Đã phê duyệt</option>
               <option value="Active">Có hiệu lực</option>
+              {canAssignAccountant && (
+                <option value="__unassigned_accountant__">Chờ gán Kế toán</option>
+              )}
               <option value="Rejected">Từ chối</option>
             </select>
 
@@ -319,7 +339,15 @@ export const ContractList: React.FC<ContractListProps> = ({
 
                       {/* Trạng thái (Universal StatusBadge) */}
                       <td className="py-3.5 px-4 text-center whitespace-nowrap">
-                        <StatusBadge status={contract.status} />
+                        <div className="inline-flex flex-col items-center gap-1">
+                          <StatusBadge status={contract.status} />
+                          {(contract.status === 'Approved' || contract.status === 'Active') &&
+                            !contract.paymentOwnerUserId && (
+                              <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">
+                                Chưa gán KT
+                              </span>
+                            )}
+                        </div>
                       </td>
 
                       {/* Đang xử lý (Figma Section 3.4.1) */}

@@ -843,7 +843,7 @@ export const ContractForm: React.FC<ContractFormProps> = ({
         : contract.ownerName || 'Hệ thống');
 
     return (
-      <div className="flex-1 flex flex-col space-y-6">
+      <div className="flex-1 flex flex-col space-y-2.5">
         {/* Hidden File Input for Direct Upload */}
         <input
           ref={detailFileInputRef}
@@ -861,7 +861,7 @@ export const ContractForm: React.FC<ContractFormProps> = ({
             onClick={onBack}
             aria-label="Quay lại"
             title="Quay lại"
-            className="p-2 rounded-lg border border-[#E5E7EB] bg-white text-[#4B5563] hover:text-[#111827] hover:bg-[#F3F4F6] transition-colors"
+            className="p-1.5 rounded-lg border border-[#E5E7EB] bg-white text-[#4B5563] hover:text-[#111827] hover:bg-[#F3F4F6] transition-colors"
           >
             <ArrowLeft className="w-4 h-4" />
           </button>
@@ -1075,9 +1075,9 @@ export const ContractForm: React.FC<ContractFormProps> = ({
                           </p>
                         </div>
                         <div>
-                          <span className="text-[#9CA3AF]">Mã số thuế:</span>
+                          <span className="text-[#9CA3AF]">Mã số doanh nghiệp:</span>
                           <p className="font-mono font-medium text-[#111827]">
-                            {contract.customerTaxCode || '0314892011'}
+                            {selectedCustomer?.taxCode || contract.customerTaxCode || '—'}
                           </p>
                         </div>
                       </div>
@@ -1146,6 +1146,8 @@ export const ContractForm: React.FC<ContractFormProps> = ({
                       contractId={contract.id}
                       contractStatus={contract.status}
                       paymentOwnerUserId={paymentOwnerUserId}
+                      paymentOwnerName={contract.paymentOwnerName}
+                      paymentOwnerUsername={contract.paymentOwnerUsername}
                       onAssigned={(newOwnerId) => setPaymentOwnerUserId(newOwnerId)}
                     />
                   </div>
@@ -1580,16 +1582,14 @@ export const ContractForm: React.FC<ContractFormProps> = ({
                 </p>
               </div>
 
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-[#EFF6FF] border border-[#DBEAFE] px-3 py-1 text-[11px] font-medium text-[#1E3A8A]">
-                <Lock className="w-3 h-3" />
-                {code ? (
+              {code && (
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-[#EFF6FF] border border-[#DBEAFE] px-3 py-1 text-[11px] font-medium text-[#1E3A8A]">
+                  <Lock className="w-3 h-3" />
                   <span>
                     Mã HĐ: <strong className="font-mono">{code}</strong>
                   </span>
-                ) : (
-                  <span>Hệ thống tự cấp mã (HD-YYYY-XXXX)</span>
-                )}
-              </span>
+                </span>
+              )}
             </div>
 
             <div className="space-y-5">
@@ -1639,11 +1639,11 @@ export const ContractForm: React.FC<ContractFormProps> = ({
                 >
                   {selectedCustomer ? (
                     <span className="font-medium text-[#111827]">
-                      {selectedCustomer.name} ({selectedCustomer.code}) — MST: {selectedCustomer.taxCode}
+                      {selectedCustomer.name} ({selectedCustomer.code}) — MSDN: {selectedCustomer.taxCode}
                     </span>
                   ) : (
                     <span className="text-[#9CA3AF]">
-                      {contract?.customerName ? `${contract.customerName} (MST: ${contract.customerTaxCode || '—'})` : 'Chọn khách hàng đang hoạt động...'}
+                      {contract?.customerName ? `${contract.customerName} (MSDN: ${contract.customerTaxCode || '—'})` : 'Chọn khách hàng đang hoạt động...'}
                     </span>
                   )}
                   <ChevronDown className="w-4 h-4 text-[#9CA3AF]" />
@@ -1655,7 +1655,7 @@ export const ContractForm: React.FC<ContractFormProps> = ({
                       <Search className="w-4 h-4 text-[#9CA3AF] absolute left-3 top-1/2 -translate-y-1/2" />
                       <input
                         type="text"
-                        placeholder="Tìm tên công ty, mã KH hoặc MST..."
+                        placeholder="Tìm tên công ty, mã KH hoặc mã số doanh nghiệp..."
                         value={customerSearch}
                         onChange={(e) => setCustomerSearch(e.target.value)}
                         className="w-full pl-9 pr-3 py-1.5 border border-[#E5E7EB] rounded-lg text-xs outline-none focus:border-[#2563EB]"
@@ -1677,7 +1677,7 @@ export const ContractForm: React.FC<ContractFormProps> = ({
                             <div>
                               <p className="font-semibold text-[#111827]">{c.name}</p>
                               <p className="text-[11px] text-[#4B5563]">
-                                Mã: {c.code} • MST: {c.taxCode}
+                                Mã: {c.code} • MSDN: {c.taxCode}
                               </p>
                             </div>
                             <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-[#16A34A] border border-emerald-200">
@@ -1693,6 +1693,20 @@ export const ContractForm: React.FC<ContractFormProps> = ({
                     </div>
                   </div>
                 )}
+              </div>
+
+              {/* Mã số doanh nghiệp (tự động lấy theo khách hàng đối tác) */}
+              <div className="md:col-span-2">
+                <label className="block text-xs font-semibold text-[#4B5563] mb-1.5">
+                  Mã số doanh nghiệp
+                </label>
+                <input
+                  type="text"
+                  readOnly
+                  value={selectedCustomer?.taxCode || contract?.customerTaxCode || ''}
+                  placeholder="Tự động hiển thị sau khi chọn khách hàng đối tác"
+                  className="w-full px-3 py-2 border border-[#E5E7EB] bg-[#F8FAFC] rounded-lg text-xs font-mono text-[#111827] cursor-default focus:outline-none"
+                />
               </div>
 
               {/* Hiệu lực từ ngày - đến ngày */}

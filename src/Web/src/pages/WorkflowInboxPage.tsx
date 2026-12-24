@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
+import { Search } from "lucide-react";
 import { ApiError, getWorkflowInbox } from "../services/api";
 import type {
   WorkflowEntityType,
@@ -46,6 +47,7 @@ export default function WorkflowInboxPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const [entityType, setEntityType] = useState<WorkflowEntityType | "">("");
+  const [searchKeyword, setSearchKeyword] = useState("");
   const [view, setView] = useState<"Pending" | "History">("Pending");
   const [pageIndex, setPageIndex] = useState(1);
   const [reloadIndex, setReloadIndex] = useState(0);
@@ -101,28 +103,24 @@ export default function WorkflowInboxPage() {
   }
 
   const items = result?.items ?? [];
-  const visibleItems = items;
+  const normalizedKeyword = searchKeyword.trim().toLowerCase();
+  const visibleItems = normalizedKeyword
+    ? items.filter((item) =>
+        [
+          item.entityCode,
+          item.customerName,
+          item.stepName,
+          item.submittedByFullName,
+          entityLabel(item.entityType),
+        ]
+          .filter(Boolean)
+          .some((field) => String(field).toLowerCase().includes(normalizedKeyword)),
+      )
+    : items;
   const viewLabel = view === "Pending" ? "Chờ tôi phê duyệt" : "Lịch sử đã xét duyệt";
 
   return (
     <div className="space-y-6 animate-fadeIn">
-      <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-wider text-blue-700">
-            Hộp thư phê duyệt
-          </p>
-          <h1 className="mt-1 text-2xl font-extrabold text-slate-900">
-            Phê duyệt
-          </h1>
-        </div>
-        <button
-          type="button"
-          onClick={() => setReloadIndex((current) => current + 1)}
-          className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
-        >
-          Làm mới
-        </button>
-      </header>
 
       {notice && (
         <div className="flex items-center justify-between rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-800">
@@ -141,24 +139,46 @@ export default function WorkflowInboxPage() {
         </div>
       )}
 
-      <div className="flex flex-wrap gap-2 rounded-xl border border-slate-200 bg-white p-2 shadow-sm" role="tablist" aria-label="Danh sách hồ sơ phê duyệt">
-        {([
-          ["Pending", "Chờ tôi phê duyệt"],
-          ["History", "Lịch sử đã xét duyệt"],
-        ] as const).map(([key, label]) => (
-          <button
-            key={key}
-            type="button"
-            role="tab"
-            aria-selected={view === key}
-            onClick={() => { setView(key); setPageIndex(1); }}
-            className={view === key ? "rounded-lg bg-blue-900 px-4 py-2 text-sm font-semibold text-white shadow-sm" : "rounded-lg px-4 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-100"}
-          >{label}</button>
-        ))}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white p-2 shadow-sm">
+        <div className="flex flex-wrap gap-2" role="tablist" aria-label="Danh sách hồ sơ phê duyệt">
+          {([
+            ["Pending", "Chờ phê duyệt"],
+            ["History", "Lịch sử đã xét duyệt"],
+          ] as const).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              role="tab"
+              aria-selected={view === key}
+              onClick={() => { setView(key); setPageIndex(1); }}
+              className={view === key ? "rounded-lg bg-blue-900 px-4 py-2 text-sm font-semibold text-white shadow-sm" : "rounded-lg px-4 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-100"}
+            >{label}</button>
+          ))}
+        </div>
+        <button
+          type="button"
+          onClick={() => setReloadIndex((current) => current + 1)}
+          className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+        >
+          Làm mới
+        </button>
       </div>
 
-      <section className="grid gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm md:grid-cols-[minmax(240px,1fr)_auto]">
-        <label className="text-xs font-semibold text-slate-600">
+      <section className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:flex-row sm:items-end">
+        <label className="flex-1 text-xs font-semibold text-slate-600">
+          Tìm kiếm hồ sơ
+          <div className="relative mt-1.5">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <input
+              type="search"
+              value={searchKeyword}
+              onChange={(event) => setSearchKeyword(event.target.value)}
+              placeholder="Tìm theo mã hồ sơ, khách hàng, người gửi..."
+              className="w-full rounded-lg border border-slate-300 py-2 pl-9 pr-3 text-sm font-normal text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+            />
+          </div>
+        </label>
+        <label className="w-full text-xs font-semibold text-slate-600 sm:w-52">
           Loại hồ sơ
           <select
             value={entityType}
@@ -175,8 +195,8 @@ export default function WorkflowInboxPage() {
             ))}
           </select>
         </label>
-        <div className="self-end pb-2 text-xs text-slate-500">
-          {result ? String(result.totalCount) + " hồ sơ" : " "}
+        <div className="pb-2 text-xs text-slate-500 sm:whitespace-nowrap">
+          {result ? String(normalizedKeyword ? visibleItems.length : result.totalCount) + " hồ sơ" : " "}
         </div>
       </section>
 

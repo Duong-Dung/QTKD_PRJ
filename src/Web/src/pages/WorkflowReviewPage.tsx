@@ -11,6 +11,7 @@ import {
   submitWorkflowDecision,
 } from "../services/api";
 import { pricingService } from "../services/pricingService";
+import { customerService } from "../services/customerService";
 import type {
   ReviewAddendumDto,
   ReviewContractDto,
@@ -69,16 +70,19 @@ function statusLabel(status: string) {
     Cancelled: "Đã hủy",
     Draft: "Bản nháp",
     Submitted: "Chờ duyệt",
+    UnderReview: "Đang xem xét duyệt",
+    Active: "Đang hiệu lực",
     Effective: "Đang hiệu lực",
+    Superseded: "Đã thay thế",
     Expired: "Hết hiệu lực",
   };
   return labels[status] ?? status;
 }
 
 function statusClass(status: string) {
-  if (status === "Approved") return "bg-green-50 text-green-700";
+  if (status === "Approved" || status === "Active" || status === "Effective") return "bg-green-50 text-green-700";
   if (status === "Rejected" || status === "Cancelled") return "bg-red-50 text-red-700";
-  if (status === "Pending" || status === "Running") return "bg-amber-50 text-amber-800";
+  if (status === "Pending" || status === "Running" || status === "UnderReview" || status === "Submitted") return "bg-amber-50 text-amber-800";
   if (status === "RevisionRequested") return "bg-orange-50 text-orange-800";
   return "bg-slate-100 text-slate-600";
 }
@@ -139,7 +143,13 @@ export default function WorkflowReviewPage({ onInboxChanged }: WorkflowReviewPag
     try {
       if (entityType === "Contract") {
         const document = await getReviewContract(entityId);
-        setContract(document);
+        const customer = document.customerId
+          ? await customerService.getCustomerById(document.customerId).catch(() => null)
+          : null;
+        setContract({
+          ...document,
+          customerTaxCode: customer?.taxCode ?? document.customerTaxCode,
+        });
         setAddendum(null);
         setPriceList(null);
         try {
@@ -285,12 +295,6 @@ export default function WorkflowReviewPage({ onInboxChanged }: WorkflowReviewPag
     await sendDecision(action, trimmed);
   }
 
-  const title =
-    priceList?.code ??
-    addendum?.code ??
-    contract?.code ??
-    inboxItem?.entityCode ??
-    `${entityType} · ${entityId.slice(0, 8)}`;
   const documentStatus =
     priceList?.statusName ??
     addendum?.statusName ??
@@ -299,37 +303,16 @@ export default function WorkflowReviewPage({ onInboxChanged }: WorkflowReviewPag
 
   return (
     <div className="space-y-6 animate-fadeIn">
-      <header className="flex flex-wrap items-start justify-between gap-4">
-        <div className="flex min-w-0 items-start gap-3">
-          <button
-            type="button"
-            onClick={() => navigate("/approvals")}
-            aria-label="Quay lại hồ sơ cần xử lý"
-            title="Quay lại"
-            className="mt-1 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 shadow-sm transition hover:bg-slate-50 hover:text-slate-900"
-          >
-            <ArrowLeft className="h-4 w-4" />
-          </button>
-          <div className="min-w-0">
-            <p className="text-xs font-bold uppercase tracking-[0.14em] text-blue-700">
-              {entityType === "Addendum" ? "Phụ lục hợp đồng" : entityType === "Contract" ? "Hợp đồng" : entityType === "PriceList" ? "Bảng giá" : entityType}
-            </p>
-            <h1 className="mt-1 break-words text-2xl font-extrabold leading-tight text-slate-900">{title}</h1>
-            <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-slate-600">
-              {inboxItem?.stepName && <span className="font-medium text-slate-700">{inboxItem.stepName}</span>}
-              {inboxItem?.submittedByFullName && <span>Gửi bởi {inboxItem.submittedByFullName}</span>}
-              {inboxItem?.submittedAt && <span>{formatDate(inboxItem.submittedAt)}</span>}
-            </div>
-          </div>
-        </div>
-        <div className="flex items-center gap-2">
-          <span className={`rounded-full px-3 py-1.5 text-xs font-semibold ${statusClass(timeline?.instanceStatus ?? "Running")}`}>
-            {statusLabel(timeline?.instanceStatus ?? "Running")}
-          </span>
-          <button type="button" onClick={() => void loadReview()} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50">
-            Làm mới
-          </button>
-        </div>
+      <header className="flex items-center justify-between">
+        <button
+          type="button"
+          onClick={() => navigate("/approvals")}
+          aria-label="Quay lại hồ sơ cần xử lý"
+          title="Quay lại"
+          className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 shadow-sm transition hover:bg-slate-50 hover:text-slate-900"
+        >
+          <ArrowLeft className="h-4 w-4" />
+        </button>
       </header>
 
       {decisionNotice && <div className="rounded-lg border border-green-200 bg-green-50 p-3 text-sm text-green-800">{decisionNotice}</div>}
@@ -359,7 +342,6 @@ export default function WorkflowReviewPage({ onInboxChanged }: WorkflowReviewPag
               <div className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
                 <div>
                   <h2 className="text-lg font-bold text-slate-900">Nội dung hồ sơ</h2>
-                  <p className="mt-1 text-xs text-slate-500">Thông tin chính của tài liệu đang được trình duyệt.</p>
                 </div>
                 <span className={`rounded-full px-3 py-1 text-xs font-semibold ${statusClass(documentStatus)}`}>
                   {statusLabel(documentStatus)}
@@ -368,10 +350,14 @@ export default function WorkflowReviewPage({ onInboxChanged }: WorkflowReviewPag
               {contract && (
                 <div className="grid gap-3 sm:grid-cols-2">
                   <Info label="Số hợp đồng" value={contract.code} />
-                  <Info label="Khách hàng" value={contract.customerName ?? inboxItem?.customerName ?? "—"} />
+                  <Info label="Loại hợp đồng" value={contract.contractType || "Chưa phân loại"} />
                   <Info label="Tiêu đề" value={contract.title} />
+                  <Info label="Khách hàng" value={contract.customerName ?? inboxItem?.customerName ?? "—"} />
+                  <Info label="Mã số doanh nghiệp" value={contract.customerTaxCode || "—"} />
                   <Info label="Giá trị" value={formatMoney(contract.contractValue, contract.currency)} />
                   <Info label="Ngày hiệu lực" value={`${formatDate(contract.effectiveFrom)} – ${formatDate(contract.effectiveTo)}`} />
+                  <Info label="Người gửi / Phụ trách" value={inboxItem?.submittedByFullName ?? contract.ownerName ?? "—"} />
+                  <Info label="Ngày gửi" value={inboxItem?.submittedAt ? formatDate(inboxItem.submittedAt) : "—"} />
                   <Info label="Điều khoản thanh toán" value={contract.paymentTerms ?? "—"} />
                   <Info label="Điều khoản dịch vụ" value={contract.serviceTerms ?? "—"} wide />
                 </div>
@@ -380,9 +366,12 @@ export default function WorkflowReviewPage({ onInboxChanged }: WorkflowReviewPag
                 <div className="grid gap-3 sm:grid-cols-2">
                   <Info label="Mã phụ lục" value={addendum.code} />
                   <Info label="Hợp đồng gốc" value={contract?.code ?? inboxItem?.contractCode ?? "—"} />
+                  <Info label="Khách hàng" value={contract?.customerName ?? inboxItem?.customerName ?? "—"} />
                   <Info label="Loại điều chỉnh" value={addendum.changeTypeName ?? addendum.changeType} />
                   <Info label="Ngày hiệu lực" value={formatDate(addendum.effectiveFrom)} />
                   <Info label="Ngày kết thúc mới" value={formatDate(addendum.newEffectiveTo)} />
+                  <Info label="Người gửi" value={inboxItem?.submittedByFullName ?? "—"} />
+                  <Info label="Ngày gửi" value={inboxItem?.submittedAt ? formatDate(inboxItem.submittedAt) : "—"} />
                   <Info label="Điều khoản thanh toán mới" value={addendum.newPaymentTerms ?? "—"} />
                   <Info label="Nội dung điều chỉnh" value={addendum.description ?? "—"} wide />
                 </div>
@@ -392,10 +381,13 @@ export default function WorkflowReviewPage({ onInboxChanged }: WorkflowReviewPag
                   <div className="grid gap-3 sm:grid-cols-2">
                     <Info label="Mã bảng giá" value={priceList.code} />
                     <Info label="Hợp đồng" value={inboxItem?.contractCode ?? priceList.contractId} />
+                    <Info label="Khách hàng" value={inboxItem?.customerName ?? "—"} />
                     <Info label="Tên bảng giá" value={priceList.name} />
                     <Info label="Nhóm dịch vụ" value={priceList.serviceCategory} />
                     <Info label="Hiệu lực" value={`${formatDate(priceList.validFrom)} – ${formatDate(priceList.validTo)}`} />
                     <Info label="Phiên bản" value={`v${priceList.version}`} />
+                    <Info label="Người gửi" value={inboxItem?.submittedByFullName ?? "—"} />
+                    <Info label="Ngày gửi" value={inboxItem?.submittedAt ? formatDate(inboxItem.submittedAt) : "—"} />
                     {priceList.rejectionReason && <Info label="Lý do từ chối / yêu cầu chỉnh sửa" value={priceList.rejectionReason} wide />}
                   </div>
                   <div className="overflow-x-auto rounded-lg border border-slate-200">
@@ -415,7 +407,6 @@ export default function WorkflowReviewPage({ onInboxChanged }: WorkflowReviewPag
             <div className="mb-4 flex items-center justify-between border-b border-slate-100 pb-3">
               <div>
                 <h2 className="text-lg font-bold text-slate-900">Tệp đính kèm</h2>
-                <p className="mt-1 text-xs text-slate-500">Tài liệu gắn với hồ sơ đang được xem xét.</p>
               </div>
               <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-600">{attachments.length} tệp</span>
             </div>

@@ -317,11 +317,8 @@ export const ContractPricingTab: React.FC<ContractPricingTabProps> = ({
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
           <h3 className="text-sm font-bold text-[#111827]">
-            Bảng giá &amp; Phiên bản theo hợp đồng {contractCode}
+            Danh sách bảng giá
           </h3>
-          <p className="text-xs text-[#4B5563] mt-0.5">
-            Quản lý đơn giá dịch vụ, kiểm tra chồng hiệu lực và lịch sử phiên bản (PRC-01..06).
-          </p>
         </div>
 
         <div className="flex items-center gap-2">
@@ -353,15 +350,6 @@ export const ContractPricingTab: React.FC<ContractPricingTabProps> = ({
           </button>
         </div>
       </div>
-
-      {!isContractApproved && (
-        <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-800 flex items-center gap-2">
-          <AlertTriangle className="w-4 h-4 shrink-0" />
-          <span>
-            Hợp đồng đang ở trạng thái <strong>{contractStatus}</strong>. Chỉ hợp đồng đã phê duyệt (Approved/Active) mới được lập bảng giá (PRC-01).
-          </span>
-        </div>
-      )}
 
       {errorBanner && (
         <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-700 flex items-center justify-between gap-2">
@@ -464,17 +452,8 @@ export const ContractPricingTab: React.FC<ContractPricingTabProps> = ({
                       </button>
                     )}
 
-                    {pl.statusName === 'Submitted' && (
-                      <span className="text-[11px] text-slate-500">Chờ xử lý trong hộp thư phê duyệt</span>
-                    )}
                   </div>
                 </div>
-
-                {pl.statusName === 'Rejected' && pl.rejectionReason && (
-                  <div className="rounded-lg border border-rose-200 bg-rose-50 p-2.5 text-xs text-rose-800">
-                    <strong>Lý do cần chỉnh sửa:</strong> {pl.rejectionReason}
-                  </div>
-                )}
 
                 {['Submitted', 'Approved', 'Rejected'].includes(pl.statusName) && (
                   <div className="space-y-2 border-t border-slate-100 pt-3">
@@ -498,15 +477,6 @@ export const ContractPricingTab: React.FC<ContractPricingTabProps> = ({
                           Mở trang duyệt
                         </Link>
                       )}
-                  </div>
-                )}
-
-                {pl.isUsed && (
-                  <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-[11px] text-amber-900 flex items-center gap-2">
-                    <Lock className="w-3.5 h-3.5 shrink-0" />
-                    <span>
-                      Bảng giá đã được dùng để lập bảng thanh toán — không thể chỉnh sửa trực tiếp, <strong>hãy tạo phiên bản mới</strong> (PRC-05).
-                    </span>
                   </div>
                 )}
 

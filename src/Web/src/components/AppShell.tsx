@@ -13,6 +13,7 @@ import Sprint3ModuleWorkspacePage from "../pages/Sprint3ModuleWorkspacePage";
 import WorkflowInboxPage from "../pages/WorkflowInboxPage";
 import WorkflowReviewPage from "../pages/WorkflowReviewPage";
 import { getWorkflowInbox } from "../services/api";
+import { contractService } from "../services/contractService";
 
 interface NotificationItem {
   id: string;
@@ -34,6 +35,7 @@ export default function AppShell() {
   const [search, setSearch] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
   const [inboxCount, setInboxCount] = useState<number | null>(null);
+  const [hasUnassignedAccountant, setHasUnassignedAccountant] = useState(false);
 
   const refreshInboxCount = useCallback(async () => {
     try {
@@ -44,15 +46,36 @@ export default function AppShell() {
     }
   }, []);
 
+  const refreshUnassignedAccountant = useCallback(async () => {
+    if (!hasPermission("contract.assign_accountant")) {
+      setHasUnassignedAccountant(false);
+      return;
+    }
+    try {
+      const paged = await contractService.getContracts({ pageSize: 100 });
+      const hasPending = (paged.items ?? []).some(
+        (c) => (c.status === "Approved" || c.status === "Active") && !c.paymentOwnerUserId,
+      );
+      setHasUnassignedAccountant(hasPending);
+    } catch {
+      setHasUnassignedAccountant(false);
+    }
+  }, [hasPermission]);
+
   useEffect(() => {
     if (!user) {
       setInboxCount(null);
+      setHasUnassignedAccountant(false);
       return;
     }
     void refreshInboxCount();
-    const timer = window.setInterval(() => void refreshInboxCount(), 60_000);
+    void refreshUnassignedAccountant();
+    const timer = window.setInterval(() => {
+      void refreshInboxCount();
+      void refreshUnassignedAccountant();
+    }, 60_000);
     return () => window.clearInterval(timer);
-  }, [location.pathname, refreshInboxCount, user]);
+  }, [location.pathname, refreshInboxCount, refreshUnassignedAccountant, user]);
 
   // Danh sách thông báo mẫu đồng bộ với Section 4.9 của Figma Design Pack
   const [notifications, setNotifications] = useState<NotificationItem[]>([
@@ -232,12 +255,22 @@ export default function AppShell() {
                             />
                           </span>
                           <span className="flex-1 truncate">{item.label}</span>
+                          {item.id === "contracts" && hasUnassignedAccountant && (
+                            <span
+                              className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-red-600 text-[11px] font-bold text-white"
+                              aria-label="Có hợp đồng cần gán Kế toán phụ trách"
+                              title="Có hợp đồng đã duyệt chưa gán Kế toán phụ trách"
+                            >
+                              !
+                            </span>
+                          )}
                           {item.id === "approvals" && inboxCount !== null && inboxCount > 0 && (
                             <span
-                              className="min-w-5 rounded-full bg-red-600 px-1.5 py-0.5 text-center text-[10px] font-bold text-white"
+                              className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-red-600 text-[11px] font-bold text-white"
                               aria-label={`${inboxCount} hồ sơ cần xử lý`}
+                              title={`${inboxCount} hồ sơ cần xử lý`}
                             >
-                              {inboxCount > 99 ? "99+" : inboxCount}
+                              !
                             </span>
                           )}
                         </button>

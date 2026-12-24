@@ -28,6 +28,8 @@ export interface BackendContractDto {
   statusName?: string;
   ownerUserId?: string;
   paymentOwnerUserId?: string | null;
+  paymentOwnerName?: string | null;
+  paymentOwnerUsername?: string | null;
   revisionOfContractId?: string;
   cancelledReason?: string;
   cancelledAt?: string;
@@ -158,6 +160,8 @@ export function mapBackendDtoToContract(dto: BackendContractDto, attachments: At
     ownerName: 'Cán bộ phụ trách',
     ownerId: dto.ownerUserId,
     paymentOwnerUserId: dto.paymentOwnerUserId ?? null,
+    paymentOwnerName: dto.paymentOwnerName ?? null,
+    paymentOwnerUsername: dto.paymentOwnerUsername ?? null,
     cancelledReason: dto.cancelledReason,
     cancelledAt: dto.cancelledAt,
     attachments,
