@@ -8,11 +8,15 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Qtkd.Api.Persistence;
 using Qtkd.BuildingBlocks.Exceptions;
+using Qtkd.Modules.Audit.Persistence;
+using Qtkd.Modules.Contracts.Accountants;
+using Qtkd.Modules.Contracts.DTOs;
 using Qtkd.Modules.Contracts.Entities;
 using Qtkd.Modules.Contracts.Persistence;
 using Qtkd.Modules.Payments.DTOs;
 using Qtkd.Modules.Payments.Entities;
 using Qtkd.Modules.Payments.Persistence;
+using Qtkd.Modules.Payments.Reconciliation;
 using Qtkd.Modules.Payments.Services;
 using Qtkd.Modules.Pricing.DTOs;
 using Qtkd.Modules.Pricing.Entities;
@@ -164,13 +168,30 @@ public sealed class Sprint3EndToEndTask94PostgresTests(Sprint3EndToEndTask94Fixt
             priceListId = createdPl.Id;
         }
 
-        // 2. Phòng Khai thác nhập sản lượng từ CSV (gồm 1 dòng trong kỳ tháng 3 và 1 dòng tháng 4 chưa chốt)
+        // 2. Phòng Khai thác nhập sản lượng:
+        //    - Nhập thủ công qua ProductionService (TASK-78 + EfProductionPeriodStore thật)
+        //    - Nhập hàng loạt từ CSV qua ProductionCsvImportService (TASK-79)
         using (var scope = fixture.Factory.Services.CreateScope())
         {
+            var productionService = scope.ServiceProvider.GetRequiredService<ProductionService>();
+            var manualRecord = await productionService.SaveAsync(
+                QtkdDataSeeder.Ids.UserNvKhaiThac,
+                null,
+                new SaveProductionRecordRequest
+                {
+                    ContractId = contract.Id,
+                    ServiceCatalogItemId = serviceItem.Id,
+                    UnitOfMeasureId = serviceItem.UnitOfMeasureId,
+                    OccurredOn = new DateOnly(2026, 3, 8),
+                    Quantity = 0.5m,
+                    Note = "Nhập thủ công TASK-78"
+                });
+            Assert.Equal(0.5m, manualRecord.Quantity);
+
             var csvImporter = scope.ServiceProvider.GetRequiredService<ProductionCsvImportService>();
             var csv = $"""
                 ContractCode,ServiceCode,OccurredOn,Quantity,UnitCode,Note
-                {contract.Code},{serviceItem.Code},2026-03-10,1,{unitCode},Chuyến hàng kỳ tháng 3
+                {contract.Code},{serviceItem.Code},2026-03-10,0.5,{unitCode},Chuyến hàng kỳ tháng 3 (CSV)
                 {contract.Code},{serviceItem.Code},2026-04-05,5,{unitCode},Chuyến hàng tháng 4 chưa chốt
                 """;
             using var stream = new MemoryStream(Encoding.UTF8.GetBytes(csv));
@@ -199,17 +220,43 @@ public sealed class Sprint3EndToEndTask94PostgresTests(Sprint3EndToEndTask94Fixt
             Assert.Equal(BillingPeriodStatus.Closed, closedPeriod.Status);
             Assert.True(closedPeriod.IsLocked);
             periodId = closedPeriod.Id;
+
+            // Xác nhận sau khi chốt kỳ, nhập thủ công TASK-78 vào ngày trong kỳ bị chặn ngay bởi EfProductionPeriodStore
+            var productionService = scope.ServiceProvider.GetRequiredService<ProductionService>();
+            var blockedEx = await Assert.ThrowsAsync<ConflictException>(() => productionService.SaveAsync(
+                QtkdDataSeeder.Ids.UserNvKhaiThac,
+                null,
+                new SaveProductionRecordRequest
+                {
+                    ContractId = contract.Id,
+                    ServiceCatalogItemId = serviceItem.Id,
+                    UnitOfMeasureId = serviceItem.UnitOfMeasureId,
+                    OccurredOn = new DateOnly(2026, 3, 15),
+                    Quantity = 2m,
+                    Note = "Cố nhập vào kỳ đã chốt"
+                }));
+            Assert.Contains("PRODUCTION_PERIOD_CLOSED", blockedEx.Message, StringComparison.Ordinal);
         }
 
-        // 4. Gán Kế toán phụ trách (UserNvKetoan1) cho hợp đồng trên PostgreSQL thật
+        // 4. Quản lý Kế toán gán Kế toán phụ trách (UserNvKetoan1) qua ContractAccountantService + EfContractAccountantStore thật (TASK-85)
         using (var scope = fixture.Factory.Services.CreateScope())
         {
-            var contractsDb = scope.ServiceProvider.GetRequiredService<ContractsDbContext>();
-            var tracked = await contractsDb.Contracts.SingleAsync(c => c.Id == contract.Id);
-            tracked.PaymentOwnerUserId = QtkdDataSeeder.Ids.UserNvKetoan1;
-            tracked.UpdatedBy = QtkdDataSeeder.Ids.UserTpKetoan;
-            tracked.UpdatedAt = DateTimeOffset.UtcNow;
-            await contractsDb.SaveChangesAsync();
+            var accountantService = scope.ServiceProvider.GetRequiredService<ContractAccountantService>();
+            var assigned = await accountantService.AssignAsync(
+                QtkdDataSeeder.Ids.UserTpKetoan,
+                contract.Id,
+                new AssignContractAccountantRequest { PaymentOwnerUserId = QtkdDataSeeder.Ids.UserNvKetoan1 },
+                correlationId: "task94-e2e");
+
+            Assert.Equal(QtkdDataSeeder.Ids.UserNvKetoan1, assigned.PaymentOwnerUserId);
+
+            // Xác nhận audit log AssignAccountant được ghi vào audit.audit_logs trong cùng transaction
+            var auditDb = scope.ServiceProvider.GetRequiredService<AuditDbContext>();
+            var hasAudit = await auditDb.AuditLogs.AnyAsync(a =>
+                a.EntityType == nameof(Contract)
+                && a.EntityId == contract.Id.ToString()
+                && a.Action == "AssignAccountant");
+            Assert.True(hasAudit);
         }
 
         // 5. Kế toán phụ trách lập bảng thanh toán cho kỳ đã chốt tháng 03/2026
@@ -239,43 +286,43 @@ public sealed class Sprint3EndToEndTask94PostgresTests(Sprint3EndToEndTask94Fixt
             Assert.True(usedPl.IsUsed);
         }
 
-        // 6. Phòng Khai thác đối soát với khách hàng (ghi người, thời điểm, ghi chú xác nhận)
+        // 6. Phòng Khai thác đối soát với khách hàng qua PaymentReconciliationService + EfPaymentWorkflowStore thật (TASK-91)
         using (var scope = fixture.Factory.Services.CreateScope())
         {
-            var paymentService = scope.ServiceProvider.GetRequiredService<IPaymentStatementService>();
-            var reconciled = await paymentService.ReconcileAsync(
-                statementId,
-                "Khách hàng Công ty Biển Đông đã xác nhận sản lượng kỳ 03/2026 qua email ngày 25/03/2026.",
+            var reconciliationService = scope.ServiceProvider.GetRequiredService<PaymentReconciliationService>();
+            var proof = await reconciliationService.ReconcileAsync(
                 QtkdDataSeeder.Ids.UserNvKhaiThac,
-                "Vũ Khai Thác");
+                statementId,
+                "Khách hàng Công ty Biển Đông đã xác nhận sản lượng kỳ 03/2026 qua email ngày 25/03/2026.");
 
+            Assert.Equal(QtkdDataSeeder.Ids.UserNvKhaiThac, proof.ReconciledBy);
+            Assert.Contains("Biển Đông", proof.CustomerConfirmationNote);
+
+            var paymentService = scope.ServiceProvider.GetRequiredService<IPaymentStatementService>();
+            var reconciled = await paymentService.GetByIdAsync(statementId);
             Assert.Equal(PaymentStatementStatus.Reconciled, reconciled.Status);
             Assert.Equal(QtkdDataSeeder.Ids.UserNvKhaiThac, reconciled.ReconciledByUserId);
             Assert.NotNull(reconciled.ReconciledAt);
-            Assert.Contains("Biển Đông", reconciled.CustomerConfirmationNote);
         }
 
-        // 7. Kế toán gửi duyệt bảng thanh toán qua Workflow dùng chung (Quản lý Kế toán -> Ban Giám đốc)
+        // 7. Kế toán gửi duyệt bảng thanh toán qua PaymentReconciliationService + Workflow dùng chung (Quản lý Kế toán -> Ban Giám đốc)
         using (var scope = fixture.Factory.Services.CreateScope())
         {
-            var paymentService = scope.ServiceProvider.GetRequiredService<IPaymentStatementService>();
+            var reconciliationService = scope.ServiceProvider.GetRequiredService<PaymentReconciliationService>();
             var workflowDb = scope.ServiceProvider.GetRequiredService<WorkflowDbContext>();
             var paymentsDb = scope.ServiceProvider.GetRequiredService<PaymentsDbContext>();
 
-            var submitted = await paymentService.SubmitAsync(
+            var submission = await reconciliationService.SubmitAsync(
+                QtkdDataSeeder.Ids.UserTpKetoan,
                 statementId,
-                QtkdDataSeeder.Ids.UserNvKetoan1,
-                idempotencyKey: $"t94-submit-{Guid.NewGuid():N}",
+                key: $"t94-submit-{Guid.NewGuid():N}",
                 comment: "Kính trình duyệt bảng thanh toán kỳ 03/2026");
-
-            Assert.Equal(PaymentStatementStatus.Submitted, submitted.Status);
-            Assert.NotNull(submitted.WorkflowInstanceId);
 
             // Kiểm tra WorkflowInstance & WorkflowStepInstances trong PostgreSQL thật
             var instance = await workflowDb.WorkflowInstances
                 .AsNoTracking()
                 .Include(w => w.Steps)
-                .SingleAsync(w => w.Id == submitted.WorkflowInstanceId!.Value);
+                .SingleAsync(w => w.Id == submission.WorkflowInstanceId);
 
             Assert.Equal(WorkflowEntityType.PaymentStatement, instance.EntityType);
             Assert.Equal(statementId, instance.EntityId);
