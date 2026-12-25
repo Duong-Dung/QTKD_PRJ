@@ -17,13 +17,19 @@ public class ContractStatusSyncService : IContractStatusSyncService
     private const int MaxSyncReasonLength = 1000;
     private readonly ContractsDbContext _dbContext;
     private readonly IDomainEventPublisher _eventPublisher;
+    private readonly IAddendumApplicationService? _addendumApplicationService;
+    private readonly TimeProvider _timeProvider;
 
     public ContractStatusSyncService(
         ContractsDbContext dbContext,
-        IDomainEventPublisher? eventPublisher = null)
+        IDomainEventPublisher? eventPublisher = null,
+        IAddendumApplicationService? addendumApplicationService = null,
+        TimeProvider? timeProvider = null)
     {
         _dbContext = dbContext;
         _eventPublisher = eventPublisher ?? NoOpDomainEventPublisher.Instance;
+        _addendumApplicationService = addendumApplicationService;
+        _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
     public async Task SyncStatusAsync(WorkflowOutcomeSyncRequest request, CancellationToken ct = default)
@@ -159,6 +165,16 @@ public class ContractStatusSyncService : IContractStatusSyncService
                 trimmedReason,
                 DateTimeOffset.UtcNow),
             ct);
+
+        if (targetStatus == ContractStatus.Approved && _addendumApplicationService != null)
+        {
+            var businessToday = DateOnly.FromDateTime(_timeProvider.GetUtcNow().ToOffset(TimeSpan.FromHours(7)).DateTime);
+            await _addendumApplicationService.ApplyIfEffectiveAsync(
+                addendum.Id,
+                businessToday,
+                request.ActorUserId == Guid.Empty ? null : request.ActorUserId,
+                ct);
+        }
     }
 
     private static ContractStatus ParseOutcomeStatus(string outcome)

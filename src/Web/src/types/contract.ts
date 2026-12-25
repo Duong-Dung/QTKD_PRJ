@@ -36,6 +36,14 @@ export type AddendumChangeType =
   | 'PaymentTerms'
   | 'AddService';
 
+export interface AddendumPriceItem {
+  id?: string;
+  serviceCode: string;
+  serviceName: string;
+  unit: string;
+  newUnitPrice: number;
+}
+
 export interface ContractAddendum {
   id: string;
   code: string;
@@ -47,8 +55,30 @@ export interface ContractAddendum {
   newEffectiveTo?: string; // YYYY-MM-DD
   newPaymentTerms?: string;
   status: ContractStatus;
+  isApplied?: boolean;
+  appliedAt?: string;
+  priceItems?: AddendumPriceItem[];
   createdAt: string;
   updatedAt?: string;
+}
+
+export interface EffectiveContractTermsDto {
+  contractId: string;
+  contractCode: string;
+  effectiveFrom: string;
+  effectiveTo: string;
+  paymentTerms?: string;
+  serviceTerms?: string;
+  priceChangeNotes: string[];
+  appliedAddendumCodes: string[];
+  appliedAddenda: ContractAddendum[];
+}
+
+export interface CreateAddendumPriceItemPayload {
+  serviceCode: string;
+  serviceName?: string;
+  unit?: string;
+  newUnitPrice: number;
 }
 
 export interface CreateAddendumPayload {
@@ -57,6 +87,7 @@ export interface CreateAddendumPayload {
   effectiveFrom: string;
   newEffectiveTo?: string;
   newPaymentTerms?: string;
+  priceItems?: CreateAddendumPriceItemPayload[];
 }
 
 export interface ContractAccountantDto {
@@ -92,6 +123,8 @@ export interface Contract {
   currentAssignee?: string;
   cancelledReason?: string;
   cancelledAt?: string;
+  extendedReason?: string;
+  extendedAt?: string;
   attachments: Attachment[];
   createdAt: string;
   updatedAt?: string;

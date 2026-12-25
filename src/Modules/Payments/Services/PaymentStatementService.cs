@@ -21,6 +21,12 @@ public interface IPaymentStatementService
     Task<PaymentStatementDto> ReconcileAsync(Guid id, string confirmationNote, Guid actorUserId, string actorName, CancellationToken ct = default);
     Task<PaymentStatementDto> SubmitAsync(Guid id, Guid actorUserId, string? idempotencyKey, string? comment, CancellationToken ct = default);
     Task<PaymentStatementDto> CancelAsync(Guid id, string reason, Guid actorUserId, string actorName, CancellationToken ct = default);
+    Task<PaymentStatementDto> CreateAdjustmentAsync(
+        Guid originalStatementId,
+        CreatePaymentAdjustmentRequest request,
+        Guid actorUserId,
+        string? actorName = null,
+        CancellationToken ct = default);
 }
 
 public sealed class PaymentStatementService :
@@ -73,7 +79,16 @@ public sealed class PaymentStatementService :
             .OrderByDescending(s => s.CreatedAt)
             .ToListAsync(ct);
 
-        return list.Select(MapToDto).ToList();
+        var originalLookup = list.ToDictionary(s => s.Id, s => s.StatementNumber);
+        return list.Select(s =>
+        {
+            string? origNumber = null;
+            if (s.OriginalStatementId.HasValue)
+            {
+                originalLookup.TryGetValue(s.OriginalStatementId.Value, out origNumber);
+            }
+            return MapToDto(s, origNumber);
+        }).ToList();
     }
 
     public async Task<PaymentStatementDto> GetByIdAsync(Guid id, CancellationToken ct = default)
@@ -88,7 +103,17 @@ public sealed class PaymentStatementService :
             throw new NotFoundException("Bảng thanh toán", id);
         }
 
-        return MapToDto(statement);
+        string? origNumber = null;
+        if (statement.OriginalStatementId.HasValue)
+        {
+            origNumber = await _dbContext.Statements
+                .AsNoTracking()
+                .Where(s => s.Id == statement.OriginalStatementId.Value)
+                .Select(s => s.StatementNumber)
+                .FirstOrDefaultAsync(ct);
+        }
+
+        return MapToDto(statement, origNumber);
     }
 
     public async Task<PaymentCalculationPreviewDto> PreviewAsync(
@@ -434,9 +459,18 @@ public sealed class PaymentStatementService :
             throw new NotFoundException("Bảng thanh toán", id);
         }
 
-        if (statement.Status != PaymentStatementStatus.Reconciled)
+        if (!statement.IsAdjustment && statement.Status != PaymentStatementStatus.Reconciled)
         {
             throw new ConflictException("Cần Khai thác đối soát với khách hàng trước khi gửi duyệt bảng thanh toán.");
+        }
+
+        if (statement.IsAdjustment && statement.Status is not (
+            PaymentStatementStatus.Draft
+            or PaymentStatementStatus.Calculated
+            or PaymentStatementStatus.Reconciled
+            or PaymentStatementStatus.RevisionRequested))
+        {
+            throw new ConflictException($"Hồ sơ điều chỉnh ở trạng thái '{statement.Status}' không thể gửi duyệt.");
         }
 
         if (_workflowClient is not null)
@@ -454,9 +488,161 @@ public sealed class PaymentStatementService :
 
         statement.Status = PaymentStatementStatus.Submitted;
         statement.UpdatedAt = DateTimeOffset.UtcNow;
+        statement.UpdatedBy = actorUserId == Guid.Empty ? null : actorUserId;
 
         await _dbContext.SaveChangesAsync(ct);
-        return MapToDto(statement);
+
+        string? origNumber = null;
+        if (statement.OriginalStatementId.HasValue)
+        {
+            origNumber = await _dbContext.Statements
+                .AsNoTracking()
+                .Where(s => s.Id == statement.OriginalStatementId.Value)
+                .Select(s => s.StatementNumber)
+                .FirstOrDefaultAsync(ct);
+        }
+
+        return MapToDto(statement, origNumber);
+    }
+
+    /// <summary>
+    /// TASK-108 (PAY-05): Tạo hồ sơ điều chỉnh (IsAdjustment = true, tham chiếu OriginalStatementId)
+    /// cho bảng thanh toán đã Approved hoặc Signed/Issued; đi qua luồng duyệt dùng chung và không sửa bản gốc.
+    /// </summary>
+    public async Task<PaymentStatementDto> CreateAdjustmentAsync(
+        Guid originalStatementId,
+        CreatePaymentAdjustmentRequest request,
+        Guid actorUserId,
+        string? actorName = null,
+        CancellationToken ct = default)
+    {
+        if (originalStatementId == Guid.Empty)
+        {
+            throw new ValidationAppException(nameof(originalStatementId), "Mã bảng thanh toán gốc không được để trống.");
+        }
+
+        if (string.IsNullOrWhiteSpace(request.Reason))
+        {
+            throw new ValidationAppException(nameof(request.Reason), "Bắt buộc nhập lý do lập hồ sơ điều chỉnh.");
+        }
+
+        var trimmedReason = request.Reason.Trim();
+        if (trimmedReason.Length > 1000)
+        {
+            throw new ValidationAppException(nameof(request.Reason), "Lý do điều chỉnh không được vượt quá 1000 ký tự.");
+        }
+
+        var original = await _dbContext.Statements
+            .AsNoTracking()
+            .Include(s => s.Lines)
+            .FirstOrDefaultAsync(s => s.Id == originalStatementId, ct);
+
+        if (original is null)
+        {
+            throw new NotFoundException("Bảng thanh toán", originalStatementId);
+        }
+
+        if (actorUserId != Guid.Empty)
+        {
+            var contract = await _contractLookup.GetByIdAsync(original.ContractId, ct);
+            if (contract is not null
+                && contract.PaymentOwnerUserId.HasValue
+                && contract.PaymentOwnerUserId.Value != Guid.Empty
+                && contract.PaymentOwnerUserId.Value != actorUserId)
+            {
+                throw new ForbiddenException("Chỉ Kế toán phụ trách hợp đồng mới được tạo hồ sơ điều chỉnh bảng thanh toán.");
+            }
+        }
+
+        if (original.Status is not (PaymentStatementStatus.Approved or PaymentStatementStatus.Signed or PaymentStatementStatus.Issued))
+        {
+            throw new ConflictException(
+                $"Chỉ được tạo hồ sơ điều chỉnh cho bảng thanh toán đã duyệt (Approved) hoặc đã ký (Signed). Trạng thái hiện tại: {original.Status} (PAY-05).");
+        }
+
+        List<PaymentLine> lines;
+        if (request.Lines is { Count: > 0 })
+        {
+            lines = new List<PaymentLine>(request.Lines.Count);
+            for (var idx = 0; idx < request.Lines.Count; idx++)
+            {
+                var lineReq = request.Lines[idx];
+                if (string.IsNullOrWhiteSpace(lineReq.ServiceCode))
+                {
+                    throw new ValidationAppException($"Lines[{idx}].ServiceCode", $"Dòng {idx + 1}: Mã dịch vụ không được để trống.");
+                }
+                if (lineReq.UnitPrice < 0)
+                {
+                    throw new ValidationAppException($"Lines[{idx}].UnitPrice", $"Dịch vụ '{lineReq.ServiceCode}': đơn giá không được âm.");
+                }
+                if (lineReq.Quantity < 0)
+                {
+                    throw new ValidationAppException($"Lines[{idx}].Quantity", $"Dịch vụ '{lineReq.ServiceCode}': sản lượng không được âm.");
+                }
+
+                var amount = RoundToTenDong(lineReq.UnitPrice * lineReq.Quantity);
+                var vatAmount = RoundToTenDong(amount * PaymentCalculator.StandardVatRate);
+                lines.Add(new PaymentLine
+                {
+                    Id = Guid.CreateVersion7(),
+                    ServiceCode = lineReq.ServiceCode.Trim().ToUpperInvariant(),
+                    ServiceName = string.IsNullOrWhiteSpace(lineReq.ServiceName) ? lineReq.ServiceCode.Trim() : lineReq.ServiceName.Trim(),
+                    Unit = string.IsNullOrWhiteSpace(lineReq.Unit) ? "Lượt" : lineReq.Unit.Trim(),
+                    UnitPrice = lineReq.UnitPrice,
+                    Quantity = lineReq.Quantity,
+                    Amount = amount,
+                    VatRate = PaymentCalculator.StandardVatRate,
+                    VatAmount = vatAmount,
+                    LineTotal = amount + vatAmount
+                });
+            }
+        }
+        else
+        {
+            lines = original.Lines.Select(l => new PaymentLine
+            {
+                Id = Guid.CreateVersion7(),
+                ServiceCode = l.ServiceCode,
+                ServiceName = l.ServiceName,
+                Unit = l.Unit,
+                UnitPrice = l.UnitPrice,
+                Quantity = l.Quantity,
+                Amount = l.Amount,
+                VatRate = l.VatRate,
+                VatAmount = l.VatAmount,
+                LineTotal = l.LineTotal
+            }).ToList();
+        }
+
+        PaymentCalculator.ValidateCalculatedResult(lines, null, out var totalAmount, out var totalVatAmount, out var grandTotal);
+
+        var adjustmentNumber = await GenerateAdjustmentStatementNumberAsync(original.StatementNumber, ct);
+        var now = DateTimeOffset.UtcNow;
+        var adjustment = new PaymentStatement
+        {
+            Id = Guid.CreateVersion7(),
+            StatementNumber = adjustmentNumber,
+            ContractId = original.ContractId,
+            CustomerId = original.CustomerId,
+            PeriodId = original.PeriodId,
+            PeriodCode = original.PeriodCode,
+            PeriodName = original.PeriodName,
+            TotalAmount = totalAmount,
+            VatAmount = totalVatAmount,
+            GrandTotal = grandTotal,
+            Status = PaymentStatementStatus.Calculated,
+            IsAdjustment = true,
+            OriginalStatementId = original.Id,
+            AdjustmentReason = trimmedReason,
+            CreatedAt = now,
+            CreatedBy = actorUserId != Guid.Empty ? actorUserId : ParseActorId(actorName),
+            Lines = lines
+        };
+
+        _dbContext.Statements.Add(adjustment);
+        await _dbContext.SaveChangesAsync(ct);
+
+        return MapToDto(adjustment, original.StatementNumber);
     }
 
     /// <summary>
@@ -554,7 +740,23 @@ public sealed class PaymentStatementService :
         }
     }
 
-    private static PaymentStatementDto MapToDto(PaymentStatement s)
+    private async Task<string> GenerateAdjustmentStatementNumberAsync(string originalStatementNumber, CancellationToken ct)
+    {
+        var seq = 1;
+        while (true)
+        {
+            var candidate = $"{originalStatementNumber}-DC{seq:D2}";
+            if (!await _dbContext.Statements.AnyAsync(s => s.StatementNumber == candidate, ct))
+            {
+                return candidate;
+            }
+            seq++;
+        }
+    }
+
+    private static PaymentStatementDto MapToDto(PaymentStatement s) => MapToDto(s, null);
+
+    private static PaymentStatementDto MapToDto(PaymentStatement s, string? originalStatementNumber)
     {
         return new PaymentStatementDto(
             s.Id,
@@ -591,7 +793,11 @@ public sealed class PaymentStatementService :
                     l.VatRate,
                     l.VatAmount,
                     l.LineTotal))
-                .ToList());
+                .ToList(),
+            s.IsAdjustment,
+            s.OriginalStatementId,
+            originalStatementNumber,
+            s.AdjustmentReason);
     }
 
     private static Guid? ParseActorId(string? actor)

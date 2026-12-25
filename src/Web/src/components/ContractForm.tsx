@@ -27,11 +27,13 @@ import {
   ArrowRight,
   Loader2,
   Lock,
+  Ban,
+  CalendarPlus,
 } from 'lucide-react';
 import type { Contract, Customer, Attachment } from '../types/contract';
 import type { WorkflowTimelineDto } from '../types/workflow';
 import { ApiError, getWorkflowTimeline } from '../services/api';
-import { generateIdempotencyKey } from '../services/contractService';
+import { contractService, generateIdempotencyKey } from '../services/contractService';
 import { ContractAddendaTab } from './ContractAddendaTab';
 import { StatusBadge } from './StatusBadge';
 import { ContractPricingTab } from './ContractPricingTab';
@@ -82,11 +84,12 @@ interface ContractFormProps {
     files: { rawFile: File; isMainDocument: boolean }[]
   ) => Promise<void>;
   onDelete?: (contract: Contract) => Promise<string | null> | string | null;
+  onContractUpdated?: (updated: Contract) => void;
 }
 
 export const ContractForm: React.FC<ContractFormProps> = ({
   mode,
-  contract,
+  contract: contractProp,
   initialCustomerId,
   customers,
   onBack,
@@ -94,7 +97,14 @@ export const ContractForm: React.FC<ContractFormProps> = ({
   onSubmitContract,
   onUploadAttachments,
   onDelete,
+  onContractUpdated,
 }) => {
+  const [localContract, setLocalContract] = useState<Contract | null | undefined>(contractProp);
+  useEffect(() => {
+    setLocalContract(contractProp);
+  }, [contractProp]);
+  const contract = localContract ?? null;
+
   // Trạng thái cho phép chỉnh sửa: Mới tạo HOẶC đang ở Draft / RevisionRequested
   const isStatusEditable = mode === 'create' || mode === 'edit' || contract?.status === 'Draft' || contract?.status === 'RevisionRequested';
 
@@ -140,6 +150,14 @@ export const ContractForm: React.FC<ContractFormProps> = ({
   const [showDeleteConfirmModal, setShowDeleteConfirmModal] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [showExtendModal, setShowExtendModal] = useState(false);
+  const [extendNewTo, setExtendNewTo] = useState('');
+  const [extendReason, setExtendReason] = useState('');
+  const [extendError, setExtendError] = useState<string | null>(null);
+  const [showCancelContractModal, setShowCancelContractModal] = useState(false);
+  const [cancelContractReason, setCancelContractReason] = useState('');
+  const [cancelContractError, setCancelContractError] = useState<string | null>(null);
+  const [isLifecycleBusy, setIsLifecycleBusy] = useState(false);
   const [submitComment, setSubmitComment] = useState('');
   const [submitError, setSubmitError] = useState<SubmitErrorState | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -819,6 +837,220 @@ export const ContractForm: React.FC<ContractFormProps> = ({
     );
   };
 
+  const handleConfirmExtend = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!contract || isLifecycleBusy) return;
+    if (!extendNewTo || !extendReason.trim()) {
+      setExtendError('Vui lòng chọn ngày hết hạn mới và nhập lý do gia hạn.');
+      return;
+    }
+    setExtendError(null);
+    setIsLifecycleBusy(true);
+    try {
+      const updated = await contractService.extendContract(contract.id, {
+        newEffectiveTo: extendNewTo,
+        reason: extendReason.trim(),
+      });
+      const merged: Contract = { ...updated, attachments: contract.attachments };
+      setLocalContract(merged);
+      setEffectiveTo(merged.effectiveTo);
+      setShowExtendModal(false);
+      setExtendReason('');
+      onContractUpdated?.(merged);
+    } catch (error) {
+      setExtendError(error instanceof Error ? error.message : 'Không thể gia hạn hợp đồng.');
+    } finally {
+      setIsLifecycleBusy(false);
+    }
+  };
+
+  const handleConfirmCancelContract = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!contract || isLifecycleBusy) return;
+    if (!cancelContractReason.trim()) {
+      setCancelContractError('Bắt buộc nhập lý do hủy hợp đồng.');
+      return;
+    }
+    setCancelContractError(null);
+    setIsLifecycleBusy(true);
+    try {
+      const updated = await contractService.cancelContract(contract.id, cancelContractReason.trim());
+      const merged: Contract = { ...updated, attachments: contract.attachments };
+      setLocalContract(merged);
+      setShowCancelContractModal(false);
+      setCancelContractReason('');
+      onContractUpdated?.(merged);
+    } catch (error) {
+      setCancelContractError(error instanceof Error ? error.message : 'Không thể hủy hợp đồng.');
+    } finally {
+      setIsLifecycleBusy(false);
+    }
+  };
+
+  const renderExtendModal = () => {
+    if (!showExtendModal || !contract) return null;
+    return (
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="extend-contract-title"
+        className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4 animate-fadeIn"
+      >
+        <form
+          onSubmit={(e) => void handleConfirmExtend(e)}
+          className="bg-white rounded-xl max-w-md w-full p-6 shadow-2xl border border-[#E5E7EB] space-y-4"
+        >
+          <div className="flex items-center justify-between">
+            <h3 id="extend-contract-title" className="text-sm font-bold text-[#111827]">
+              Gia hạn hợp đồng — {contract.code}
+            </h3>
+            <button
+              type="button"
+              disabled={isLifecycleBusy}
+              onClick={() => setShowExtendModal(false)}
+              className="p-1 text-[#9CA3AF] hover:text-[#111827]"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          {extendError && (
+            <div role="alert" className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-700">
+              {extendError}
+            </div>
+          )}
+
+          <div className="text-xs space-y-3">
+            <p className="text-[#4B5563]">
+              Ngày hết hạn hiện tại: <strong className="text-[#111827]">{contract.effectiveTo}</strong>
+            </p>
+            <div>
+              <label htmlFor="extend-effective-to" className="block font-semibold text-[#374151] mb-1">
+                Ngày hết hạn mới <span className="text-rose-600">*</span>
+              </label>
+              <input
+                id="extend-effective-to"
+                type="date"
+                required
+                min={contract.effectiveTo}
+                value={extendNewTo}
+                onChange={(e) => setExtendNewTo(e.target.value)}
+                className="w-full h-9 px-3 rounded-lg border border-[#D1D5DB] text-xs"
+              />
+            </div>
+            <div>
+              <label htmlFor="extend-reason" className="block font-semibold text-[#374151] mb-1">
+                Lý do gia hạn <span className="text-rose-600">*</span>
+              </label>
+              <textarea
+                id="extend-reason"
+                rows={3}
+                required
+                value={extendReason}
+                onChange={(e) => setExtendReason(e.target.value)}
+                placeholder="Nhập lý do gia hạn hợp đồng..."
+                className="w-full p-2.5 rounded-lg border border-[#D1D5DB] text-xs"
+              />
+            </div>
+          </div>
+
+          <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#E5E7EB]">
+            <button
+              type="button"
+              disabled={isLifecycleBusy}
+              onClick={() => setShowExtendModal(false)}
+              className="px-4 py-2 text-xs font-semibold text-[#4B5563] border border-[#D1D5DB] rounded-lg hover:bg-[#F9FAFB]"
+            >
+              Đóng
+            </button>
+            <button
+              type="submit"
+              disabled={isLifecycleBusy || !extendNewTo || !extendReason.trim()}
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#2563EB] hover:bg-blue-700 disabled:opacity-50 rounded-lg"
+            >
+              {isLifecycleBusy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+              <span>Xác nhận gia hạn</span>
+            </button>
+          </div>
+        </form>
+      </div>
+    );
+  };
+
+  const renderCancelContractModal = () => {
+    if (!showCancelContractModal || !contract) return null;
+    return (
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="cancel-contract-title"
+        className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4 animate-fadeIn"
+      >
+        <form
+          onSubmit={(e) => void handleConfirmCancelContract(e)}
+          className="bg-white rounded-xl max-w-md w-full p-6 shadow-2xl border border-[#E5E7EB] space-y-4"
+        >
+          <div className="flex items-center justify-between">
+            <h3 id="cancel-contract-title" className="text-sm font-bold text-[#111827]">
+              Hủy hợp đồng — {contract.code}
+            </h3>
+            <button
+              type="button"
+              disabled={isLifecycleBusy}
+              onClick={() => setShowCancelContractModal(false)}
+              className="p-1 text-[#9CA3AF] hover:text-[#111827]"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          {cancelContractError && (
+            <div role="alert" className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-700">
+              {cancelContractError}
+            </div>
+          )}
+
+          <div className="text-xs space-y-2">
+            <p className="text-[#4B5563]">
+              Hợp đồng sẽ chuyển sang trạng thái <strong>Đã hủy (Cancelled)</strong> và khóa mọi thao tác chỉnh sửa / tạo mới kỳ hoặc bảng thanh toán.
+            </p>
+            <label htmlFor="cancel-contract-reason" className="block font-semibold text-[#374151]">
+              Lý do hủy hợp đồng <span className="text-rose-600">*</span>
+            </label>
+            <textarea
+              id="cancel-contract-reason"
+              rows={3}
+              required
+              value={cancelContractReason}
+              onChange={(e) => setCancelContractReason(e.target.value)}
+              placeholder="Nhập lý do hủy hợp đồng..."
+              className="w-full p-2.5 rounded-lg border border-[#D1D5DB] text-xs"
+            />
+          </div>
+
+          <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#E5E7EB]">
+            <button
+              type="button"
+              disabled={isLifecycleBusy}
+              onClick={() => setShowCancelContractModal(false)}
+              className="px-4 py-2 text-xs font-semibold text-[#4B5563] border border-[#D1D5DB] rounded-lg hover:bg-[#F9FAFB]"
+            >
+              Đóng
+            </button>
+            <button
+              type="submit"
+              disabled={isLifecycleBusy || !cancelContractReason.trim()}
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-700 disabled:opacity-50 rounded-lg"
+            >
+              {isLifecycleBusy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+              <span>Xác nhận hủy hợp đồng</span>
+            </button>
+          </div>
+        </form>
+      </div>
+    );
+  };
+
   // =========================================================================
   // VIEW MODE: CHI TIẾT HỢP ĐỒNG (khi mode === 'detail' và isEditing === false)
   // =========================================================================
@@ -826,6 +1058,12 @@ export const ContractForm: React.FC<ContractFormProps> = ({
     const isDraft = contract.status === 'Draft';
     const isRevision = contract.status === 'RevisionRequested';
     const isApproved = contract.status === 'Approved' || contract.status === 'Active';
+    const canExtend = contract.status === 'Approved' || contract.status === 'Active' || contract.status === 'Expired';
+    const canCancelContract =
+      contract.status === 'Draft' ||
+      contract.status === 'RevisionRequested' ||
+      contract.status === 'Approved' ||
+      contract.status === 'Active';
 
     const activeTimelineStep = timeline?.inProgressSteps?.[0];
     const lastCompletedStep = timeline?.completedSteps?.[timeline.completedSteps.length - 1];
@@ -927,7 +1165,7 @@ export const ContractForm: React.FC<ContractFormProps> = ({
                 <>
                   <button
                     type="button"
-                    onClick={() => alert('Khởi tạo phụ lục hợp đồng mới liên kết với ' + contract.code)}
+                    onClick={() => setDetailTab('annexes')}
                     className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#2563EB] hover:bg-blue-700 text-xs font-semibold text-white shadow-sm transition-all"
                   >
                     <FilePlus2 className="w-3.5 h-3.5" />
@@ -943,9 +1181,43 @@ export const ContractForm: React.FC<ContractFormProps> = ({
                   </button>
                 </>
               )}
+
+              {canExtend && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setExtendNewTo('');
+                    setExtendReason('');
+                    setExtendError(null);
+                    setShowExtendModal(true);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-blue-200 bg-blue-50 text-xs font-semibold text-[#1E40AF] hover:bg-blue-100 transition-colors"
+                >
+                  <CalendarPlus className="w-3.5 h-3.5" />
+                  <span>Gia hạn</span>
+                </button>
+              )}
+
+              {canCancelContract && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCancelContractReason('');
+                    setCancelContractError(null);
+                    setShowCancelContractModal(true);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-rose-200 bg-white text-xs font-semibold text-rose-700 hover:bg-rose-50 transition-colors"
+                >
+                  <Ban className="w-3.5 h-3.5" />
+                  <span>Hủy hợp đồng</span>
+                </button>
+              )}
             </div>
           </div>
         </div>
+
+        {renderExtendModal()}
+        {renderCancelContractModal()}
 
         {(isDraft || isRevision) &&
           renderSubmitErrorBanner({
@@ -1059,6 +1331,44 @@ export const ContractForm: React.FC<ContractFormProps> = ({
             {/* Tab 1: Thông tin chung */}
             {detailTab === 'info' && (
               <div className="space-y-6">
+                {contract.status === 'Expired' && (
+                  <div className="rounded-lg border border-amber-200 bg-amber-50 p-3.5 text-xs text-amber-900 flex items-center justify-between gap-2">
+                    <div>
+                      <strong>Hợp đồng đã hết hiệu lực</strong> theo ngày kết thúc{' '}
+                      <span className="font-mono font-semibold">{contract.effectiveTo}</span>. Bạn có thể bấm{' '}
+                      <strong>Gia hạn</strong> để tiếp tục sử dụng hợp đồng.
+                    </div>
+                  </div>
+                )}
+
+                {contract.status === 'Cancelled' && (
+                  <div className="rounded-lg border border-rose-200 bg-rose-50 p-3.5 text-xs text-rose-900 space-y-1">
+                    <p className="font-bold">Hợp đồng đã bị hủy</p>
+                    <p>
+                      Lý do: <strong>{contract.cancelledReason || 'Không có ghi chú'}</strong>
+                      {contract.cancelledAt && (
+                        <span className="ml-2 text-rose-700">
+                          • Thời điểm: {new Date(contract.cancelledAt).toLocaleString('vi-VN')}
+                        </span>
+                      )}
+                    </p>
+                  </div>
+                )}
+
+                {(contract.extendedReason || contract.extendedAt) && (
+                  <div className="rounded-lg border border-blue-200 bg-blue-50/70 p-3.5 text-xs text-blue-900 space-y-1">
+                    <p className="font-bold">Thông tin gia hạn hợp đồng</p>
+                    <p>
+                      Lý do: <strong>{contract.extendedReason || 'Gia hạn thời hạn'}</strong>
+                      {contract.extendedAt && (
+                        <span className="ml-2 text-blue-700">
+                          • Cập nhật lúc: {new Date(contract.extendedAt).toLocaleString('vi-VN')}
+                        </span>
+                      )}
+                    </p>
+                  </div>
+                )}
+
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-8 text-xs">
                   {/* Cột trái: Đối tác & Thời hạn */}
                   <div className="space-y-5">

@@ -47,4 +47,24 @@ public interface IContractService
         string? idempotencyKey = null,
         CancellationToken ct = default,
         bool enforceOwnership = false);
+
+    /// <summary>
+    /// Gia hạn thời hạn hiệu lực hợp đồng (TASK-105).
+    /// </summary>
+    Task<ContractDto> ExtendAsync(
+        Guid id,
+        ExtendContractRequest request,
+        Guid? actorUserId = null,
+        CancellationToken ct = default,
+        bool enforceOwnership = false);
+
+    /// <summary>
+    /// Hủy hợp đồng với lý do bắt buộc (TASK-105 - CTR-06).
+    /// </summary>
+    Task<ContractDto> CancelAsync(
+        Guid id,
+        CancelContractRequest request,
+        Guid? actorUserId = null,
+        CancellationToken ct = default,
+        bool enforceOwnership = false);
 }

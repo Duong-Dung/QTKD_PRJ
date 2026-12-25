@@ -28,6 +28,7 @@ public class ContractService : IContractService
     private readonly IDomainEventPublisher _eventPublisher;
     private readonly IUserDirectoryLookup? _userDirectoryLookup;
     private readonly IdentityDbContext? _identityDb;
+    private readonly TimeProvider _timeProvider;
 
     public ContractService(
         ContractsDbContext dbContext,
@@ -38,7 +39,8 @@ public class ContractService : IContractService
         IWorkflowSubmissionClient? workflowSubmissionClient = null,
         IDomainEventPublisher? eventPublisher = null,
         IUserDirectoryLookup? userDirectoryLookup = null,
-        IdentityDbContext? identityDb = null)
+        IdentityDbContext? identityDb = null,
+        TimeProvider? timeProvider = null)
     {
         _dbContext = dbContext;
         _customerService = customerService;
@@ -49,6 +51,7 @@ public class ContractService : IContractService
         _eventPublisher = eventPublisher ?? NoOpDomainEventPublisher.Instance;
         _userDirectoryLookup = userDirectoryLookup;
         _identityDb = identityDb;
+        _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
     public async Task<ContractDto> CreateDraftAsync(CreateContractRequest request, CancellationToken ct = default)
@@ -422,6 +425,148 @@ public class ContractService : IContractService
         };
     }
 
+    public async Task<ContractDto> ExtendAsync(
+        Guid id,
+        ExtendContractRequest request,
+        Guid? actorUserId = null,
+        CancellationToken ct = default,
+        bool enforceOwnership = false)
+    {
+        if (request == null)
+        {
+            throw new ValidationAppException(nameof(request), "Dữ liệu gia hạn hợp đồng không được để trống.");
+        }
+
+        var reason = request.Reason?.Trim() ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(reason))
+        {
+            throw new ValidationAppException(nameof(request.Reason), "Bắt buộc nhập lý do gia hạn hợp đồng.");
+        }
+
+        if (reason.Length > 500)
+        {
+            throw new ValidationAppException(nameof(request.Reason), "Lý do gia hạn không được vượt quá 500 ký tự.");
+        }
+
+        var contract = await _dbContext.Contracts
+            .FirstOrDefaultAsync(c => c.Id == id, ct)
+            ?? throw new NotFoundException("Hợp đồng", id);
+
+        EnsureActorCanAccess(contract, actorUserId, enforceOwnership);
+        ContractStateMachine.EnsureCanExtend(contract.Status);
+
+        if (request.NewEffectiveTo <= contract.EffectiveTo)
+        {
+            throw new ValidationAppException(
+                nameof(request.NewEffectiveTo),
+                $"Ngày kết thúc mới ({request.NewEffectiveTo:yyyy-MM-dd}) phải lớn hơn ngày kết thúc hiện tại ({contract.EffectiveTo:yyyy-MM-dd}).");
+        }
+
+        var previousStatus = contract.Status;
+        var now = _timeProvider.GetUtcNow();
+        var businessToday = DateOnly.FromDateTime(now.ToOffset(TimeSpan.FromHours(7)).DateTime);
+
+        contract.EffectiveTo = request.NewEffectiveTo;
+        contract.ExtendedReason = reason;
+        contract.ExtendedAt = now;
+        contract.UpdatedAt = now;
+        contract.UpdatedBy = actorUserId == Guid.Empty ? null : actorUserId;
+
+        if (contract.Status == ContractStatus.Expired && request.NewEffectiveTo >= businessToday)
+        {
+            ContractStateMachine.Transition(contract, ContractStatus.Active);
+        }
+
+        try
+        {
+            await _dbContext.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            throw new ConflictException("Hợp đồng đã được cập nhật bởi phiên khác. Vui lòng tải lại và thử lại.");
+        }
+
+        if (previousStatus != contract.Status)
+        {
+            await _eventPublisher.PublishAsync(
+                new ContractStatusChangedEvent(
+                    contract.Id,
+                    contract.Code,
+                    previousStatus.ToString(),
+                    contract.Status.ToString(),
+                    actorUserId == Guid.Empty ? null : actorUserId,
+                    reason,
+                    now),
+                ct);
+        }
+
+        var customer = await TryGetCustomerAsync(contract.CustomerId, ct);
+        return MapToDto(contract, customer);
+    }
+
+    public async Task<ContractDto> CancelAsync(
+        Guid id,
+        CancelContractRequest request,
+        Guid? actorUserId = null,
+        CancellationToken ct = default,
+        bool enforceOwnership = false)
+    {
+        if (request == null)
+        {
+            throw new ValidationAppException(nameof(request), "Dữ liệu hủy hợp đồng không được để trống.");
+        }
+
+        var reason = request.Reason?.Trim() ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(reason))
+        {
+            throw new ValidationAppException(nameof(request.Reason), "Bắt buộc nhập lý do hủy hợp đồng (CTR-06).");
+        }
+
+        if (reason.Length > 500)
+        {
+            throw new ValidationAppException(nameof(request.Reason), "Lý do hủy hợp đồng không được vượt quá 500 ký tự.");
+        }
+
+        var contract = await _dbContext.Contracts
+            .FirstOrDefaultAsync(c => c.Id == id, ct)
+            ?? throw new NotFoundException("Hợp đồng", id);
+
+        EnsureActorCanAccess(contract, actorUserId, enforceOwnership);
+        ContractStateMachine.EnsureCanCancel(contract.Status);
+
+        var previousStatus = contract.Status;
+        var now = _timeProvider.GetUtcNow();
+
+        ContractStateMachine.Transition(contract, ContractStatus.Cancelled);
+        contract.CancelledReason = reason;
+        contract.CancelledAt = now;
+        contract.UpdatedAt = now;
+        contract.UpdatedBy = actorUserId == Guid.Empty ? null : actorUserId;
+
+        try
+        {
+            await _dbContext.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            throw new ConflictException("Hợp đồng đã được cập nhật bởi phiên khác. Vui lòng tải lại và thử lại.");
+        }
+
+        await _eventPublisher.PublishAsync(
+            new ContractStatusChangedEvent(
+                contract.Id,
+                contract.Code,
+                previousStatus.ToString(),
+                contract.Status.ToString(),
+                actorUserId == Guid.Empty ? null : actorUserId,
+                reason,
+                now),
+            ct);
+
+        var customer = await TryGetCustomerAsync(contract.CustomerId, ct);
+        return MapToDto(contract, customer);
+    }
+
     private static void EnsureActorCanAccess(Contract contract, Guid? actorUserId, bool enforceOwnership)
     {
         if (!enforceOwnership)
@@ -564,6 +709,8 @@ public class ContractService : IContractService
             RevisionOfContractId = c.RevisionOfContractId,
             CancelledReason = c.CancelledReason,
             CancelledAt = c.CancelledAt,
+            ExtendedReason = c.ExtendedReason,
+            ExtendedAt = c.ExtendedAt,
             CreatedAt = c.CreatedAt,
             UpdatedAt = c.UpdatedAt,
             CreatedBy = c.CreatedBy,

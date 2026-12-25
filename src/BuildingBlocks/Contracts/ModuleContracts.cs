@@ -118,3 +118,22 @@ public interface IWorkflowEntityStatusSyncHandler
     string EntityType { get; }
     Task SyncOutcomeAsync(Guid entityId, string outcome, Guid actorUserId, string? reason, CancellationToken ct = default);
 }
+
+public sealed record AddendumPriceItemChange(
+    string ServiceCode,
+    string? Unit,
+    decimal NewUnitPrice);
+
+/// <summary>
+/// Áp dụng thay đổi đơn giá từ Phụ lục hợp đồng (AddendumChangeType.PriceChange) sang module Pricing (TASK-107).
+/// </summary>
+public interface IPricingAddendumApplier
+{
+    Task ApplyAddendumPriceChangesAsync(
+        Guid contractId,
+        string addendumCode,
+        DateOnly effectiveFrom,
+        DateOnly contractEffectiveTo,
+        IReadOnlyList<AddendumPriceItemChange> priceChanges,
+        CancellationToken ct = default);
+}

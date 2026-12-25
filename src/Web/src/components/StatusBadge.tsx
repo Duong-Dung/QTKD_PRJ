@@ -166,14 +166,23 @@ export const StatusBadge: React.FC<StatusBadgeProps> = ({
       );
 
     case 'cancelled':
-    case 'expired':
-    case 'hết hiệu lực':
     case 'đã hủy':
       return (
         <span
-          className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded text-xs font-semibold bg-slate-100 text-slate-500 border border-slate-200 line-through ${className}`}
+          className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded text-xs font-semibold bg-rose-50 text-rose-700 border border-rose-200 line-through ${className}`}
         >
-          {showIcon && <Ban className="w-3.5 h-3.5 text-slate-400" />}
+          {showIcon && <Ban className="w-3.5 h-3.5 text-rose-500" />}
+          <span>Đã hủy</span>
+        </span>
+      );
+
+    case 'expired':
+    case 'hết hiệu lực':
+      return (
+        <span
+          className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded text-xs font-semibold bg-amber-50 text-amber-800 border border-amber-300 ${className}`}
+        >
+          {showIcon && <Clock className="w-3.5 h-3.5 text-amber-600" />}
           <span>Hết hiệu lực</span>
         </span>
       );

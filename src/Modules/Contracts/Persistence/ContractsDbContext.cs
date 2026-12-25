@@ -13,6 +13,7 @@ public class ContractsDbContext : ModuleDbContext
     public DbSet<Contract> Contracts => Set<Contract>();
     public DbSet<ContractAttachment> ContractAttachments => Set<ContractAttachment>();
     public DbSet<ContractAddendum> ContractAddenda => Set<ContractAddendum>();
+    public DbSet<ContractAddendumPriceItem> ContractAddendumPriceItems => Set<ContractAddendumPriceItem>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

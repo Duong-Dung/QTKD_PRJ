@@ -404,6 +404,14 @@ export default function ContractsPage() {
           onSubmitContract={handleSubmitContract}
           onUploadAttachments={handleUploadAttachmentsInDetail}
           onDelete={handleDeleteContract}
+          onContractUpdated={(updated) => {
+            setSelectedContract(updated);
+            setContracts((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+            setToastMessage({
+              title: 'Cập nhật hợp đồng thành công',
+              desc: `Hợp đồng ${updated.code} hiện đang ở trạng thái ${updated.status}.`,
+            });
+          }}
         />
       )}
     </div>

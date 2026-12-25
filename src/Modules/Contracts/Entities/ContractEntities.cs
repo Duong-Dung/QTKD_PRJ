@@ -41,6 +41,8 @@ public class Contract : AuditableEntity
     public Guid? RevisionOfContractId { get; set; }
     public string? CancelledReason { get; set; }
     public DateTimeOffset? CancelledAt { get; set; }
+    public string? ExtendedReason { get; set; }
+    public DateTimeOffset? ExtendedAt { get; set; }
 
     public Contract? RevisionOfContract { get; set; }
     public ICollection<Contract> Revisions { get; set; } = new List<Contract>();
@@ -74,7 +76,21 @@ public class ContractAddendum : AuditableEntity
     public DateOnly? NewEffectiveTo { get; set; }
     public string? NewPaymentTerms { get; set; }
     public ContractStatus Status { get; set; } = ContractStatus.Draft;
+    public bool IsApplied { get; set; }
+    public DateTimeOffset? AppliedAt { get; set; }
 
     public Contract? Contract { get; set; }
     public ICollection<ContractAttachment> Attachments { get; set; } = new List<ContractAttachment>();
+    public ICollection<ContractAddendumPriceItem> PriceItems { get; set; } = new List<ContractAddendumPriceItem>();
+}
+
+public class ContractAddendumPriceItem : BaseEntity
+{
+    public Guid AddendumId { get; set; }
+    public string ServiceCode { get; set; } = string.Empty;
+    public string ServiceName { get; set; } = string.Empty;
+    public string Unit { get; set; } = string.Empty;
+    public decimal NewUnitPrice { get; set; }
+
+    public ContractAddendum? Addendum { get; set; }
 }

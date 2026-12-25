@@ -8,6 +8,7 @@ import type {
   ContractAddendum,
   ContractStatus,
   CreateAddendumPayload,
+  EffectiveContractTermsDto,
 } from '../types/contract';
 
 export interface BackendContractDto {
@@ -33,6 +34,8 @@ export interface BackendContractDto {
   revisionOfContractId?: string;
   cancelledReason?: string;
   cancelledAt?: string;
+  extendedReason?: string;
+  extendedAt?: string;
   createdAt: string;
   updatedAt?: string;
 }
@@ -164,6 +167,8 @@ export function mapBackendDtoToContract(dto: BackendContractDto, attachments: At
     paymentOwnerUsername: dto.paymentOwnerUsername ?? null,
     cancelledReason: dto.cancelledReason,
     cancelledAt: dto.cancelledAt,
+    extendedReason: dto.extendedReason,
+    extendedAt: dto.extendedAt,
     attachments,
     createdAt: dto.createdAt,
     updatedAt: dto.updatedAt,
@@ -281,9 +286,42 @@ export const contractService = {
         effectiveFrom: payload.effectiveFrom,
         newEffectiveTo: payload.newEffectiveTo?.trim() || undefined,
         newPaymentTerms: payload.newPaymentTerms?.trim() || undefined,
+        priceItems: payload.priceItems && payload.priceItems.length > 0 ? payload.priceItems : undefined,
       }),
     });
     return mapBackendAddendumToModel(dto);
+  },
+
+  async extendContract(
+    contractId: string,
+    payload: { newEffectiveTo: string; reason: string }
+  ): Promise<Contract> {
+    const dto = await apiRequest<BackendContractDto>(`/api/v1/contracts/${contractId}/extend`, {
+      method: 'POST',
+      body: JSON.stringify({
+        newEffectiveTo: payload.newEffectiveTo,
+        reason: payload.reason.trim(),
+      }),
+    });
+    return mapBackendDtoToContract(dto);
+  },
+
+  async cancelContract(contractId: string, reason: string): Promise<Contract> {
+    const dto = await apiRequest<BackendContractDto>(`/api/v1/contracts/${contractId}/cancel`, {
+      method: 'POST',
+      body: JSON.stringify({ reason: reason.trim() }),
+    });
+    return mapBackendDtoToContract(dto);
+  },
+
+  async getEffectiveTerms(contractId: string): Promise<EffectiveContractTermsDto> {
+    const dto = await apiRequest<
+      Omit<EffectiveContractTermsDto, 'appliedAddenda'> & { appliedAddenda: BackendAddendumDto[] }
+    >(`/api/v1/contracts/${contractId}/effective-terms`);
+    return {
+      ...dto,
+      appliedAddenda: (dto.appliedAddenda || []).map(mapBackendAddendumToModel),
+    };
   },
 
   async submitAddendum(
@@ -332,6 +370,15 @@ interface BackendAddendumDto {
   newPaymentTerms?: string;
   status: number | string;
   statusName?: string;
+  isApplied?: boolean;
+  appliedAt?: string;
+  priceItems?: {
+    id?: string;
+    serviceCode: string;
+    serviceName: string;
+    unit: string;
+    newUnitPrice: number;
+  }[];
   createdAt: string;
   updatedAt?: string;
 }
@@ -373,6 +420,9 @@ function mapBackendAddendumToModel(dto: BackendAddendumDto): ContractAddendum {
     newEffectiveTo: dto.newEffectiveTo,
     newPaymentTerms: dto.newPaymentTerms,
     status: parseContractStatus(dto.status, dto.statusName),
+    isApplied: dto.isApplied,
+    appliedAt: dto.appliedAt,
+    priceItems: dto.priceItems || [],
     createdAt: dto.createdAt,
     updatedAt: dto.updatedAt,
   };

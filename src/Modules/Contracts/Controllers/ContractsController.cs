@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Qtkd.BuildingBlocks.Common;
 using Qtkd.BuildingBlocks.Exceptions;
+using Qtkd.BuildingBlocks.Scheduling;
 using Qtkd.Modules.Contracts.DTOs;
 using Qtkd.Modules.Contracts.Services;
 
@@ -17,11 +18,16 @@ public class ContractsController : ControllerBase
 {
     private readonly IContractService _contractService;
     private readonly IAddendumService _addendumService;
+    private readonly IEnumerable<IDailyStatusTransitionHandler> _transitionHandlers;
 
-    public ContractsController(IContractService contractService, IAddendumService addendumService)
+    public ContractsController(
+        IContractService contractService,
+        IAddendumService addendumService,
+        IEnumerable<IDailyStatusTransitionHandler>? transitionHandlers = null)
     {
         _contractService = contractService;
         _addendumService = addendumService;
+        _transitionHandlers = transitionHandlers ?? [];
     }
 
     /// <summary>
@@ -126,6 +132,61 @@ public class ContractsController : ControllerBase
         var result = await _contractService.SubmitAsync(
             id, request, actorId, idempotencyKey, ct, ShouldEnforceOwnership());
         return Ok(result);
+    }
+
+    /// <summary>
+    /// TASK-105: Gia hạn hợp đồng (Approved, Active hoặc Expired).
+    /// </summary>
+    [HttpPost("{id:guid}/extend")]
+    [ProducesResponseType(typeof(ContractDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> Extend(
+        [FromRoute] Guid id,
+        [FromBody] ExtendContractRequest request,
+        CancellationToken ct)
+    {
+        var actorId = TryGetCurrentUserId();
+        var updated = await _contractService.ExtendAsync(id, request, actorId, ct, ShouldEnforceOwnership());
+        return Ok(updated);
+    }
+
+    /// <summary>
+    /// TASK-105: Hủy hợp đồng với lý do bắt buộc (CTR-06).
+    /// </summary>
+    [HttpPost("{id:guid}/cancel")]
+    [ProducesResponseType(typeof(ContractDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> Cancel(
+        [FromRoute] Guid id,
+        [FromBody] CancelContractRequest request,
+        CancellationToken ct)
+    {
+        var actorId = TryGetCurrentUserId();
+        var updated = await _contractService.CancelAsync(id, request, actorId, ct, ShouldEnforceOwnership());
+        return Ok(updated);
+    }
+
+    /// <summary>
+    /// TASK-105 &amp; TASK-107: Kích hoạt thủ công job chuyển trạng thái hợp đồng và áp dụng phụ lục theo ngày.
+    /// </summary>
+    [HttpPost("jobs/run-daily-transitions")]
+    public async Task<IActionResult> RunDailyTransitions([FromQuery] DateOnly? effectiveDate = null, CancellationToken ct = default)
+    {
+        var handler = _transitionHandlers.FirstOrDefault(h => h.JobName == "ContractAndAddendumDailyStatusTransition");
+        if (handler is null)
+        {
+            return Ok(new { UpdatedCount = 0 });
+        }
+
+        var date = effectiveDate ?? DateOnly.FromDateTime(DateTime.UtcNow.AddHours(7));
+        var updated = await handler.ExecuteAsync(date, ct);
+        return Ok(new { EffectiveDate = date, UpdatedCount = updated });
     }
 
     /// <summary>

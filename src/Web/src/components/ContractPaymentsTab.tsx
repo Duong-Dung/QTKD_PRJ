@@ -4,6 +4,8 @@ import {
   CheckCircle2,
   ClipboardCheck,
   Clock,
+  FileDiff,
+  Link2,
   Lock,
   Plus,
   Send,
@@ -14,7 +16,7 @@ import { paymentService } from '../services/paymentService';
 import { productionService } from '../services/productionService';
 import { ApiError } from '../services/api';
 import type { BillingPeriodDto } from '../types/production';
-import type { PaymentStatementDto } from '../types/payment';
+import type { CreatePaymentLineRequest, PaymentStatementDto } from '../types/payment';
 import type { WorkflowTimelineDto } from '../types/workflow';
 import { StatusBadge } from './StatusBadge';
 import { WorkflowApprovalStepper } from './WorkflowApprovalStepper';
@@ -66,6 +68,12 @@ export const ContractPaymentsTab: React.FC<ContractPaymentsTabProps> = ({
   const [cancelTarget, setCancelTarget] = useState<PaymentStatementDto | null>(null);
   const [cancelReason, setCancelReason] = useState('');
   const [cancelError, setCancelError] = useState<string | null>(null);
+
+  // Adjustment modal (TASK-109 - PAY-05)
+  const [adjustTarget, setAdjustTarget] = useState<PaymentStatementDto | null>(null);
+  const [adjustReason, setAdjustReason] = useState('');
+  const [adjustLines, setAdjustLines] = useState<CreatePaymentLineRequest[]>([]);
+  const [adjustError, setAdjustError] = useState<string | null>(null);
 
   const [isBusy, setIsBusy] = useState(false);
 
@@ -232,14 +240,67 @@ export const ContractPaymentsTab: React.FC<ContractPaymentsTabProps> = ({
     }
   };
 
+  const handleOpenAdjustmentModal = (stmt: PaymentStatementDto) => {
+    setAdjustTarget(stmt);
+    setAdjustReason('');
+    setAdjustLines(
+      stmt.lines.map((l) => ({
+        serviceCode: l.serviceCode,
+        serviceName: l.serviceName,
+        unit: l.unit,
+        unitPrice: l.unitPrice,
+        quantity: l.quantity,
+      })),
+    );
+    setAdjustError(null);
+  };
+
+  const handleCreateAdjustment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!adjustTarget) return;
+    setAdjustError(null);
+    setIsBusy(true);
+    try {
+      const created = await paymentService.createAdjustment(adjustTarget.id, {
+        reason: adjustReason,
+        lines: adjustLines,
+      });
+      setAdjustTarget(null);
+      setAdjustReason('');
+      onNotify?.(
+        'Tạo hồ sơ điều chỉnh thành công',
+        `Đã tạo ${created.statementNumber} điều chỉnh cho bảng gốc ${adjustTarget.statementNumber}.`,
+      );
+      setSelectedStatement(created);
+      await loadAll();
+    } catch (err) {
+      const msg = err instanceof ApiError || err instanceof Error ? err.message : 'Không thể tạo hồ sơ điều chỉnh.';
+      setAdjustError(msg);
+    } finally {
+      setIsBusy(false);
+    }
+  };
+
   const formatMoney = (val: number) => `${new Intl.NumberFormat('vi-VN').format(val)} đ`;
 
   const isLocked = selectedStatement ? LOCKED_AFTER_SUBMIT_STATUSES.has(selectedStatement.statusName) : false;
   const canCancel = selectedStatement ? CANCELLABLE_STATUSES.has(selectedStatement.statusName) : false;
   const canReconcile =
     selectedStatement !== null &&
+    !selectedStatement.isAdjustment &&
     (selectedStatement.statusName === 'Calculated' || selectedStatement.statusName === 'Draft');
-  const canSubmit = selectedStatement?.statusName === 'Reconciled';
+  const canSubmit =
+    selectedStatement !== null &&
+    (selectedStatement.statusName === 'Reconciled' ||
+      (Boolean(selectedStatement.isAdjustment) &&
+        (selectedStatement.statusName === 'Calculated' ||
+          selectedStatement.statusName === 'Draft' ||
+          selectedStatement.statusName === 'RevisionRequested')));
+  const canCreateAdjustment =
+    selectedStatement !== null &&
+    (selectedStatement.statusName === 'Approved' ||
+      selectedStatement.statusName === 'Signed' ||
+      selectedStatement.statusName === 'Issued');
 
   return (
     <div className="space-y-5">
@@ -311,9 +372,16 @@ export const ContractPaymentsTab: React.FC<ContractPaymentsTabProps> = ({
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono text-xs font-bold text-[#1E3A8A]">
-                      {stmt.statementNumber}
-                    </span>
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span className="font-mono text-xs font-bold text-[#1E3A8A] truncate">
+                        {stmt.statementNumber}
+                      </span>
+                      {stmt.isAdjustment && (
+                        <span className="px-1.5 py-0.5 rounded bg-purple-50 border border-purple-200 text-[10px] font-bold text-purple-800 shrink-0">
+                          Hồ sơ điều chỉnh
+                        </span>
+                      )}
+                    </div>
                     <StatusBadge status={stmt.statusName} />
                   </div>
                   <p className="text-[11px] text-[#4B5563] mt-1">
@@ -333,19 +401,36 @@ export const ContractPaymentsTab: React.FC<ContractPaymentsTabProps> = ({
             <div className="lg:col-span-7 border border-[#E5E7EB] rounded-xl bg-white p-5 space-y-4 shadow-sm">
               <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#E5E7EB] pb-4">
                 <div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 flex-wrap">
                     <h4 className="font-mono text-sm font-bold text-[#1E3A8A]">
                       {selectedStatement.statementNumber}
                     </h4>
                     <StatusBadge status={selectedStatement.statusName} />
+                    {selectedStatement.isAdjustment && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-purple-50 border border-purple-200 text-[11px] font-bold text-purple-800">
+                        <FileDiff className="w-3 h-3" />
+                        <span>Hồ sơ điều chỉnh</span>
+                      </span>
+                    )}
                   </div>
                   <p className="text-xs text-[#4B5563] mt-1">
                     Kỳ thanh toán: <strong>{selectedStatement.periodName}</strong>
                   </p>
                 </div>
 
-                {/* Actions (TASK-92 & TASK-93) */}
+                {/* Actions (TASK-92, TASK-93, TASK-109) */}
                 <div className="flex flex-wrap items-center gap-2">
+                  {canCreateAdjustment && (
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => handleOpenAdjustmentModal(selectedStatement)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-700 text-white text-xs font-semibold"
+                    >
+                      <FileDiff className="w-3.5 h-3.5" />
+                      <span>Tạo điều chỉnh</span>
+                    </button>
+                  )}
                   {canReconcile && !isLocked && (
                     <button
                       type="button"
@@ -402,6 +487,36 @@ export const ContractPaymentsTab: React.FC<ContractPaymentsTabProps> = ({
                   <span>
                     Bảng thanh toán đã ở trạng thái <strong>{selectedStatement.statusName}</strong> — mọi thao tác sửa, đối soát và hủy trực tiếp đã được khóa.
                   </span>
+                </div>
+              )}
+
+              {selectedStatement.isAdjustment && (
+                <div className="p-3 rounded-lg bg-purple-50 border border-purple-200 text-xs text-purple-950 space-y-1">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-bold flex items-center gap-1.5">
+                      <Link2 className="w-3.5 h-3.5 text-purple-700" />
+                      <span>Hồ sơ điều chỉnh thanh toán (PAY-05)</span>
+                    </span>
+                    {selectedStatement.originalStatementId && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const orig = statements.find(
+                            (s) => s.id === selectedStatement.originalStatementId,
+                          );
+                          if (orig) {
+                            void handleSelectStatement(orig);
+                          }
+                        }}
+                        className="font-mono text-[11px] font-bold text-purple-800 underline hover:text-purple-950"
+                      >
+                        Bảng gốc: {selectedStatement.originalStatementNumber || selectedStatement.originalStatementId}
+                      </button>
+                    )}
+                  </div>
+                  {selectedStatement.adjustmentReason && (
+                    <p>Lý do điều chỉnh: {selectedStatement.adjustmentReason}</p>
+                  )}
                 </div>
               )}
 
@@ -745,6 +860,126 @@ export const ContractPaymentsTab: React.FC<ContractPaymentsTabProps> = ({
               >
                 <Ban className="w-3.5 h-3.5" />
                 <span>Xác nhận hủy</span>
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Modal Tạo hồ sơ điều chỉnh bảng thanh toán (TASK-109 - PAY-05) */}
+      {adjustTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-sm p-4">
+          <form
+            onSubmit={(e) => void handleCreateAdjustment(e)}
+            className="bg-white rounded-xl max-w-2xl w-full p-6 shadow-2xl border border-[#E5E7EB] space-y-4 max-h-[90vh] overflow-y-auto"
+          >
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-sm font-bold text-[#111827]">
+                  Tạo hồ sơ điều chỉnh — Bảng gốc {adjustTarget.statementNumber}
+                </h3>
+                <p className="text-[11px] text-[#4B5563]">
+                  Bảng thanh toán gốc sẽ giữ nguyên bất biến; hồ sơ điều chỉnh mới sẽ đi qua luồng phê duyệt.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAdjustTarget(null)}
+                className="p-1 text-[#9CA3AF] hover:text-[#111827]"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {adjustError && (
+              <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-700">
+                {adjustError}
+              </div>
+            )}
+
+            <div className="text-xs">
+              <label className="block font-semibold text-[#4B5563] mb-1">
+                Lý do điều chỉnh <span className="text-[#DC2626]">*</span>
+              </label>
+              <textarea
+                rows={2}
+                required
+                value={adjustReason}
+                onChange={(e) => setAdjustReason(e.target.value)}
+                placeholder="Nhập lý do điều chỉnh số liệu thanh toán (VD: Điều chỉnh sản lượng thực tế sau đối soát)..."
+                className="w-full p-2.5 border border-[#E5E7EB] rounded-lg"
+              />
+            </div>
+
+            <div className="overflow-x-auto border border-[#E5E7EB] rounded-lg">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead className="bg-[#F8FAFC] text-[11px] text-[#4B5563]">
+                  <tr>
+                    <th className="py-2 px-3 border-b border-[#E5E7EB]">Dịch vụ</th>
+                    <th className="py-2 px-3 border-b border-[#E5E7EB] text-right">Đơn giá (đ)</th>
+                    <th className="py-2 px-3 border-b border-[#E5E7EB] text-right">SL điều chỉnh</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#E5E7EB]">
+                  {adjustLines.map((line, idx) => (
+                    <tr key={`${line.serviceCode}-${idx}`}>
+                      <td className="py-2 px-3">
+                        <span className="font-semibold text-[#111827]">{line.serviceName}</span>{' '}
+                        <span className="text-[#6B7280]">({line.unit})</span>
+                      </td>
+                      <td className="py-2 px-3 text-right">
+                        <input
+                          type="number"
+                          min={0}
+                          step={10}
+                          value={line.unitPrice}
+                          onChange={(e) =>
+                            setAdjustLines((prev) =>
+                              prev.map((row, i) =>
+                                i === idx ? { ...row, unitPrice: Number(e.target.value) || 0 } : row,
+                              ),
+                            )
+                          }
+                          className="w-28 px-2 py-1 border border-[#D1D5DB] rounded text-right"
+                        />
+                      </td>
+                      <td className="py-2 px-3 text-right">
+                        <input
+                          type="number"
+                          min={0}
+                          step={0.01}
+                          value={line.quantity}
+                          onChange={(e) =>
+                            setAdjustLines((prev) =>
+                              prev.map((row, i) =>
+                                i === idx ? { ...row, quantity: Number(e.target.value) || 0 } : row,
+                              ),
+                            )
+                          }
+                          className="w-24 px-2 py-1 border border-[#D1D5DB] rounded text-right"
+                        />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#E5E7EB]">
+              <button
+                type="button"
+                onClick={() => setAdjustTarget(null)}
+                className="px-3.5 py-2 text-xs font-semibold text-[#4B5563] hover:bg-[#F3F4F6] rounded-lg"
+              >
+                Đóng
+              </button>
+              <button
+                type="submit"
+                disabled={!adjustReason.trim() || isBusy}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-purple-600 hover:bg-purple-700 disabled:opacity-50 rounded-lg"
+              >
+                <FileDiff className="w-3.5 h-3.5" />
+                <span>Tạo hồ sơ điều chỉnh</span>
               </button>
             </div>
           </form>
