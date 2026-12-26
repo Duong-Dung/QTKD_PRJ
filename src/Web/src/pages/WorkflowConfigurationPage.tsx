@@ -268,7 +268,6 @@ export default function WorkflowConfigurationPage() {
         <div>
           <p className="text-xs font-semibold uppercase tracking-wider text-blue-700">Quản trị hệ thống</p>
           <h1 className="mt-1 text-2xl font-extrabold text-slate-900">Cấu hình quy trình</h1>
-          <p className="mt-1 text-sm text-slate-600">Thiết lập các bước duyệt và người xử lý theo loại hồ sơ.</p>
         </div>
         <button type="button" onClick={startCreate} className="rounded-lg bg-blue-800 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-900">+ Tạo quy trình</button>
       </header>

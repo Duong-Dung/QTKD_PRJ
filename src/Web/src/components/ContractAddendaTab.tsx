@@ -1,20 +1,22 @@
-﻿import React, { useEffect, useState } from 'react';
+﻿import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   Calendar,
   FilePlus2,
   Loader2,
+  Paperclip,
   Plus,
   Send,
   X,
 } from 'lucide-react';
 import type {
   AddendumChangeType,
+  Attachment,
   Contract,
   ContractAddendum,
 } from '../types/contract';
-import { ApiError } from '../services/api';
-import { contractService } from '../services/contractService';
+import { ApiError, downloadWorkflowAttachment } from '../services/api';
+import { contractService, mapAttachmentResponseToAttachment } from '../services/contractService';
 import { StatusBadge } from './StatusBadge';
 
 interface ContractAddendaTabProps {
@@ -87,6 +89,10 @@ export const ContractAddendaTab: React.FC<ContractAddendaTabProps> = ({
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submittingAddendumId, setSubmittingAddendumId] = useState<string | null>(null);
+  const [attachmentsByAddendum, setAttachmentsByAddendum] = useState<Record<string, Attachment[]>>({});
+  const [uploadingAddendumId, setUploadingAddendumId] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const uploadTargetIdRef = useRef<string | null>(null);
   const [formApiError, setFormApiError] = useState<ApiErrorBannerState | null>(null);
   const [actionApiError, setActionApiError] = useState<ApiErrorBannerState | null>(null);
 
@@ -99,11 +105,78 @@ export const ContractAddendaTab: React.FC<ContractAddendaTabProps> = ({
     try {
       const items = await contractService.getAddenda(contract.id);
       setAddenda(items);
+      const attachmentEntries = await Promise.all(
+        items.map(async (item) => {
+          try {
+            const files = await contractService.getAddendumAttachments(contract.id, item.id);
+            return [item.id, files] as const;
+          } catch {
+            return [item.id, []] as const;
+          }
+        }),
+      );
+      setAttachmentsByAddendum(Object.fromEntries(attachmentEntries));
     } catch (error) {
       const parsed = parseApiError(error, 'Không thể tải danh sách phụ lục hợp đồng.');
       setLoadError(parsed.message);
     } finally {
       setIsLoading(false);
+    }
+  };
+
+  const triggerAttachmentUpload = (addendumId: string) => {
+    uploadTargetIdRef.current = addendumId;
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+      fileInputRef.current.click();
+    }
+  };
+
+  const handleAttachmentFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    const targetAddendumId = uploadTargetIdRef.current;
+    e.target.value = '';
+    if (!file || !targetAddendumId) return;
+
+    setActionApiError(null);
+    setUploadingAddendumId(targetAddendumId);
+    try {
+      const existingCount = attachmentsByAddendum[targetAddendumId]?.length ?? 0;
+      const uploaded = await contractService.uploadAddendumAttachment(
+        contract.id,
+        targetAddendumId,
+        file,
+        existingCount === 0,
+      );
+      const mapped = mapAttachmentResponseToAttachment(uploaded);
+      setAttachmentsByAddendum((prev) => ({
+        ...prev,
+        [targetAddendumId]: [mapped, ...(prev[targetAddendumId] ?? [])],
+      }));
+      onNotify?.('success', `Đã đính kèm tệp "${file.name}" cho phụ lục.`);
+    } catch (error) {
+      const parsed = parseApiError(error, 'Không thể tải tệp đính kèm cho phụ lục (chỉ hỗ trợ PDF, JPEG, PNG tối đa 10 MB).');
+      setActionApiError(parsed);
+      onNotify?.('error', parsed.message);
+    } finally {
+      setUploadingAddendumId(null);
+      uploadTargetIdRef.current = null;
+    }
+  };
+
+  const handleDownloadAttachment = async (addendumId: string, file: Attachment) => {
+    try {
+      const blob = await downloadWorkflowAttachment(contract.id, file.id, addendumId);
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = file.fileName;
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (error) {
+      const parsed = parseApiError(error, 'Không thể tải xuống tệp đính kèm.');
+      setActionApiError(parsed);
+      onNotify?.('error', parsed.message);
     }
   };
 
@@ -426,6 +499,13 @@ export const ContractAddendaTab: React.FC<ContractAddendaTabProps> = ({
         </div>
       ) : (
         <div className="overflow-x-auto border border-[#E5E7EB] rounded-xl bg-white">
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".pdf,.jpg,.jpeg,.png"
+            onChange={(e) => void handleAttachmentFileSelected(e)}
+            className="hidden"
+          />
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="bg-[#F8FAFC] border-b border-[#E5E7EB] text-[11px] font-bold text-[#4B5563] uppercase tracking-wider">
@@ -433,6 +513,7 @@ export const ContractAddendaTab: React.FC<ContractAddendaTabProps> = ({
                 <th className="py-3 px-4">Loại thay đổi</th>
                 <th className="py-3 px-4">Ngày hiệu lực</th>
                 <th className="py-3 px-4">Nội dung / Điều khoản</th>
+                <th className="py-3 px-4">Tệp đính kèm</th>
                 <th className="py-3 px-4">Trạng thái</th>
                 <th className="py-3 px-4 text-right">Thao tác</th>
               </tr>
@@ -442,6 +523,7 @@ export const ContractAddendaTab: React.FC<ContractAddendaTabProps> = ({
                 const meta = CHANGE_TYPE_META[item.changeType];
                 const canSubmit =
                   item.status === 'Draft' || item.status === 'RevisionRequested';
+                const files = attachmentsByAddendum[item.id] ?? [];
 
                 return (
                   <tr key={item.id} className="hover:bg-[#F8FAFC] transition-colors">
@@ -484,24 +566,67 @@ export const ContractAddendaTab: React.FC<ContractAddendaTabProps> = ({
                         </span>
                       )}
                     </td>
+                    <td className="py-3.5 px-4 max-w-[200px]">
+                      {files.length > 0 ? (
+                        <div className="space-y-1">
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                            <Paperclip className="w-3 h-3" />
+                            {files.length} tệp
+                          </span>
+                          <div className="space-y-0.5">
+                            {files.map((file) => (
+                              <button
+                                key={file.id}
+                                type="button"
+                                onClick={() => void handleDownloadAttachment(item.id, file)}
+                                title={`Tải xuống ${file.fileName}`}
+                                className="block max-w-full truncate text-[11px] text-[#2563EB] hover:underline text-left"
+                              >
+                                {file.fileName}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">
+                          Chưa có tệp
+                        </span>
+                      )}
+                    </td>
                     <td className="py-3.5 px-4 whitespace-nowrap">
                       <StatusBadge status={item.status} />
                     </td>
                     <td className="py-3.5 px-4 text-right whitespace-nowrap">
                       {canSubmit ? (
-                        <button
-                          type="button"
-                          disabled={submittingAddendumId === item.id}
-                          onClick={() => void handleSubmitAddendum(item)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#2563EB] text-white text-[11px] font-semibold hover:bg-blue-700 disabled:opacity-60"
-                        >
-                          {submittingAddendumId === item.id ? (
-                            <Loader2 className="w-3 h-3 animate-spin" />
-                          ) : (
-                            <Send className="w-3 h-3" />
-                          )}
-                          <span>Gửi duyệt</span>
-                        </button>
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            disabled={uploadingAddendumId === item.id || submittingAddendumId === item.id}
+                            onClick={() => triggerAttachmentUpload(item.id)}
+                            title="Đính kèm bản scan phụ lục (PDF, JPEG, PNG — tối đa 10 MB)"
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#D1D5DB] bg-white text-[#374151] text-[11px] font-semibold hover:bg-[#F3F4F6] disabled:opacity-60"
+                          >
+                            {uploadingAddendumId === item.id ? (
+                              <Loader2 className="w-3 h-3 animate-spin" />
+                            ) : (
+                              <Paperclip className="w-3 h-3" />
+                            )}
+                            <span>Đính kèm</span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={submittingAddendumId === item.id || uploadingAddendumId === item.id}
+                            onClick={() => void handleSubmitAddendum(item)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#2563EB] text-white text-[11px] font-semibold hover:bg-blue-700 disabled:opacity-60"
+                          >
+                            {submittingAddendumId === item.id ? (
+                              <Loader2 className="w-3 h-3 animate-spin" />
+                            ) : (
+                              <Send className="w-3 h-3" />
+                            )}
+                            <span>Gửi duyệt</span>
+                          </button>
+                        </div>
                       ) : (
                         <span className="text-[11px] text-[#9CA3AF]">—</span>
                       )}

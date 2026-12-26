@@ -267,6 +267,32 @@ export const contractService = {
     return list.map(mapAttachmentResponseToAttachment);
   },
 
+  async uploadAddendumAttachment(
+    contractId: string,
+    addendumId: string,
+    file: File,
+    isMainDocument = true,
+  ): Promise<AttachmentResponse> {
+    const formData = new FormData();
+    formData.append('File', file);
+    formData.append('IsMainDocument', String(isMainDocument));
+
+    return apiRequest<AttachmentResponse>(
+      `/api/v1/contracts/${contractId}/addenda/${addendumId}/attachments`,
+      {
+        method: 'POST',
+        body: formData,
+      },
+    );
+  },
+
+  async getAddendumAttachments(contractId: string, addendumId: string): Promise<Attachment[]> {
+    const list = await apiRequest<AttachmentResponse[]>(
+      `/api/v1/contracts/${contractId}/addenda/${addendumId}/attachments`,
+    );
+    return list.map(mapAttachmentResponseToAttachment);
+  },
+
   async getAddenda(contractId: string): Promise<ContractAddendum[]> {
     const list = await apiRequest<BackendAddendumDto[]>(`/api/v1/contracts/${contractId}/addenda`);
     return list.map(mapBackendAddendumToModel);

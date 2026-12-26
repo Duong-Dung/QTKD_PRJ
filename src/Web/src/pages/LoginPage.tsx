@@ -87,9 +87,7 @@ export default function LoginPage() {
         </div>
         <div className="login-form-wrap">
           <div className="login-heading">
-            <span className="eyebrow">CHÀO MỪNG TRỞ LẠI</span>
             <h2>Đăng nhập</h2>
-            <p>Đăng nhập để vào hệ thống Quản trị kinh doanh ABC Logistics.</p>
           </div>
 
           {(error || initializationError) && (
@@ -144,14 +142,6 @@ export default function LoginPage() {
               {isSubmitting ? <><span className="button-spinner" /> Đang xác thực…</> : <>Đăng nhập hệ thống <Icon name="arrow" size={17} /></>}
             </button>
           </form>
-
-          <div className="login-security">
-            <Icon name="lock" size={15} />
-            <span>Kết nối bảo mật chuẩn SSL &amp; JWT Bearer Authentication</span>
-          </div>
-          <div className="login-help">
-            Cần hỗ trợ kỹ thuật? <a href="mailto:support@abclogistics.vn">support@abclogistics.vn</a>
-          </div>
         </div>
         <div className="login-panel__footer">
           <span>ABC LOGISTICS SOLUTION</span>

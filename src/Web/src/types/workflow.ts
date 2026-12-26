@@ -122,6 +122,7 @@ export interface ReviewAddendumDto {
   newPaymentTerms: string | null;
   status: string | number;
   statusName?: string;
+  createdAt?: string | null;
 }
 
 export interface WorkflowAttachmentDto {

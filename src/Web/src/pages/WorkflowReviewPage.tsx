@@ -356,24 +356,44 @@ export default function WorkflowReviewPage({ onInboxChanged }: WorkflowReviewPag
                   <Info label="Mã số doanh nghiệp" value={contract.customerTaxCode || "—"} />
                   <Info label="Giá trị" value={formatMoney(contract.contractValue, contract.currency)} />
                   <Info label="Ngày hiệu lực" value={`${formatDate(contract.effectiveFrom)} – ${formatDate(contract.effectiveTo)}`} />
-                  <Info label="Người gửi / Phụ trách" value={inboxItem?.submittedByFullName ?? contract.ownerName ?? "—"} />
-                  <Info label="Ngày gửi" value={inboxItem?.submittedAt ? formatDate(inboxItem.submittedAt) : "—"} />
+                  <Info
+                    label={entityType === "Contract" ? "Người gửi / Phụ trách" : "Phụ trách hợp đồng"}
+                    value={
+                      entityType === "Contract"
+                        ? (inboxItem?.submittedByFullName ?? contract.ownerName ?? "—")
+                        : (contract.ownerName ?? "—")
+                    }
+                  />
+                  <Info
+                    label={entityType === "Contract" ? "Ngày gửi" : "Ngày tạo hợp đồng"}
+                    value={
+                      entityType === "Contract"
+                        ? (inboxItem?.submittedAt ? formatDate(inboxItem.submittedAt) : "—")
+                        : formatDate(contract.createdAt)
+                    }
+                  />
                   <Info label="Điều khoản thanh toán" value={contract.paymentTerms ?? "—"} />
                   <Info label="Điều khoản dịch vụ" value={contract.serviceTerms ?? "—"} wide />
                 </div>
               )}
               {addendum && (
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <Info label="Mã phụ lục" value={addendum.code} />
-                  <Info label="Hợp đồng gốc" value={contract?.code ?? inboxItem?.contractCode ?? "—"} />
-                  <Info label="Khách hàng" value={contract?.customerName ?? inboxItem?.customerName ?? "—"} />
-                  <Info label="Loại điều chỉnh" value={addendum.changeTypeName ?? addendum.changeType} />
-                  <Info label="Ngày hiệu lực" value={formatDate(addendum.effectiveFrom)} />
-                  <Info label="Ngày kết thúc mới" value={formatDate(addendum.newEffectiveTo)} />
-                  <Info label="Người gửi" value={inboxItem?.submittedByFullName ?? "—"} />
-                  <Info label="Ngày gửi" value={inboxItem?.submittedAt ? formatDate(inboxItem.submittedAt) : "—"} />
-                  <Info label="Điều khoản thanh toán mới" value={addendum.newPaymentTerms ?? "—"} />
-                  <Info label="Nội dung điều chỉnh" value={addendum.description ?? "—"} wide />
+                <div className={`${contract ? "mt-5 border-t border-slate-100 pt-5" : ""}`}>
+                  {contract && (
+                    <h3 className="mb-3 text-sm font-bold text-slate-800">Thông tin phụ lục</h3>
+                  )}
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <Info label="Mã phụ lục" value={addendum.code} />
+                    <Info label="Hợp đồng gốc" value={contract?.code ?? inboxItem?.contractCode ?? "—"} />
+                    <Info label="Khách hàng" value={contract?.customerName ?? inboxItem?.customerName ?? "—"} />
+                    <Info label="Loại điều chỉnh" value={addendum.changeTypeName ?? addendum.changeType} />
+                    <Info label="Ngày hiệu lực" value={formatDate(addendum.effectiveFrom)} />
+                    <Info label="Ngày kết thúc mới" value={formatDate(addendum.newEffectiveTo)} />
+                    <Info label="Người gửi" value={inboxItem?.submittedByFullName ?? "—"} />
+                    <Info label="Ngày tạo phụ lục" value={formatDate(addendum.createdAt)} />
+                    <Info label="Ngày gửi" value={inboxItem?.submittedAt ? formatDate(inboxItem.submittedAt) : "—"} />
+                    <Info label="Điều khoản thanh toán mới" value={addendum.newPaymentTerms ?? "—"} />
+                    <Info label="Nội dung điều chỉnh" value={addendum.description ?? "—"} wide />
+                  </div>
                 </div>
               )}
               {priceList && (

@@ -478,11 +478,6 @@ export const WorkflowApprovalStepper: React.FC<WorkflowApprovalStepperProps> = (
             <ShieldCheck className="w-4 h-4 text-[#2563EB]" />
             <span>{timeline.workflowDefinitionName || 'Tiến trình phê duyệt hợp đồng'}</span>
           </h3>
-          {timeline.workflowDefinitionCode && (
-            <p className="text-xs text-[#6B7280] mt-0.5">
-              Mã quy trình: <span className="font-mono font-semibold">{timeline.workflowDefinitionCode}</span>
-            </p>
-          )}
         </div>
 
         <div className="flex items-center gap-2">
