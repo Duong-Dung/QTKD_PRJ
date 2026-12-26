@@ -52,9 +52,7 @@ export default function LoginPage() {
           </a>
           <span className="visual-tag"><span className="status-dot" /> NỀN TẢNG DOANH NGHIỆP 4.0</span>
         </div>
-
         <div className="visual-copy">
-          <span className="eyebrow eyebrow--light">VẬN HÀNH TINH GỌN · PHÊ DUYỆT ĐA CẤP</span>
           <h1>Quản trị hợp đồng &amp;<br />chuỗi cung ứng cảng biển.</h1>
           <p>Không gian quản trị tập trung toàn diện cho hoạt động kinh doanh, khách hàng, hợp đồng và dịch vụ logistics của ABC Logistics.</p>
         </div>
@@ -142,10 +140,6 @@ export default function LoginPage() {
               {isSubmitting ? <><span className="button-spinner" /> Đang xác thực…</> : <>Đăng nhập hệ thống <Icon name="arrow" size={17} /></>}
             </button>
           </form>
-        </div>
-        <div className="login-panel__footer">
-          <span>ABC LOGISTICS SOLUTION</span>
-          <span>BẢO MẬT &nbsp;·&nbsp; QUYỀN RIÊNG TƯ &nbsp;·&nbsp; SPRINT 01</span>
         </div>
       </section>
     </main>

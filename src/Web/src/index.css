@@ -6,6 +6,11 @@
   body {
     @apply bg-[#F3F4F6] text-[#111827] antialiased font-sans;
   }
+
+  input[type="password"]::-ms-reveal,
+  input[type="password"]::-ms-clear {
+    display: none;
+  }
 }
 
 ::-webkit-scrollbar {

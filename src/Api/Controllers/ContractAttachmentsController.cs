@@ -96,6 +96,73 @@ public sealed class ContractAttachmentsController : ControllerBase
         return await SaveAttachmentAsync(contractId, addendumId, actorId, request, cancellationToken);
     }
 
+    /// <summary>Upload a new version (v2, v3...) replacing an existing attachment while keeping the old version and its annotations for side-by-side comparison.</summary>
+    [HttpPost("{attachmentId:guid}/new-version")]
+    [Consumes("multipart/form-data")]
+    [RequestSizeLimit(MaxFileBytes + 1024 * 1024)]
+    [ProducesResponseType(typeof(AttachmentResponse), StatusCodes.Status201Created)]
+    public async Task<IActionResult> UploadNewVersion(
+        Guid contractId,
+        Guid attachmentId,
+        [FromForm] UploadNewAttachmentVersionRequest request,
+        CancellationToken cancellationToken)
+    {
+        var actorId = GetActorId();
+        if (actorId is null) return Forbid();
+
+        var contract = await _db.Contracts.AsNoTracking()
+            .Where(x => x.Id == contractId)
+            .Select(x => new { x.Id, x.Status, x.OwnerUserId })
+            .FirstOrDefaultAsync(cancellationToken);
+        if (contract is null) return NotFound(new { message = "Không tìm thấy hợp đồng." });
+        if (contract.OwnerUserId != actorId.Value && !User.IsInRole("ADMIN") && !User.IsInRole("MANAGER"))
+            return Forbid();
+        if (contract.Status is not (ContractStatus.Draft or ContractStatus.RevisionRequested))
+            return Conflict(new { message = "Chỉ được tải phiên bản mới khi hợp đồng ở Draft hoặc RevisionRequested." });
+
+        return await ReplaceWithNewVersionAsync(contractId, addendumId: null, attachmentId, actorId.Value, request, cancellationToken);
+    }
+
+    /// <summary>Upload a new version replacing an existing addendum attachment while keeping the old version and its annotations.</summary>
+    [HttpPost("/api/v1/contracts/{contractId:guid}/addenda/{addendumId:guid}/attachments/{attachmentId:guid}/new-version")]
+    [Consumes("multipart/form-data")]
+    [RequestSizeLimit(MaxFileBytes + 1024 * 1024)]
+    [ProducesResponseType(typeof(AttachmentResponse), StatusCodes.Status201Created)]
+    public async Task<IActionResult> UploadNewAddendumVersion(
+        Guid contractId,
+        Guid addendumId,
+        Guid attachmentId,
+        [FromForm] UploadNewAttachmentVersionRequest request,
+        CancellationToken cancellationToken)
+    {
+        var actorId = GetActorId();
+        if (actorId is null) return Forbid();
+
+        var contract = await _db.Contracts.AsNoTracking()
+            .Where(x => x.Id == contractId)
+            .Select(x => new { x.Id, x.Status, x.OwnerUserId })
+            .FirstOrDefaultAsync(cancellationToken);
+        if (contract is null) return NotFound(new { message = "Không tìm thấy hợp đồng." });
+
+        var addendum = await _db.ContractAddenda.AsNoTracking()
+            .Where(a => a.Id == addendumId && a.ContractId == contractId)
+            .Select(a => new { a.Id, a.Status, a.OwnerUserId })
+            .FirstOrDefaultAsync(cancellationToken);
+        if (addendum is null) return NotFound(new { message = "Không tìm thấy phụ lục hợp đồng." });
+
+        var isElevated = User.IsInRole("ADMIN") || User.IsInRole("MANAGER");
+        if (!isElevated && contract.OwnerUserId != actorId.Value && addendum.OwnerUserId != actorId.Value)
+            return Forbid();
+
+        if (contract.Status is not (ContractStatus.Approved or ContractStatus.Active))
+            return Conflict(new { message = "Chỉ được tải phiên bản mới cho phụ lục khi hợp đồng đã Approved hoặc Active." });
+
+        if (addendum.Status is not (ContractStatus.Draft or ContractStatus.RevisionRequested))
+            return Conflict(new { message = "Chỉ được tải phiên bản mới khi phụ lục ở Draft hoặc RevisionRequested." });
+
+        return await ReplaceWithNewVersionAsync(contractId, addendumId, attachmentId, actorId.Value, request, cancellationToken);
+    }
+
     [HttpGet]
     public async Task<IActionResult> List(Guid contractId, CancellationToken cancellationToken)
     {
@@ -107,9 +174,11 @@ public sealed class ContractAttachmentsController : ControllerBase
         if (!await CanReadContractAsync(contractId, actorId, cancellationToken)) return Forbid();
         var files = await _db.ContractAttachments.AsNoTracking()
             .Where(x => x.ContractId == contractId && x.AddendumId == null)
-            .OrderByDescending(x => x.CreatedAt)
+            .OrderBy(x => x.IsSuperseded)
+            .ThenByDescending(x => x.CreatedAt)
             .Select(x => new AttachmentResponse(x.Id, x.ContractId, x.FileName,
-                x.ContentType, x.SizeBytes, x.Checksum, x.IsMainDocument, x.CreatedAt))
+                x.ContentType, x.SizeBytes, x.Checksum, x.IsMainDocument, x.CreatedAt,
+                x.Version, x.PreviousAttachmentId, x.IsSuperseded, x.ChangeNote))
             .ToListAsync(cancellationToken);
         return Ok(files);
     }
@@ -139,9 +208,11 @@ public sealed class ContractAttachmentsController : ControllerBase
 
         var files = await _db.ContractAttachments.AsNoTracking()
             .Where(x => x.ContractId == contractId && x.AddendumId == addendumId)
-            .OrderByDescending(x => x.CreatedAt)
+            .OrderBy(x => x.IsSuperseded)
+            .ThenByDescending(x => x.CreatedAt)
             .Select(x => new AttachmentResponse(x.Id, x.ContractId, x.FileName,
-                x.ContentType, x.SizeBytes, x.Checksum, x.IsMainDocument, x.CreatedAt))
+                x.ContentType, x.SizeBytes, x.Checksum, x.IsMainDocument, x.CreatedAt,
+                x.Version, x.PreviousAttachmentId, x.IsSuperseded, x.ChangeNote))
             .ToListAsync(cancellationToken);
         return Ok(files);
     }
@@ -180,6 +251,100 @@ public sealed class ContractAttachmentsController : ControllerBase
         return PhysicalFile(GetSafeAttachmentPath(file.StoragePath), file.ContentType, file.FileName);
     }
 
+    [HttpDelete("{attachmentId:guid}")]
+    public async Task<IActionResult> Delete(Guid contractId, Guid attachmentId, CancellationToken cancellationToken)
+    {
+        var actorId = GetActorId();
+        if (actorId is null) return Forbid();
+
+        var contract = await _db.Contracts.AsNoTracking()
+            .Where(x => x.Id == contractId)
+            .Select(x => new { x.Id, x.Status, x.OwnerUserId })
+            .FirstOrDefaultAsync(cancellationToken);
+        if (contract is null) return NotFound(new { message = "Không tìm thấy hợp đồng." });
+
+        if (contract.OwnerUserId != actorId.Value && !User.IsInRole("ADMIN") && !User.IsInRole("MANAGER"))
+            return Forbid();
+
+        if (contract.Status is not (ContractStatus.Draft or ContractStatus.RevisionRequested))
+            return Conflict(new { message = "Chỉ được xóa tệp khi hợp đồng ở trạng thái Draft hoặc RevisionRequested." });
+
+        return await DeleteAttachmentAsync(contractId, null, attachmentId, contract.Status, actorId.Value, cancellationToken);
+    }
+
+    [HttpDelete("/api/v1/contracts/{contractId:guid}/addenda/{addendumId:guid}/attachments/{attachmentId:guid}")]
+    public async Task<IActionResult> DeleteForAddendum(
+        Guid contractId,
+        Guid addendumId,
+        Guid attachmentId,
+        CancellationToken cancellationToken)
+    {
+        var actorId = GetActorId();
+        if (actorId is null) return Forbid();
+
+        var contract = await _db.Contracts.AsNoTracking()
+            .Where(x => x.Id == contractId)
+            .Select(x => new { x.Id, x.OwnerUserId })
+            .FirstOrDefaultAsync(cancellationToken);
+        if (contract is null) return NotFound(new { message = "Không tìm thấy hợp đồng." });
+
+        var addendum = await _db.ContractAddenda.AsNoTracking()
+            .Where(a => a.Id == addendumId && a.ContractId == contractId)
+            .Select(a => new { a.Id, a.Status, a.OwnerUserId })
+            .FirstOrDefaultAsync(cancellationToken);
+        if (addendum is null) return NotFound(new { message = "Không tìm thấy phụ lục hợp đồng." });
+
+        var isElevated = User.IsInRole("ADMIN") || User.IsInRole("MANAGER");
+        if (!isElevated && contract.OwnerUserId != actorId.Value && addendum.OwnerUserId != actorId.Value)
+            return Forbid();
+
+        if (addendum.Status is not (ContractStatus.Draft or ContractStatus.RevisionRequested))
+            return Conflict(new { message = "Chỉ được xóa tệp khi phụ lục ở trạng thái Draft hoặc RevisionRequested." });
+
+        return await DeleteAttachmentAsync(contractId, addendumId, attachmentId, addendum.Status, actorId.Value, cancellationToken);
+    }
+
+    private async Task<IActionResult> DeleteAttachmentAsync(
+        Guid contractId,
+        Guid? addendumId,
+        Guid attachmentId,
+        ContractStatus entityStatus,
+        Guid actorId,
+        CancellationToken cancellationToken)
+    {
+        var file = await _db.ContractAttachments
+            .FirstOrDefaultAsync(
+                x => x.Id == attachmentId && x.ContractId == contractId && x.AddendumId == addendumId,
+                cancellationToken);
+        if (file is null) return NotFound(new { message = "Không tìm thấy tệp đính kèm." });
+
+        if (file.IsSuperseded)
+            return Conflict(new { message = "Không thể xóa phiên bản cũ đã được thay thế." });
+
+        if (file.Version <= 1 && entityStatus == ContractStatus.RevisionRequested)
+            return Conflict(new { message = "Không thể xóa tệp phiên bản gốc (v1) khi hồ sơ đang yêu cầu chỉnh sửa. Vui lòng tải bản cập nhật (v2)." });
+
+        var absolutePath = GetSafeAttachmentPath(file.StoragePath);
+
+        if (file.PreviousAttachmentId.HasValue)
+        {
+            var prev = await _db.ContractAttachments
+                .FirstOrDefaultAsync(x => x.Id == file.PreviousAttachmentId.Value, cancellationToken);
+            if (prev is not null)
+            {
+                prev.IsSuperseded = false;
+                if (file.IsMainDocument) prev.IsMainDocument = true;
+                prev.UpdatedBy = actorId;
+                prev.UpdatedAt = DateTimeOffset.UtcNow;
+            }
+        }
+
+        _db.ContractAttachments.Remove(file);
+        await _db.SaveChangesAsync(cancellationToken);
+        DeleteQuietly(absolutePath);
+        return NoContent();
+    }
+
     private Guid? GetActorId()
     {
         var value = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue("sub");
@@ -207,12 +372,43 @@ public sealed class ContractAttachmentsController : ControllerBase
         return fullPath;
     }
 
+    private async Task<IActionResult> ReplaceWithNewVersionAsync(
+        Guid contractId,
+        Guid? addendumId,
+        Guid previousAttachmentId,
+        Guid actorId,
+        UploadNewAttachmentVersionRequest request,
+        CancellationToken cancellationToken)
+    {
+        var old = await _db.ContractAttachments
+            .FirstOrDefaultAsync(
+                x => x.Id == previousAttachmentId && x.ContractId == contractId && x.AddendumId == addendumId,
+                cancellationToken);
+        if (old is null) return NotFound(new { message = "Không tìm thấy tệp đính kèm gốc để cập nhật phiên bản." });
+        if (old.IsSuperseded) return Conflict(new { message = "Tệp này đã có phiên bản mới hơn. Vui lòng cập nhật từ phiên bản mới nhất." });
+
+        var note = string.IsNullOrWhiteSpace(request.ChangeNote) ? null : request.ChangeNote.Trim();
+        if (note != null && note.Length > 1000)
+            return BadRequest(new { message = "Ghi chú thay đổi tối đa 1000 ký tự." });
+
+        return await SaveAttachmentAsync(
+            contractId,
+            addendumId,
+            actorId,
+            new UploadContractAttachmentRequest { File = request.File, IsMainDocument = old.IsMainDocument },
+            cancellationToken,
+            previousAttachment: old,
+            changeNote: note);
+    }
+
     private async Task<IActionResult> SaveAttachmentAsync(
         Guid contractId,
         Guid? addendumId,
         Guid actorId,
         UploadContractAttachmentRequest request,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        ContractAttachment? previousAttachment = null,
+        string? changeNote = null)
     {
         var file = request.File;
         if (file is null || file.Length == 0)
@@ -251,9 +447,9 @@ public sealed class ContractAttachmentsController : ControllerBase
         if (input.CanSeek) input.Position = 0;
         else return BadRequest(new { message = "Không thể đọc lại nội dung tệp." });
 
-        if (request.IsMainDocument && await _db.ContractAttachments.AsNoTracking()
-            .AnyAsync(x => x.ContractId == contractId && x.AddendumId == addendumId && x.IsMainDocument, cancellationToken))
-            return Conflict(new { message = "Hồ sơ đã có tệp chính. Cần thống nhất quy tắc thay thế tệp." });
+        if (previousAttachment is null && request.IsMainDocument && await _db.ContractAttachments.AsNoTracking()
+            .AnyAsync(x => x.ContractId == contractId && x.AddendumId == addendumId && x.IsMainDocument && !x.IsSuperseded, cancellationToken))
+            return Conflict(new { message = "Hồ sơ đã có tệp chính. Hãy dùng chức năng tải phiên bản mới (v2) để thay thế." });
 
         var root = _configuration["Attachments:StorageRoot"];
         if (string.IsNullOrWhiteSpace(root))
@@ -291,8 +487,19 @@ public sealed class ContractAttachmentsController : ControllerBase
                 FileName = safeFileName, ContentType = expectedContentType,
                 SizeBytes = file.Length, StoragePath = relativePath,
                 Checksum = checksum, IsMainDocument = request.IsMainDocument,
+                Version = previousAttachment is null ? 1 : previousAttachment.Version + 1,
+                PreviousAttachmentId = previousAttachment?.Id,
+                IsSuperseded = false,
+                ChangeNote = changeNote,
                 CreatedBy = actorId
             };
+            if (previousAttachment is not null)
+            {
+                previousAttachment.IsSuperseded = true;
+                previousAttachment.IsMainDocument = false;
+                previousAttachment.UpdatedBy = actorId;
+                previousAttachment.UpdatedAt = DateTimeOffset.UtcNow;
+            }
             _db.ContractAttachments.Add(attachment);
             await _db.SaveChangesAsync(cancellationToken);
             return StatusCode(StatusCodes.Status201Created, ToResponse(attachment));
@@ -312,7 +519,8 @@ public sealed class ContractAttachmentsController : ControllerBase
 
     private static AttachmentResponse ToResponse(ContractAttachment item) =>
         new(item.Id, item.ContractId, item.FileName, item.ContentType,
-            item.SizeBytes, item.Checksum, item.IsMainDocument, item.CreatedAt);
+            item.SizeBytes, item.Checksum, item.IsMainDocument, item.CreatedAt,
+            item.Version, item.PreviousAttachmentId, item.IsSuperseded, item.ChangeNote);
 
     private static void DeleteQuietly(string path)
     {
@@ -328,6 +536,13 @@ public sealed class UploadContractAttachmentRequest
     public bool IsMainDocument { get; set; }
 }
 
+public sealed class UploadNewAttachmentVersionRequest
+{
+    public IFormFile? File { get; set; }
+    public string? ChangeNote { get; set; }
+}
+
 public sealed record AttachmentResponse(Guid Id, Guid ContractId, string FileName,
     string ContentType, long SizeBytes, string? Checksum, bool IsMainDocument,
-    DateTimeOffset CreatedAt);
+    DateTimeOffset CreatedAt, int Version = 1, Guid? PreviousAttachmentId = null,
+    bool IsSuperseded = false, string? ChangeNote = null);

@@ -134,6 +134,10 @@ export interface WorkflowAttachmentDto {
   checksum: string | null;
   isMainDocument: boolean;
   createdAt: string;
+  version?: number;
+  previousAttachmentId?: string | null;
+  isSuperseded?: boolean;
+  changeNote?: string | null;
 }
 
 export interface WorkflowDecisionResultDto {

@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, Download, Eye, GitCompareArrows } from "lucide-react";
+import { useAuth } from "../auth/AuthContext";
+import { annotationService } from "../services/annotationService";
+import { DocumentAnnotationModal } from "../components/DocumentAnnotationModal";
+import { DocumentCompareModal } from "../components/DocumentCompareModal";
 import {
   ApiError,
   getReviewAddendum,
@@ -56,6 +60,24 @@ function formatSize(bytes: number) {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function getPreviewKind(file: WorkflowAttachmentDto): "pdf" | "image" | null {
+  const mime = (file.contentType || "").toLowerCase();
+  const name = (file.fileName || "").toLowerCase();
+  if (mime === "application/pdf" || name.endsWith(".pdf")) return "pdf";
+  if (
+    mime === "image/jpeg" ||
+    mime === "image/png" ||
+    mime === "image/webp" ||
+    name.endsWith(".jpg") ||
+    name.endsWith(".jpeg") ||
+    name.endsWith(".png") ||
+    name.endsWith(".webp")
+  ) {
+    return "image";
+  }
+  return null;
 }
 
 function statusLabel(status: string) {
@@ -128,6 +150,52 @@ export default function WorkflowReviewPage({ onInboxChanged }: WorkflowReviewPag
   const [showRejectConfirmation, setShowRejectConfirmation] = useState(false);
   const [reason, setReason] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const { user } = useAuth();
+  const [previewFile, setPreviewFile] = useState<WorkflowAttachmentDto | null>(null);
+  const [comparePair, setComparePair] = useState<{ oldFile: WorkflowAttachmentDto; newFile: WorkflowAttachmentDto } | null>(null);
+  const [annotationCounts, setAnnotationCounts] = useState<Record<string, number>>({});
+
+  const effectiveContractId = entityType === "Contract" ? (contract?.id ?? entityId) : contractId;
+  const effectiveAddendumId = entityType === "Addendum" ? entityId : null;
+  const isAdmin = Boolean(user?.roles?.includes("ADMIN"));
+
+  useEffect(() => {
+    if (!effectiveContractId || entityType === "PriceList" || attachments.length === 0) {
+      setAnnotationCounts({});
+      return;
+    }
+    let active = true;
+    annotationService
+      .getOpenCounts(effectiveContractId, effectiveAddendumId)
+      .then((counts) => {
+        if (active) setAnnotationCounts(counts);
+      })
+      .catch(() => {
+        if (active) setAnnotationCounts({});
+      });
+    return () => {
+      active = false;
+    };
+  }, [attachments.length, effectiveAddendumId, effectiveContractId, entityType]);
+
+  const handleDownloadFile = async (file: WorkflowAttachmentDto) => {
+    if (!effectiveContractId) return;
+    try {
+      const blob = await downloadWorkflowAttachment(
+        effectiveContractId,
+        file.id,
+        effectiveAddendumId ?? undefined,
+      );
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = file.fileName;
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (error) {
+      setAttachmentError(errorText(error));
+    }
+  };
 
   const loadReview = useCallback(async () => {
     setLoading(true);
@@ -436,39 +504,94 @@ export default function WorkflowReviewPage({ onInboxChanged }: WorkflowReviewPag
               </div>
             ) : attachments.length ? (
               <ul className="divide-y divide-slate-100">
-                {attachments.map((file) => (
-                  <li key={file.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
-                    <div className="min-w-0">
-                      <p className="truncate font-medium text-slate-800">{file.fileName}</p>
-                      <p className="mt-0.5 text-xs text-slate-500">
-                        {file.contentType} · {formatSize(file.sizeBytes)} · {formatDate(file.createdAt)}
-                        {file.isMainDocument ? " · Tài liệu chính" : ""}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-                      onClick={async () => {
-                        if (!contractId) return;
-                        try {
-                          const blob = await downloadWorkflowAttachment(
-                            contractId,
-                            file.id,
-                            entityType === "Addendum" ? entityId : undefined,
-                          );
-                          const url = URL.createObjectURL(blob);
-                          const link = document.createElement("a");
-                          link.href = url;
-                          link.download = file.fileName;
-                          link.click();
-                          window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-                        } catch (error) {
-                          setAttachmentError(errorText(error));
-                        }
-                      }}
-                    >Tải tệp</button>
-                  </li>
-                ))}
+                {attachments.map((file) => {
+                  const previewKind = getPreviewKind(file);
+                  const openCount = annotationCounts[file.id] ?? 0;
+                  const previousFile = file.previousAttachmentId
+                    ? attachments.find((a) => a.id === file.previousAttachmentId)
+                    : undefined;
+                  const versionNum = file.version ?? 1;
+                  return (
+                    <li
+                      key={file.id}
+                      className={`flex flex-wrap items-center justify-between gap-2 py-3 ${file.isSuperseded ? "opacity-75" : ""}`}
+                    >
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span
+                            className={`inline-flex rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                              file.isSuperseded
+                                ? "bg-slate-200 text-slate-600"
+                                : "bg-blue-100 text-blue-800"
+                            }`}
+                          >
+                            v{versionNum}
+                          </span>
+                          {previewKind ? (
+                            <button
+                              type="button"
+                              onClick={() => setPreviewFile(file)}
+                              className="max-w-full truncate text-left font-medium text-blue-700 hover:underline"
+                            >
+                              {file.fileName}
+                            </button>
+                          ) : (
+                            <p className="truncate font-medium text-slate-800">{file.fileName}</p>
+                          )}
+                          {file.isSuperseded && (
+                            <span className="inline-flex rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
+                              Bản cũ
+                            </span>
+                          )}
+                          {openCount > 0 && (
+                            <span className="inline-flex rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
+                              {openCount} ghi chú
+                            </span>
+                          )}
+                        </div>
+                        <p className="mt-0.5 text-xs text-slate-500">
+                          {file.contentType} · {formatSize(file.sizeBytes)} · {formatDate(file.createdAt)}
+                          {file.isMainDocument ? " · Tài liệu chính" : ""}
+                        </p>
+                        {file.changeNote && (
+                          <p className="mt-1 text-xs text-emerald-700">
+                            <strong>Đã cập nhật:</strong> {file.changeNote}
+                          </p>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        {previousFile && (
+                          <button
+                            type="button"
+                            onClick={() => setComparePair({ oldFile: previousFile, newFile: file })}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100"
+                          >
+                            <GitCompareArrows className="h-3.5 w-3.5" />
+                            So sánh với v{previousFile.version ?? 1}
+                          </button>
+                        )}
+                        {previewKind && (
+                          <button
+                            type="button"
+                            onClick={() => setPreviewFile(file)}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100"
+                          >
+                            <Eye className="h-3.5 w-3.5" />
+                            Xem &amp; Ghi chú
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                          onClick={() => void handleDownloadFile(file)}
+                        >
+                          <Download className="h-3.5 w-3.5" />
+                          Tải tệp
+                        </button>
+                      </div>
+                    </li>
+                  );
+                })}
               </ul>
             ) : (
               <p className="rounded-lg bg-slate-50 p-4 text-sm text-slate-500">
@@ -630,6 +753,41 @@ export default function WorkflowReviewPage({ onInboxChanged }: WorkflowReviewPag
             </div>
           </section>
         </div>
+      )}
+      {previewFile && effectiveContractId && (
+        <DocumentAnnotationModal
+          contractId={effectiveContractId}
+          addendumId={effectiveAddendumId}
+          workflowInstanceId={workflowInstanceId || null}
+          file={previewFile}
+          currentUserId={user?.id}
+          isAdmin={isAdmin}
+          canAnnotate
+          onClose={() => setPreviewFile(null)}
+          onAnnotationsChanged={(attachmentId, openCount) => {
+            setAnnotationCounts((prev) =>
+              prev[attachmentId] === openCount ? prev : { ...prev, [attachmentId]: openCount },
+            );
+          }}
+          onSendRevisionRequest={
+            canDecide
+              ? (summary) => {
+                  setReason(summary);
+                  setDecisionError("");
+                  setReasonAction("request-revision");
+                }
+              : undefined
+          }
+        />
+      )}
+      {comparePair && effectiveContractId && (
+        <DocumentCompareModal
+          contractId={effectiveContractId}
+          addendumId={effectiveAddendumId}
+          oldFile={comparePair.oldFile}
+          newFile={comparePair.newFile}
+          onClose={() => setComparePair(null)}
+        />
       )}
     </div>
   );

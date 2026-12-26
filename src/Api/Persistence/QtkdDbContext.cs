@@ -35,6 +35,7 @@ public class QtkdDbContext : ModuleDbContext
     public DbSet<Customer> Customers => Set<Customer>();
     public DbSet<Contract> Contracts => Set<Contract>();
     public DbSet<ContractAttachment> ContractAttachments => Set<ContractAttachment>();
+    public DbSet<AttachmentAnnotation> AttachmentAnnotations => Set<AttachmentAnnotation>();
     public DbSet<ContractAddendum> ContractAddenda => Set<ContractAddendum>();
     public DbSet<WorkflowDefinition> WorkflowDefinitions => Set<WorkflowDefinition>();
     public DbSet<WorkflowStepDefinition> WorkflowStepDefinitions => Set<WorkflowStepDefinition>();

@@ -48,6 +48,12 @@ public class Contract : AuditableEntity
     public ICollection<ContractAddendum> Addenda { get; set; } = new List<ContractAddendum>();
 }
 
+public enum AnnotationStatus
+{
+    Open,
+    Resolved
+}
+
 public class ContractAttachment : AuditableEntity
 {
     public Guid ContractId { get; set; }
@@ -58,9 +64,37 @@ public class ContractAttachment : AuditableEntity
     public string StoragePath { get; set; } = string.Empty;
     public string? Checksum { get; set; }
     public bool IsMainDocument { get; set; }
+    public int Version { get; set; } = 1;
+    public Guid? PreviousAttachmentId { get; set; }
+    public bool IsSuperseded { get; set; }
+    public string? ChangeNote { get; set; }
 
     public Contract? Contract { get; set; }
     public ContractAddendum? Addendum { get; set; }
+    public ContractAttachment? PreviousAttachment { get; set; }
+    public ICollection<AttachmentAnnotation> Annotations { get; set; } = new List<AttachmentAnnotation>();
+}
+
+public class AttachmentAnnotation : AuditableEntity
+{
+    public Guid AttachmentId { get; set; }
+    public Guid ContractId { get; set; }
+    public Guid? AddendumId { get; set; }
+    public Guid? WorkflowInstanceId { get; set; }
+    public int PageNumber { get; set; } = 1;
+    public decimal PosX { get; set; }
+    public decimal PosY { get; set; }
+    public decimal? Width { get; set; }
+    public decimal? Height { get; set; }
+    public string Content { get; set; } = string.Empty;
+    public AnnotationStatus Status { get; set; } = AnnotationStatus.Open;
+    public Guid AuthorUserId { get; set; }
+    public string AuthorName { get; set; } = string.Empty;
+    public Guid? ResolvedByUserId { get; set; }
+    public string? ResolvedByName { get; set; }
+    public DateTimeOffset? ResolvedAt { get; set; }
+
+    public ContractAttachment? Attachment { get; set; }
 }
 
 public class ContractAddendum : AuditableEntity

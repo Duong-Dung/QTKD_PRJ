@@ -28,6 +28,10 @@ export interface Attachment {
   uploadedAt: string;
   rawFile?: File;
   checksum?: string;
+  version?: number;
+  previousAttachmentId?: string | null;
+  isSuperseded?: boolean;
+  changeNote?: string | null;
 }
 
 export type AddendumChangeType =

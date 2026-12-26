@@ -27,10 +27,18 @@ import {
   ArrowRight,
   Loader2,
   Lock,
+  Eye,
+  FileUp,
+  GitCompareArrows,
 } from 'lucide-react';
 import type { Contract, Customer, Attachment } from '../types/contract';
 import type { WorkflowTimelineDto } from '../types/workflow';
-import { ApiError, getWorkflowTimeline } from '../services/api';
+import { ApiError, downloadWorkflowAttachment, getWorkflowTimeline } from '../services/api';
+import { useAuth } from '../auth/AuthContext';
+import { annotationService } from '../services/annotationService';
+import { DocumentAnnotationModal } from './DocumentAnnotationModal';
+import { DocumentCompareModal } from './DocumentCompareModal';
+import { UploadNewVersionModal } from './UploadNewVersionModal';
 import { generateIdempotencyKey } from '../services/contractService';
 import { ContractAddendaTab } from './ContractAddendaTab';
 import { StatusBadge } from './StatusBadge';
@@ -125,8 +133,49 @@ export const ContractForm: React.FC<ContractFormProps> = ({
       'Bên B cung cấp dịch vụ logistics, bốc dỡ hàng hóa và lưu bãi cảng theo tiêu chuẩn chất lượng cam kết; Bên A có nghĩa vụ thanh toán chi phí và giải phóng phương tiện đúng hạn.'
   );
 
+  const { user: authUser } = useAuth();
   // Step 3 Fields: Attachments
   const [attachments, setAttachments] = useState<Attachment[]>(contract?.attachments || []);
+  const [previewAttachment, setPreviewAttachment] = useState<Attachment | null>(null);
+  const [uploadVersionTarget, setUploadVersionTarget] = useState<Attachment | null>(null);
+  const [comparePair, setComparePair] = useState<{ oldFile: Attachment; newFile: Attachment } | null>(null);
+  const [annotationCounts, setAnnotationCounts] = useState<Record<string, number>>({});
+
+  useEffect(() => {
+    if (mode !== 'detail' || !contract?.id || attachments.length === 0) {
+      setAnnotationCounts({});
+      return;
+    }
+    let active = true;
+    annotationService
+      .getOpenCounts(contract.id)
+      .then((counts) => {
+        if (active) setAnnotationCounts(counts);
+      })
+      .catch(() => {
+        if (active) setAnnotationCounts({});
+      });
+    return () => {
+      active = false;
+    };
+  }, [attachments.length, contract?.id, mode]);
+
+  const handleDownloadContractAttachment = async (file: Attachment) => {
+    if (!contract?.id) return;
+    try {
+      const blob = await downloadWorkflowAttachment(contract.id, file.id);
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = file.fileName;
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (error) {
+      setGeneralError(
+        error instanceof Error ? error.message : 'Không thể tải xuống tệp đính kèm.'
+      );
+    }
+  };
 
   // UI States
   const [isCustomerDropdownOpen, setIsCustomerDropdownOpen] = useState(false);
@@ -924,24 +973,14 @@ export const ContractForm: React.FC<ContractFormProps> = ({
               )}
 
               {isApproved && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => alert('Khởi tạo phụ lục hợp đồng mới liên kết với ' + contract.code)}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#2563EB] hover:bg-blue-700 text-xs font-semibold text-white shadow-sm transition-all"
-                  >
-                    <FilePlus2 className="w-3.5 h-3.5" />
-                    <span>Tạo phụ lục</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => window.print()}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#E5E7EB] bg-white text-xs font-semibold text-[#4B5563] hover:bg-[#F3F4F6] transition-colors"
-                  >
-                    <Printer className="w-3.5 h-3.5" />
-                    <span>In / Xuất PDF</span>
-                  </button>
-                </>
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#E5E7EB] bg-white text-xs font-semibold text-[#4B5563] hover:bg-[#F3F4F6] transition-colors"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  <span>In / Xuất PDF</span>
+                </button>
               )}
             </div>
           </div>
@@ -1335,57 +1374,132 @@ export const ContractForm: React.FC<ContractFormProps> = ({
 
                 <div className="divide-y divide-[#E5E7EB] border border-[#E5E7EB] rounded-lg overflow-hidden bg-white">
                   {attachments.length > 0 ? (
-                    attachments.map((file) => (
-                      <div key={file.id} className="p-3.5 flex items-center justify-between hover:bg-[#F8FAFC]">
-                        <div className="flex items-center gap-3">
-                          <FileText className="w-5 h-5 text-[#2563EB] shrink-0" />
-                          <div>
-                            <p className="text-xs font-semibold text-[#111827]">{file.fileName}</p>
-                            <p className="text-[11px] text-[#9CA3AF]">
-                              {(file.sizeBytes / (1024 * 1024)).toFixed(2)} MB • Tải lên: {file.uploadedAt || 'Hôm nay'}
-                            </p>
+                    attachments.map((file) => {
+                      const openCount = annotationCounts[file.id] ?? 0;
+                      const isSavedFile = !file.rawFile;
+                      const previousFile = file.previousAttachmentId
+                        ? attachments.find((a) => a.id === file.previousAttachmentId)
+                        : undefined;
+                      const versionNum = file.version ?? 1;
+                      return (
+                        <div
+                          key={file.id}
+                          className={`p-3.5 flex flex-wrap items-center justify-between gap-2 hover:bg-[#F8FAFC] ${file.isSuperseded ? 'opacity-75 bg-slate-50/60' : ''}`}
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            <FileText className={`w-5 h-5 shrink-0 ${file.isSuperseded ? 'text-slate-400' : 'text-[#2563EB]'}`} />
+                            <div className="min-w-0">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span
+                                  className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                                    file.isSuperseded
+                                      ? 'bg-slate-200 text-slate-600'
+                                      : 'bg-blue-100 text-blue-800'
+                                  }`}
+                                >
+                                  v{versionNum}
+                                </span>
+                                {isSavedFile ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => setPreviewAttachment(file)}
+                                    className="text-xs font-semibold text-[#2563EB] hover:underline truncate"
+                                  >
+                                    {file.fileName}
+                                  </button>
+                                ) : (
+                                  <p className="text-xs font-semibold text-[#111827] truncate">{file.fileName}</p>
+                                )}
+                                {file.isSuperseded && (
+                                  <span className="inline-flex rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
+                                    Bản cũ
+                                  </span>
+                                )}
+                                {openCount > 0 && (
+                                  <span className="inline-flex rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+                                    {openCount} ghi chú
+                                  </span>
+                                )}
+                              </div>
+                              <p className="text-[11px] text-[#9CA3AF]">
+                                {(file.sizeBytes / (1024 * 1024)).toFixed(2)} MB • Tải lên: {file.uploadedAt || 'Hôm nay'}
+                              </p>
+                              {file.changeNote && (
+                                <p className="text-[11px] text-emerald-700 mt-0.5">
+                                  <strong>Đã cập nhật:</strong> {file.changeNote}
+                                </p>
+                              )}
+                            </div>
                           </div>
-                        </div>
 
-                        <div className="flex items-center gap-2">
-                          {file.isMainDocument ? (
-                            <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-[#EFF6FF] text-[#2563EB] border border-[#DBEAFE]">
-                              TÀI LIỆU CHÍNH
-                            </span>
-                          ) : (
-                            isStatusEditable && (
+                          <div className="flex flex-wrap items-center gap-2">
+                            {file.isMainDocument ? (
+                              <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-[#EFF6FF] text-[#2563EB] border border-[#DBEAFE]">
+                                TÀI LIỆU CHÍNH
+                              </span>
+                            ) : (
+                              isStatusEditable && !file.isSuperseded && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleToggleMainDoc(file.id)}
+                                  className="px-2 py-0.5 rounded text-[10px] font-medium bg-[#F3F4F6] text-[#4B5563] hover:bg-[#E5E7EB]"
+                                >
+                                  Đặt làm tệp chính
+                                </button>
+                              )
+                            )}
+                            {previousFile && (
                               <button
                                 type="button"
-                                onClick={() => handleToggleMainDoc(file.id)}
-                                className="px-2 py-0.5 rounded text-[10px] font-medium bg-[#F3F4F6] text-[#4B5563] hover:bg-[#E5E7EB]"
+                                onClick={() => setComparePair({ oldFile: previousFile, newFile: file })}
+                                className="text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-md px-2.5 py-1 flex items-center gap-1"
                               >
-                                Đặt làm tệp chính
+                                <GitCompareArrows className="w-3.5 h-3.5" />
+                                <span>So sánh v{previousFile.version ?? 1}</span>
                               </button>
-                            )
-                          )}
-                          <a
-                            href={`/api/v1/contracts/${contract.id}/attachments/${file.id}`}
-                            download={file.fileName}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="text-xs font-semibold text-[#2563EB] hover:underline px-2 py-1 flex items-center gap-1"
-                          >
-                            <span>Tải về</span>
-                            <ExternalLink className="w-3 h-3" />
-                          </a>
-                          {isStatusEditable && (
+                            )}
+                            {isStatusEditable && isSavedFile && !file.isSuperseded && (
+                              <button
+                                type="button"
+                                onClick={() => setUploadVersionTarget(file)}
+                                className="text-xs font-semibold text-amber-800 bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded-md px-2.5 py-1 flex items-center gap-1"
+                              >
+                                <FileUp className="w-3.5 h-3.5" />
+                                <span>Bản mới (v{versionNum + 1})</span>
+                              </button>
+                            )}
+                            {isSavedFile && (
+                              <button
+                                type="button"
+                                onClick={() => setPreviewAttachment(file)}
+                                className="text-xs font-semibold text-[#2563EB] hover:bg-[#EFF6FF] border border-[#DBEAFE] rounded-md px-2.5 py-1 flex items-center gap-1"
+                              >
+                                <Eye className="w-3.5 h-3.5" />
+                                <span>Xem &amp; Ghi chú</span>
+                              </button>
+                            )}
                             <button
                               type="button"
-                              onClick={() => handleDeleteAttachment(file.id)}
-                              className="p-1 text-[#9CA3AF] hover:text-[#DC2626] transition-colors"
-                              title="Xóa tệp"
+                              onClick={() => void handleDownloadContractAttachment(file)}
+                              className="text-xs font-semibold text-[#2563EB] hover:underline px-2 py-1 flex items-center gap-1"
                             >
-                              <Trash2 className="w-3.5 h-3.5" />
+                              <span>Tải về</span>
+                              <ExternalLink className="w-3 h-3" />
                             </button>
-                          )}
+                            {isStatusEditable && !file.isSuperseded && (
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteAttachment(file.id)}
+                                className="p-1 text-[#9CA3AF] hover:text-[#DC2626] transition-colors"
+                                title="Xóa tệp"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
                         </div>
-                      </div>
-                    ))
+                      );
+                    })
                   ) : (
                     <div className="py-8 text-center text-xs text-[#9CA3AF]">
                       Chưa có tệp đính kèm nào được tải lên cho hợp đồng này.
@@ -2114,6 +2228,46 @@ export const ContractForm: React.FC<ContractFormProps> = ({
             </div>
           </div>
         </div>
+      )}
+      {previewAttachment && contract?.id && (
+        <DocumentAnnotationModal
+          contractId={contract.id}
+          file={previewAttachment}
+          currentUserId={authUser?.id}
+          isAdmin={Boolean(authUser?.roles?.includes('ADMIN'))}
+          canAnnotate
+          onClose={() => setPreviewAttachment(null)}
+          onAnnotationsChanged={(attachmentId, openCount) => {
+            setAnnotationCounts((prev) =>
+              prev[attachmentId] === openCount ? prev : { ...prev, [attachmentId]: openCount },
+            );
+          }}
+        />
+      )}
+      {uploadVersionTarget && contract?.id && (
+        <UploadNewVersionModal
+          contractId={contract.id}
+          targetFile={uploadVersionTarget}
+          onClose={() => setUploadVersionTarget(null)}
+          onUploaded={(newFile, oldAttachmentId) => {
+            setAttachments((prev) => [
+              newFile,
+              ...prev.map((a) =>
+                a.id === oldAttachmentId
+                  ? { ...a, isSuperseded: true, isMainDocument: false }
+                  : a,
+              ),
+            ]);
+          }}
+        />
+      )}
+      {comparePair && contract?.id && (
+        <DocumentCompareModal
+          contractId={contract.id}
+          oldFile={comparePair.oldFile}
+          newFile={comparePair.newFile}
+          onClose={() => setComparePair(null)}
+        />
       )}
     </div>
   );

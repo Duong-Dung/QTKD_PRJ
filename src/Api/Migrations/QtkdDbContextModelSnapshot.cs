@@ -249,6 +249,138 @@ namespace Qtkd.Api.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Qtkd.Modules.Contracts.Entities.AttachmentAnnotation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid?>("AddendumId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("addendum_id");
+
+                    b.Property<Guid>("AttachmentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("attachment_id");
+
+                    b.Property<string>("AuthorName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("author_name");
+
+                    b.Property<Guid>("AuthorUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("author_user_id");
+
+                    b.Property<string>("Content")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("content");
+
+                    b.Property<Guid>("ContractId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("contract_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<decimal?>("Height")
+                        .HasPrecision(6, 3)
+                        .HasColumnType("numeric(6,3)")
+                        .HasColumnName("height");
+
+                    b.Property<int>("PageNumber")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(1)
+                        .HasColumnName("page_number");
+
+                    b.Property<decimal>("PosX")
+                        .HasPrecision(6, 3)
+                        .HasColumnType("numeric(6,3)")
+                        .HasColumnName("pos_x");
+
+                    b.Property<decimal>("PosY")
+                        .HasPrecision(6, 3)
+                        .HasColumnType("numeric(6,3)")
+                        .HasColumnName("pos_y");
+
+                    b.Property<DateTimeOffset?>("ResolvedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("resolved_at");
+
+                    b.Property<string>("ResolvedByName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("resolved_by_name");
+
+                    b.Property<Guid?>("ResolvedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("resolved_by_user_id");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("status");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.Property<uint>("RowVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.Property<decimal?>("Width")
+                        .HasPrecision(6, 3)
+                        .HasColumnType("numeric(6,3)")
+                        .HasColumnName("width");
+
+                    b.Property<Guid?>("WorkflowInstanceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("workflow_instance_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_attachment_annotations");
+
+                    b.HasIndex("AddendumId")
+                        .HasDatabaseName("ix_attachment_annotations_addendum_id");
+
+                    b.HasIndex("AttachmentId")
+                        .HasDatabaseName("ix_attachment_annotations_attachment_id");
+
+                    b.HasIndex("ContractId")
+                        .HasDatabaseName("ix_attachment_annotations_contract_id");
+
+                    b.ToTable("attachment_annotations", "public", t =>
+                        {
+                            t.HasCheckConstraint("ck_attachment_annotations_height", "height IS NULL OR (height > 0 AND height <= 100)");
+
+                            t.HasCheckConstraint("ck_attachment_annotations_page_positive", "page_number >= 1");
+
+                            t.HasCheckConstraint("ck_attachment_annotations_pos_x", "pos_x >= 0 AND pos_x <= 100");
+
+                            t.HasCheckConstraint("ck_attachment_annotations_pos_y", "pos_y >= 0 AND pos_y <= 100");
+
+                            t.HasCheckConstraint("ck_attachment_annotations_width", "width IS NULL OR (width > 0 AND width <= 100)");
+                        });
+                });
+
             modelBuilder.Entity("Qtkd.Modules.Contracts.Entities.ContractAttachment", b =>
                 {
                     b.Property<Guid>("Id")
@@ -289,11 +421,26 @@ namespace Qtkd.Api.Migrations
                         .HasColumnType("character varying(255)")
                         .HasColumnName("file_name");
 
+                    b.Property<string>("ChangeNote")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("change_note");
+
                     b.Property<bool>("IsMainDocument")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("boolean")
                         .HasDefaultValue(false)
                         .HasColumnName("is_main_document");
+
+                    b.Property<bool>("IsSuperseded")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_superseded");
+
+                    b.Property<Guid?>("PreviousAttachmentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("previous_attachment_id");
 
                     b.Property<uint>("RowVersion")
                         .IsConcurrencyToken()
@@ -319,6 +466,12 @@ namespace Qtkd.Api.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("updated_by");
 
+                    b.Property<int>("Version")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(1)
+                        .HasColumnName("version");
+
                     b.HasKey("Id")
                         .HasName("pk_contract_attachments");
 
@@ -328,9 +481,14 @@ namespace Qtkd.Api.Migrations
                     b.HasIndex("ContractId")
                         .HasDatabaseName("ix_contract_attachments_contract_id");
 
+                    b.HasIndex("PreviousAttachmentId")
+                        .HasDatabaseName("ix_contract_attachments_previous_attachment_id");
+
                     b.ToTable("contract_attachments", "public", t =>
                         {
                             t.HasCheckConstraint("ck_contract_attachments_size_positive", "size_bytes > 0");
+
+                            t.HasCheckConstraint("ck_contract_attachments_version_positive", "version >= 1");
                         });
                 });
 
@@ -1901,6 +2059,18 @@ namespace Qtkd.Api.Migrations
                     b.Navigation("Contract");
                 });
 
+            modelBuilder.Entity("Qtkd.Modules.Contracts.Entities.AttachmentAnnotation", b =>
+                {
+                    b.HasOne("Qtkd.Modules.Contracts.Entities.ContractAttachment", "Attachment")
+                        .WithMany("Annotations")
+                        .HasForeignKey("AttachmentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_attachment_annotations_contract_attachments_attachment_id");
+
+                    b.Navigation("Attachment");
+                });
+
             modelBuilder.Entity("Qtkd.Modules.Contracts.Entities.ContractAttachment", b =>
                 {
                     b.HasOne("Qtkd.Modules.Contracts.Entities.ContractAddendum", "Addendum")
@@ -1916,9 +2086,17 @@ namespace Qtkd.Api.Migrations
                         .IsRequired()
                         .HasConstraintName("fk_contract_attachments_contracts_contract_id");
 
+                    b.HasOne("Qtkd.Modules.Contracts.Entities.ContractAttachment", "PreviousAttachment")
+                        .WithMany()
+                        .HasForeignKey("PreviousAttachmentId")
+                        .OnDelete(DeleteBehavior.SetNull)
+                        .HasConstraintName("fk_contract_attachments_contract_attachments_previous_attachment_id");
+
                     b.Navigation("Addendum");
 
                     b.Navigation("Contract");
+
+                    b.Navigation("PreviousAttachment");
                 });
 
             modelBuilder.Entity("Qtkd.Modules.Identity.Entities.RefreshToken", b =>
@@ -2224,6 +2402,11 @@ namespace Qtkd.Api.Migrations
             modelBuilder.Entity("Qtkd.Modules.Contracts.Entities.ContractAddendum", b =>
                 {
                     b.Navigation("Attachments");
+                });
+
+            modelBuilder.Entity("Qtkd.Modules.Contracts.Entities.ContractAttachment", b =>
+                {
+                    b.Navigation("Annotations");
                 });
 
             modelBuilder.Entity("Qtkd.Modules.Identity.Entities.Department", b =>

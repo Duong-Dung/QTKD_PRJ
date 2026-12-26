@@ -46,6 +46,10 @@ export interface AttachmentResponse {
   checksum?: string;
   isMainDocument: boolean;
   createdAt: string;
+  version?: number;
+  previousAttachmentId?: string | null;
+  isSuperseded?: boolean;
+  changeNote?: string | null;
 }
 
 export interface CreateContractPayload {
@@ -179,6 +183,10 @@ export function mapAttachmentResponseToAttachment(res: AttachmentResponse): Atta
     isMainDocument: res.isMainDocument,
     uploadedAt: res.createdAt.replace('T', ' ').substring(0, 16),
     checksum: res.checksum,
+    version: res.version ?? 1,
+    previousAttachmentId: res.previousAttachmentId ?? null,
+    isSuperseded: res.isSuperseded ?? false,
+    changeNote: res.changeNote ?? null,
   };
 }
 
@@ -293,6 +301,39 @@ export const contractService = {
     return list.map(mapAttachmentResponseToAttachment);
   },
 
+  async uploadNewAttachmentVersion(
+    contractId: string,
+    attachmentId: string,
+    file: File,
+    changeNote: string,
+    addendumId?: string | null,
+  ): Promise<Attachment> {
+    const formData = new FormData();
+    formData.append('File', file);
+    if (changeNote.trim()) {
+      formData.append('ChangeNote', changeNote.trim());
+    }
+    const url = addendumId
+      ? `/api/v1/contracts/${contractId}/addenda/${addendumId}/attachments/${attachmentId}/new-version`
+      : `/api/v1/contracts/${contractId}/attachments/${attachmentId}/new-version`;
+    const res = await apiRequest<AttachmentResponse>(url, {
+      method: 'POST',
+      body: formData,
+    });
+    return mapAttachmentResponseToAttachment(res);
+  },
+
+  async deleteAttachment(
+    contractId: string,
+    attachmentId: string,
+    addendumId?: string | null,
+  ): Promise<void> {
+    const url = addendumId
+      ? `/api/v1/contracts/${contractId}/addenda/${addendumId}/attachments/${attachmentId}`
+      : `/api/v1/contracts/${contractId}/attachments/${attachmentId}`;
+    await apiRequest<void>(url, { method: 'DELETE' });
+  },
+
   async getAddenda(contractId: string): Promise<ContractAddendum[]> {
     const list = await apiRequest<BackendAddendumDto[]>(`/api/v1/contracts/${contractId}/addenda`);
     return list.map(mapBackendAddendumToModel);
@@ -310,6 +351,33 @@ export const contractService = {
       }),
     });
     return mapBackendAddendumToModel(dto);
+  },
+
+  async updateAddendum(
+    contractId: string,
+    addendumId: string,
+    payload: CreateAddendumPayload,
+  ): Promise<ContractAddendum> {
+    const dto = await apiRequest<BackendAddendumDto>(
+      `/api/v1/contracts/${contractId}/addenda/${addendumId}`,
+      {
+        method: 'PUT',
+        body: JSON.stringify({
+          changeType: ADDENDUM_CHANGE_TYPE_TO_INT[payload.changeType],
+          description: payload.description?.trim() || undefined,
+          effectiveFrom: payload.effectiveFrom,
+          newEffectiveTo: payload.newEffectiveTo?.trim() || undefined,
+          newPaymentTerms: payload.newPaymentTerms?.trim() || undefined,
+        }),
+      },
+    );
+    return mapBackendAddendumToModel(dto);
+  },
+
+  async deleteAddendum(contractId: string, addendumId: string): Promise<void> {
+    await apiRequest<void>(`/api/v1/contracts/${contractId}/addenda/${addendumId}`, {
+      method: 'DELETE',
+    });
   },
 
   async submitAddendum(

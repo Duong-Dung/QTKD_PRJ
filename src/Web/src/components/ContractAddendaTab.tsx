@@ -3,10 +3,14 @@ import {
   AlertCircle,
   Calendar,
   FilePlus2,
+  FileUp,
+  GitCompareArrows,
   Loader2,
   Paperclip,
+  Pencil,
   Plus,
   Send,
+  Trash2,
   X,
 } from 'lucide-react';
 import type {
@@ -15,7 +19,12 @@ import type {
   Contract,
   ContractAddendum,
 } from '../types/contract';
-import { ApiError, downloadWorkflowAttachment } from '../services/api';
+import { ApiError } from '../services/api';
+import { useAuth } from '../auth/AuthContext';
+import { annotationService } from '../services/annotationService';
+import { DocumentAnnotationModal } from './DocumentAnnotationModal';
+import { DocumentCompareModal } from './DocumentCompareModal';
+import { UploadNewVersionModal } from './UploadNewVersionModal';
 import { contractService, mapAttachmentResponseToAttachment } from '../services/contractService';
 import { StatusBadge } from './StatusBadge';
 
@@ -81,6 +90,10 @@ export const ContractAddendaTab: React.FC<ContractAddendaTabProps> = ({
   const [loadError, setLoadError] = useState<string>('');
 
   const [isFormOpen, setIsFormOpen] = useState(false);
+  const [editingAddendum, setEditingAddendum] = useState<ContractAddendum | null>(null);
+  const [deletingAddendum, setDeletingAddendum] = useState<ContractAddendum | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [deletingFileId, setDeletingFileId] = useState<string | null>(null);
   const [changeType, setChangeType] = useState<AddendumChangeType>('PriceChange');
   const [effectiveFrom, setEffectiveFrom] = useState<string>(contract.effectiveFrom || '');
   const [newEffectiveTo, setNewEffectiveTo] = useState<string>('');
@@ -89,7 +102,13 @@ export const ContractAddendaTab: React.FC<ContractAddendaTabProps> = ({
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submittingAddendumId, setSubmittingAddendumId] = useState<string | null>(null);
+  const { user } = useAuth();
   const [attachmentsByAddendum, setAttachmentsByAddendum] = useState<Record<string, Attachment[]>>({});
+  const [annotationCountsByAddendum, setAnnotationCountsByAddendum] = useState<Record<string, Record<string, number>>>({});
+  const [previewTarget, setPreviewTarget] = useState<{ addendumId: string; file: Attachment } | null>(null);
+  const [attachmentDetailAddendum, setAttachmentDetailAddendum] = useState<ContractAddendum | null>(null);
+  const [uploadVersionTarget, setUploadVersionTarget] = useState<{ addendumId: string; file: Attachment } | null>(null);
+  const [compareTarget, setCompareTarget] = useState<{ addendumId: string; oldFile: Attachment; newFile: Attachment } | null>(null);
   const [uploadingAddendumId, setUploadingAddendumId] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const uploadTargetIdRef = useRef<string | null>(null);
@@ -105,17 +124,30 @@ export const ContractAddendaTab: React.FC<ContractAddendaTabProps> = ({
     try {
       const items = await contractService.getAddenda(contract.id);
       setAddenda(items);
-      const attachmentEntries = await Promise.all(
-        items.map(async (item) => {
-          try {
-            const files = await contractService.getAddendumAttachments(contract.id, item.id);
-            return [item.id, files] as const;
-          } catch {
-            return [item.id, []] as const;
-          }
-        }),
-      );
+      const [attachmentEntries, countEntries] = await Promise.all([
+        Promise.all(
+          items.map(async (item) => {
+            try {
+              const files = await contractService.getAddendumAttachments(contract.id, item.id);
+              return [item.id, files] as const;
+            } catch {
+              return [item.id, []] as const;
+            }
+          }),
+        ),
+        Promise.all(
+          items.map(async (item) => {
+            try {
+              const counts = await annotationService.getOpenCounts(contract.id, item.id);
+              return [item.id, counts] as const;
+            } catch {
+              return [item.id, {}] as const;
+            }
+          }),
+        ),
+      ]);
       setAttachmentsByAddendum(Object.fromEntries(attachmentEntries));
+      setAnnotationCountsByAddendum(Object.fromEntries(countEntries));
     } catch (error) {
       const parsed = parseApiError(error, 'Không thể tải danh sách phụ lục hợp đồng.');
       setLoadError(parsed.message);
@@ -164,19 +196,34 @@ export const ContractAddendaTab: React.FC<ContractAddendaTabProps> = ({
     }
   };
 
-  const handleDownloadAttachment = async (addendumId: string, file: Attachment) => {
+  const handleOpenPreview = (addendumId: string, file: Attachment) => {
+    setPreviewTarget({ addendumId, file });
+  };
+
+  const handleDeleteAttachmentFile = async (addendumId: string, file: Attachment) => {
+    setFormApiError(null);
+    setActionApiError(null);
+    setDeletingFileId(file.id);
     try {
-      const blob = await downloadWorkflowAttachment(contract.id, file.id, addendumId);
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = file.fileName;
-      link.click();
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      await contractService.deleteAttachment(contract.id, file.id, addendumId);
+      setAttachmentsByAddendum((prev) => {
+        const current = prev[addendumId] ?? [];
+        const remaining = current
+          .filter((f) => f.id !== file.id)
+          .map((f) =>
+            file.previousAttachmentId && f.id === file.previousAttachmentId
+              ? { ...f, isSuperseded: false, isMainDocument: file.isMainDocument || f.isMainDocument }
+              : f,
+          );
+        return { ...prev, [addendumId]: remaining };
+      });
+      onNotify?.('success', `Đã xóa tệp "${file.fileName}".`);
     } catch (error) {
-      const parsed = parseApiError(error, 'Không thể tải xuống tệp đính kèm.');
-      setActionApiError(parsed);
+      const parsed = parseApiError(error, 'Không thể xóa tệp đính kèm.');
+      setFormApiError(parsed);
       onNotify?.('error', parsed.message);
+    } finally {
+      setDeletingFileId(null);
     }
   };
 
@@ -185,6 +232,7 @@ export const ContractAddendaTab: React.FC<ContractAddendaTabProps> = ({
   }, [contract.id]);
 
   const resetForm = () => {
+    setEditingAddendum(null);
     setChangeType('PriceChange');
     setEffectiveFrom(contract.effectiveFrom || '');
     setNewEffectiveTo('');
@@ -199,6 +247,18 @@ export const ContractAddendaTab: React.FC<ContractAddendaTabProps> = ({
     setIsFormOpen(true);
   };
 
+  const handleOpenEditForm = (item: ContractAddendum) => {
+    if (item.status !== 'Draft' && item.status !== 'RevisionRequested') return;
+    setEditingAddendum(item);
+    setChangeType(item.changeType);
+    setEffectiveFrom(item.effectiveFrom || '');
+    setNewEffectiveTo(item.newEffectiveTo || '');
+    setNewPaymentTerms(item.newPaymentTerms || '');
+    setDescription(item.description || '');
+    setFormApiError(null);
+    setIsFormOpen(true);
+  };
+
   const handleChangeType = (nextType: AddendumChangeType) => {
     setChangeType(nextType);
     setFormApiError(null);
@@ -210,31 +270,66 @@ export const ContractAddendaTab: React.FC<ContractAddendaTabProps> = ({
     }
   };
 
-  const handleCreateAddendum = async (e: React.FormEvent) => {
+  const handleSubmitForm = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!canCreateAddendum) return;
     setFormApiError(null);
     setIsSubmitting(true);
 
-    try {
-      const created = await contractService.createAddendum(contract.id, {
-        changeType,
-        effectiveFrom,
-        newEffectiveTo: changeType === 'ExtendTerm' ? newEffectiveTo : undefined,
-        newPaymentTerms: changeType === 'PaymentTerms' ? newPaymentTerms : undefined,
-        description,
-      });
+    const payload = {
+      changeType,
+      effectiveFrom,
+      newEffectiveTo: changeType === 'ExtendTerm' ? newEffectiveTo : undefined,
+      newPaymentTerms: changeType === 'PaymentTerms' ? newPaymentTerms : undefined,
+      description,
+    };
 
-      setAddenda((prev) => [created, ...prev]);
-      setIsFormOpen(false);
-      resetForm();
-      onNotify?.('success', `Đã tạo phụ lục ${created.code} thành công.`);
+    try {
+      if (editingAddendum) {
+        const updated = await contractService.updateAddendum(contract.id, editingAddendum.id, payload);
+        setAddenda((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
+        setIsFormOpen(false);
+        resetForm();
+        onNotify?.('success', `Đã cập nhật phụ lục ${updated.code} thành công.`);
+      } else {
+        const created = await contractService.createAddendum(contract.id, payload);
+        setAddenda((prev) => [created, ...prev]);
+        setIsFormOpen(false);
+        resetForm();
+        onNotify?.('success', `Đã tạo phụ lục ${created.code} thành công.`);
+      }
     } catch (error) {
       setFormApiError(
-        parseApiError(error, 'Không thể tạo phụ lục. Vui lòng kiểm tra lại dữ liệu.'),
+        parseApiError(
+          error,
+          editingAddendum
+            ? 'Không thể cập nhật phụ lục. Vui lòng kiểm tra lại dữ liệu.'
+            : 'Không thể tạo phụ lục. Vui lòng kiểm tra lại dữ liệu.',
+        ),
       );
     } finally {
       setIsSubmitting(false);
+    }
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deletingAddendum) return;
+    setActionApiError(null);
+    setIsDeleting(true);
+    try {
+      await contractService.deleteAddendum(contract.id, deletingAddendum.id);
+      setAddenda((prev) => prev.filter((item) => item.id !== deletingAddendum.id));
+      if (editingAddendum?.id === deletingAddendum.id) {
+        setIsFormOpen(false);
+        resetForm();
+      }
+      onNotify?.('success', `Đã xóa phụ lục ${deletingAddendum.code}.`);
+      setDeletingAddendum(null);
+    } catch (error) {
+      setActionApiError(parseApiError(error, `Không thể xóa phụ lục ${deletingAddendum.code}.`));
+      setDeletingAddendum(null);
+    } finally {
+      setIsDeleting(false);
     }
   };
 
@@ -258,6 +353,15 @@ export const ContractAddendaTab: React.FC<ContractAddendaTabProps> = ({
 
   return (
     <div className="space-y-5">
+      {/* Hidden file input kept mounted even while table is hidden during editing */}
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept=".pdf,.jpg,.jpeg,.png"
+        onChange={(e) => void handleAttachmentFileSelected(e)}
+        className="hidden"
+      />
+
       {/* Header Bar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
@@ -265,24 +369,28 @@ export const ContractAddendaTab: React.FC<ContractAddendaTabProps> = ({
             Phụ lục hợp đồng ({addenda.length})
           </h3>
           <p className="text-xs text-[#4B5563] mt-0.5">
-            Theo dõi danh sách phụ lục, trạng thái phê duyệt và ngày hiệu lực điều chỉnh.
+            {editingAddendum
+              ? `Đang chỉnh sửa phụ lục ${editingAddendum.code}`
+              : 'Theo dõi danh sách phụ lục, trạng thái phê duyệt và ngày hiệu lực điều chỉnh.'}
           </p>
         </div>
 
-        <span
-          title={canCreateAddendum ? 'Tạo phụ lục mới' : 'Chỉ tạo được phụ lục khi hợp đồng ở trạng thái Đã phê duyệt (Approved) hoặc Đang hiệu lực (Active).'}
-          className="self-start sm:self-auto"
-        >
-          <button
-            type="button"
-            onClick={handleOpenForm}
-            disabled={!canCreateAddendum}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#2563EB] text-white text-xs font-semibold shadow-sm hover:bg-blue-700 transition-colors disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-500 disabled:shadow-none disabled:hover:bg-slate-300"
+        {!editingAddendum && (
+          <span
+            title={canCreateAddendum ? 'Tạo phụ lục mới' : 'Chỉ tạo được phụ lục khi hợp đồng ở trạng thái Đã phê duyệt (Approved) hoặc Đang hiệu lực (Active).'}
+            className="self-start sm:self-auto"
           >
-            <Plus className="w-3.5 h-3.5" />
-            <span>Tạo phụ lục mới</span>
-          </button>
-        </span>
+            <button
+              type="button"
+              onClick={handleOpenForm}
+              disabled={!canCreateAddendum}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#2563EB] text-white text-xs font-semibold shadow-sm hover:bg-blue-700 transition-colors disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-500 disabled:shadow-none disabled:hover:bg-slate-300"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Tạo phụ lục mới</span>
+            </button>
+          </span>
+        )}
       </div>
 
       {/* Action-level API Error Banner (e.g., submit addendum 422) */}
@@ -311,24 +419,31 @@ export const ContractAddendaTab: React.FC<ContractAddendaTabProps> = ({
         </div>
       )}
 
-      {/* Create Addendum Form */}
+      {/* Create / Edit Addendum Form */}
       {isFormOpen && (
         <form
-          onSubmit={handleCreateAddendum}
+          onSubmit={handleSubmitForm}
           className="rounded-xl border border-blue-200 bg-[#F8FAFC] p-5 space-y-4 shadow-sm"
         >
           <div className="flex items-center justify-between border-b border-[#E5E7EB] pb-3">
             <div>
               <h4 className="text-sm font-bold text-[#111827]">
-                Tạo phụ lục hợp đồng
+                {editingAddendum
+                  ? `Chỉnh sửa phụ lục ${editingAddendum.code}`
+                  : 'Tạo phụ lục hợp đồng'}
               </h4>
               <p className="text-xs text-[#4B5563]">
-                Chọn loại thay đổi và nhập thông tin hiệu lực tương ứng.
+                {editingAddendum
+                  ? 'Cập nhật thông tin phụ lục hoặc tải thêm bản scan đính kèm trước khi gửi duyệt.'
+                  : 'Chọn loại thay đổi và nhập thông tin hiệu lực tương ứng.'}
               </p>
             </div>
             <button
               type="button"
-              onClick={() => setIsFormOpen(false)}
+              onClick={() => {
+                setIsFormOpen(false);
+                resetForm();
+              }}
               className="p-1 rounded-md text-[#6B7280] hover:text-[#111827] hover:bg-white"
             >
               <X className="w-4 h-4" />
@@ -452,10 +567,207 @@ export const ContractAddendaTab: React.FC<ContractAddendaTabProps> = ({
             />
           </div>
 
+          {editingAddendum && (() => {
+            const allFiles = attachmentsByAddendum[editingAddendum.id] ?? [];
+            const v1Files = allFiles.filter((f) => (f.version ?? 1) <= 1);
+            const v2PlusFiles = allFiles.filter((f) => (f.version ?? 1) >= 2);
+            const latestActiveV1 = v1Files.find((f) => !f.isSuperseded) ?? v1Files[0];
+            const latestActiveV2 = v2PlusFiles.find((f) => !f.isSuperseded);
+            const replaceTarget = latestActiveV2 ?? latestActiveV1;
+            const nextVersionLabel = (replaceTarget?.version ?? 1) + 1;
+
+            return (
+              <div className="space-y-3">
+                {/* Section 1: Original v1 files */}
+                <div className="rounded-lg border border-slate-200 bg-slate-50 p-3.5 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs font-bold text-slate-800">
+                      Tệp phiên bản gốc
+                    </p>
+                    {v1Files.length === 0 && (
+                      <button
+                        type="button"
+                        disabled={uploadingAddendumId === editingAddendum.id}
+                        onClick={() => triggerAttachmentUpload(editingAddendum.id)}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-[#D1D5DB] bg-white px-3 py-1.5 text-xs font-semibold text-[#374151] hover:bg-[#F3F4F6] disabled:opacity-60"
+                      >
+                        {uploadingAddendumId === editingAddendum.id ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Paperclip className="w-3.5 h-3.5" />
+                        )}
+                        <span>Đính kèm tệp</span>
+                      </button>
+                    )}
+                  </div>
+                  {v1Files.length > 0 && (
+                    <div className="flex flex-wrap gap-2 pt-0.5">
+                      {v1Files.map((file) => {
+                        const openCount = annotationCountsByAddendum[editingAddendum.id]?.[file.id] ?? 0;
+                        return (
+                          <div
+                            key={file.id}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5"
+                          >
+                            <span className="rounded bg-slate-200 px-1.5 py-0.5 text-[10px] font-bold text-slate-700">
+                              v{file.version ?? 1}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => handleOpenPreview(editingAddendum.id, file)}
+                              className="max-w-[220px] truncate text-xs font-medium text-[#2563EB] hover:underline"
+                            >
+                              {file.fileName}
+                            </button>
+                            {openCount > 0 && (
+                              <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
+                                {openCount} ghi chú
+                              </span>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                {/* Section 2: Updated v2+ files */}
+                {v1Files.length > 0 && (
+                  <div className="rounded-lg border border-blue-200 bg-white p-3.5 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-xs font-bold text-[#111827]">
+                        Phiên bản cập nhật
+                      </p>
+                      <div className="flex flex-wrap items-center gap-2">
+                        {replaceTarget && (
+                          <button
+                            type="button"
+                            onClick={() => setUploadVersionTarget({ addendumId: editingAddendum.id, file: replaceTarget })}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-900 hover:bg-amber-100"
+                          >
+                            <FileUp className="w-3.5 h-3.5" />
+                            <span>Tải bản mới (v{nextVersionLabel})</span>
+                          </button>
+                        )}
+                        {v2PlusFiles.length > 0 && (
+                          <button
+                            type="button"
+                            disabled={uploadingAddendumId === editingAddendum.id}
+                            onClick={() => triggerAttachmentUpload(editingAddendum.id)}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-[#D1D5DB] bg-white px-3 py-1.5 text-xs font-semibold text-[#374151] hover:bg-[#F3F4F6] disabled:opacity-60"
+                          >
+                            {uploadingAddendumId === editingAddendum.id ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            ) : (
+                              <Paperclip className="w-3.5 h-3.5" />
+                            )}
+                            <span>Đính kèm thêm</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    {v2PlusFiles.length === 0 ? (
+                      <div className="rounded-md border border-dashed border-slate-200 bg-slate-50 px-3 py-2 text-[11px] text-slate-500">
+                        Chưa có tệp cập nhật.
+                      </div>
+                    ) : (
+                      <div className="space-y-1.5">
+                        {v2PlusFiles.map((file) => {
+                          const previousFile = file.previousAttachmentId
+                            ? allFiles.find((f) => f.id === file.previousAttachmentId)
+                            : undefined;
+                          const canDeleteFile = !file.isSuperseded;
+                          return (
+                            <div
+                              key={file.id}
+                              className={`flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 ${
+                                file.isSuperseded
+                                  ? 'border-slate-200 bg-slate-50 opacity-70'
+                                  : 'border-blue-100 bg-blue-50/40'
+                              }`}
+                            >
+                              <div className="min-w-0">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span
+                                    className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                                      file.isSuperseded
+                                        ? 'bg-slate-200 text-slate-600'
+                                        : 'bg-blue-600 text-white'
+                                    }`}
+                                  >
+                                    v{file.version ?? 2}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleOpenPreview(editingAddendum.id, file)}
+                                    className="max-w-[260px] truncate text-xs font-semibold text-[#2563EB] hover:underline"
+                                  >
+                                    {file.fileName}
+                                  </button>
+                                  {file.isSuperseded && (
+                                    <span className="rounded-full bg-slate-200 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
+                                      Bản cũ
+                                    </span>
+                                  )}
+                                </div>
+                                {file.changeNote && (
+                                  <p className="mt-0.5 text-[11px] text-emerald-700">
+                                    <strong>Đã cập nhật:</strong> {file.changeNote}
+                                  </p>
+                                )}
+                              </div>
+                              <div className="flex items-center gap-1.5">
+                                {previousFile && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setCompareTarget({
+                                        addendumId: editingAddendum.id,
+                                        oldFile: previousFile,
+                                        newFile: file,
+                                      })
+                                    }
+                                    className="inline-flex items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 px-2 py-1 text-[11px] font-semibold text-emerald-800 hover:bg-emerald-100"
+                                  >
+                                    <GitCompareArrows className="w-3 h-3" />
+                                    <span>So sánh v{previousFile.version ?? 1}</span>
+                                  </button>
+                                )}
+                                {canDeleteFile && (
+                                  <button
+                                    type="button"
+                                    disabled={deletingFileId === file.id}
+                                    onClick={() => void handleDeleteAttachmentFile(editingAddendum.id, file)}
+                                    title="Xóa tệp phiên bản mới"
+                                    className="inline-flex items-center gap-1 rounded-md border border-red-200 bg-white px-2 py-1 text-[11px] font-semibold text-red-600 hover:bg-red-50 disabled:opacity-60"
+                                  >
+                                    {deletingFileId === file.id ? (
+                                      <Loader2 className="w-3 h-3 animate-spin" />
+                                    ) : (
+                                      <Trash2 className="w-3 h-3" />
+                                    )}
+                                    <span>Xóa</span>
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+
           <div className="flex items-center justify-end gap-2.5 pt-2">
             <button
               type="button"
-              onClick={() => setIsFormOpen(false)}
+              onClick={() => {
+                setIsFormOpen(false);
+                resetForm();
+              }}
               className="px-3.5 py-2 rounded-lg border border-[#D1D5DB] bg-white text-xs font-semibold text-[#374151] hover:bg-gray-50"
             >
               Hủy
@@ -466,14 +778,14 @@ export const ContractAddendaTab: React.FC<ContractAddendaTabProps> = ({
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#2563EB] text-white text-xs font-semibold hover:bg-blue-700 disabled:opacity-60"
             >
               {isSubmitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-              <span>Lưu phụ lục</span>
+              <span>{editingAddendum ? 'Lưu thay đổi' : 'Lưu phụ lục'}</span>
             </button>
           </div>
         </form>
       )}
 
-      {/* Addenda List */}
-      {isLoading ? (
+      {/* Addenda List (hidden while editing a specific addendum) */}
+      {!editingAddendum && (isLoading ? (
         <div className="py-10 flex items-center justify-center gap-2 text-xs text-[#4B5563]">
           <Loader2 className="w-4 h-4 animate-spin text-[#2563EB]" />
           <span>Đang tải danh sách phụ lục...</span>
@@ -499,13 +811,6 @@ export const ContractAddendaTab: React.FC<ContractAddendaTabProps> = ({
         </div>
       ) : (
         <div className="overflow-x-auto border border-[#E5E7EB] rounded-xl bg-white">
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept=".pdf,.jpg,.jpeg,.png"
-            onChange={(e) => void handleAttachmentFileSelected(e)}
-            className="hidden"
-          />
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="bg-[#F8FAFC] border-b border-[#E5E7EB] text-[11px] font-bold text-[#4B5563] uppercase tracking-wider">
@@ -566,28 +871,33 @@ export const ContractAddendaTab: React.FC<ContractAddendaTabProps> = ({
                         </span>
                       )}
                     </td>
-                    <td className="py-3.5 px-4 max-w-[200px]">
-                      {files.length > 0 ? (
-                        <div className="space-y-1">
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                            <Paperclip className="w-3 h-3" />
-                            {files.length} tệp
-                          </span>
-                          <div className="space-y-0.5">
-                            {files.map((file) => (
-                              <button
-                                key={file.id}
-                                type="button"
-                                onClick={() => void handleDownloadAttachment(item.id, file)}
-                                title={`Tải xuống ${file.fileName}`}
-                                className="block max-w-full truncate text-[11px] text-[#2563EB] hover:underline text-left"
+                    <td className="py-3.5 px-4 whitespace-nowrap">
+                      {files.length > 0 ? (() => {
+                        const totalOpenNotes = Object.values(annotationCountsByAddendum[item.id] ?? {}).reduce(
+                          (sum, count) => sum + count,
+                          0,
+                        );
+                        return (
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setAttachmentDetailAddendum(item)}
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1 text-[11px] font-semibold text-blue-700 hover:bg-blue-100 transition-colors"
+                            >
+                              <Paperclip className="w-3 h-3" />
+                              <span>Xem chi tiết ({files.length})</span>
+                            </button>
+                            {totalOpenNotes > 0 && (
+                              <span
+                                title={`${totalOpenNotes} ghi chú cần sửa`}
+                                className="inline-flex rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800"
                               >
-                                {file.fileName}
-                              </button>
-                            ))}
+                                {totalOpenNotes} ghi chú
+                              </span>
+                            )}
                           </div>
-                        </div>
-                      ) : (
+                        );
+                      })() : (
                         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">
                           Chưa có tệp
                         </span>
@@ -601,21 +911,29 @@ export const ContractAddendaTab: React.FC<ContractAddendaTabProps> = ({
                         <div className="inline-flex items-center gap-1.5">
                           <button
                             type="button"
-                            disabled={uploadingAddendumId === item.id || submittingAddendumId === item.id}
-                            onClick={() => triggerAttachmentUpload(item.id)}
-                            title="Đính kèm bản scan phụ lục (PDF, JPEG, PNG — tối đa 10 MB)"
+                            disabled={submittingAddendumId === item.id || isDeleting}
+                            onClick={() => handleOpenEditForm(item)}
+                            title="Chỉnh sửa nội dung và tệp đính kèm của phụ lục"
                             className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#D1D5DB] bg-white text-[#374151] text-[11px] font-semibold hover:bg-[#F3F4F6] disabled:opacity-60"
                           >
-                            {uploadingAddendumId === item.id ? (
-                              <Loader2 className="w-3 h-3 animate-spin" />
-                            ) : (
-                              <Paperclip className="w-3 h-3" />
-                            )}
-                            <span>Đính kèm</span>
+                            <Pencil className="w-3 h-3" />
+                            <span>Chỉnh sửa</span>
                           </button>
+                          {item.status === 'Draft' && (
+                            <button
+                              type="button"
+                              disabled={submittingAddendumId === item.id || isDeleting}
+                              onClick={() => setDeletingAddendum(item)}
+                              title="Xóa phụ lục bản nháp"
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-red-200 bg-white text-red-600 text-[11px] font-semibold hover:bg-red-50 disabled:opacity-60"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                              <span>Xóa</span>
+                            </button>
+                          )}
                           <button
                             type="button"
-                            disabled={submittingAddendumId === item.id || uploadingAddendumId === item.id}
+                            disabled={submittingAddendumId === item.id || isDeleting}
                             onClick={() => void handleSubmitAddendum(item)}
                             className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#2563EB] text-white text-[11px] font-semibold hover:bg-blue-700 disabled:opacity-60"
                           >
@@ -636,6 +954,264 @@ export const ContractAddendaTab: React.FC<ContractAddendaTabProps> = ({
               })}
             </tbody>
           </table>
+        </div>
+      ))}
+
+      {attachmentDetailAddendum && (() => {
+        const detailFiles = attachmentsByAddendum[attachmentDetailAddendum.id] ?? [];
+        const detailV1 = detailFiles.filter((f) => (f.version ?? 1) <= 1);
+        const detailV2Plus = detailFiles.filter((f) => (f.version ?? 1) >= 2);
+        const canEditDetail =
+          attachmentDetailAddendum.status === 'Draft' ||
+          attachmentDetailAddendum.status === 'RevisionRequested';
+
+        const renderFileRow = (file: Attachment) => {
+          const openCount = annotationCountsByAddendum[attachmentDetailAddendum.id]?.[file.id] ?? 0;
+          const previousFile = file.previousAttachmentId
+            ? detailFiles.find((f) => f.id === file.previousAttachmentId)
+            : undefined;
+          const versionNum = file.version ?? 1;
+          return (
+            <div
+              key={file.id}
+              className={`flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2.5 ${
+                file.isSuperseded
+                  ? 'border-slate-200 bg-slate-50 opacity-75'
+                  : 'border-slate-200 bg-white'
+              }`}
+            >
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span
+                    className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                      file.isSuperseded
+                        ? 'bg-slate-200 text-slate-600'
+                        : 'bg-blue-100 text-blue-800'
+                    }`}
+                  >
+                    v{versionNum}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => handleOpenPreview(attachmentDetailAddendum.id, file)}
+                    className="max-w-[260px] truncate text-xs font-semibold text-[#2563EB] hover:underline"
+                  >
+                    {file.fileName}
+                  </button>
+                  {openCount > 0 && (
+                    <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+                      {openCount} ghi chú
+                    </span>
+                  )}
+                </div>
+                <p className="mt-0.5 text-[11px] text-slate-500">
+                  {(file.sizeBytes / (1024 * 1024)).toFixed(2)} MB · {file.uploadedAt}
+                </p>
+                {file.changeNote && (
+                  <p className="mt-0.5 text-[11px] text-emerald-700">
+                    <strong>Đã cập nhật:</strong> {file.changeNote}
+                  </p>
+                )}
+              </div>
+              <div className="flex shrink-0 items-center gap-1.5">
+                {previousFile && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setCompareTarget({
+                        addendumId: attachmentDetailAddendum.id,
+                        oldFile: previousFile,
+                        newFile: file,
+                      })
+                    }
+                    className="inline-flex items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-800 hover:bg-emerald-100"
+                  >
+                    <GitCompareArrows className="w-3 h-3" />
+                    <span>So sánh v{previousFile.version ?? 1}</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => handleOpenPreview(attachmentDetailAddendum.id, file)}
+                  className="inline-flex items-center gap-1 rounded-md border border-blue-200 bg-blue-50 px-2.5 py-1 text-[11px] font-semibold text-blue-700 hover:bg-blue-100"
+                >
+                  <span>Xem &amp; Ghi chú</span>
+                </button>
+                {canEditDetail && versionNum >= 2 && !file.isSuperseded && (
+                  <button
+                    type="button"
+                    disabled={deletingFileId === file.id}
+                    onClick={() => void handleDeleteAttachmentFile(attachmentDetailAddendum.id, file)}
+                    className="inline-flex items-center gap-1 rounded-md border border-red-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-red-600 hover:bg-red-50 disabled:opacity-60"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                    <span>Xóa</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          );
+        };
+
+        return (
+          <div
+            className="fixed inset-0 z-[94] flex items-center justify-center bg-slate-950/55 p-4"
+            onClick={() => setAttachmentDetailAddendum(null)}
+          >
+            <section
+              role="dialog"
+              aria-modal="true"
+              onClick={(e) => e.stopPropagation()}
+              className="flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl"
+            >
+              <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">
+                <div>
+                  <h3 className="text-sm font-bold text-[#111827]">
+                    Tệp đính kèm — {attachmentDetailAddendum.code}
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    {detailFiles.length} tệp
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setAttachmentDetailAddendum(null)}
+                  aria-label="Đóng"
+                  className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+              <div className="flex-1 space-y-4 overflow-y-auto p-5">
+                <div className="space-y-2">
+                  <p className="text-xs font-bold text-slate-800">Tệp phiên bản gốc</p>
+                  {detailV1.length > 0 ? (
+                    <div className="space-y-2">{detailV1.map(renderFileRow)}</div>
+                  ) : (
+                    <p className="text-xs text-slate-500">Chưa có tệp phiên bản gốc.</p>
+                  )}
+                </div>
+                <div className="space-y-2 border-t border-slate-100 pt-4">
+                  <p className="text-xs font-bold text-slate-800">Phiên bản cập nhật</p>
+                  {detailV2Plus.length > 0 ? (
+                    <div className="space-y-2">{detailV2Plus.map(renderFileRow)}</div>
+                  ) : (
+                    <p className="text-xs text-slate-500">Chưa có tệp cập nhật.</p>
+                  )}
+                </div>
+              </div>
+              <div className="flex justify-end border-t border-slate-100 bg-slate-50 px-5 py-3">
+                <button
+                  type="button"
+                  onClick={() => setAttachmentDetailAddendum(null)}
+                  className="rounded-lg border border-slate-300 bg-white px-4 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                >
+                  Đóng
+                </button>
+              </div>
+            </section>
+          </div>
+        );
+      })()}
+
+      {previewTarget && (
+        <DocumentAnnotationModal
+          contractId={contract.id}
+          addendumId={previewTarget.addendumId}
+          file={previewTarget.file}
+          currentUserId={user?.id}
+          isAdmin={Boolean(user?.roles?.includes('ADMIN'))}
+          canAnnotate
+          onClose={() => setPreviewTarget(null)}
+          onAnnotationsChanged={(attachmentId, openCount) => {
+            const targetAddendumId = previewTarget.addendumId;
+            setAnnotationCountsByAddendum((prev) => {
+              const current = prev[targetAddendumId] ?? {};
+              if (current[attachmentId] === openCount) return prev;
+              return {
+                ...prev,
+                [targetAddendumId]: { ...current, [attachmentId]: openCount },
+              };
+            });
+          }}
+        />
+      )}
+      {uploadVersionTarget && (
+        <UploadNewVersionModal
+          contractId={contract.id}
+          addendumId={uploadVersionTarget.addendumId}
+          targetFile={uploadVersionTarget.file}
+          onClose={() => setUploadVersionTarget(null)}
+          onUploaded={(newFile, oldAttachmentId) => {
+            const targetAddendumId = uploadVersionTarget.addendumId;
+            setAttachmentsByAddendum((prev) => {
+              const current = prev[targetAddendumId] ?? [];
+              return {
+                ...prev,
+                [targetAddendumId]: [
+                  newFile,
+                  ...current.map((f) =>
+                    f.id === oldAttachmentId
+                      ? { ...f, isSuperseded: true, isMainDocument: false }
+                      : f,
+                  ),
+                ],
+              };
+            });
+            onNotify?.('success', `Đã tải phiên bản v${newFile.version ?? 2} cho phụ lục.`);
+          }}
+        />
+      )}
+      {compareTarget && (
+        <DocumentCompareModal
+          contractId={contract.id}
+          addendumId={compareTarget.addendumId}
+          oldFile={compareTarget.oldFile}
+          newFile={compareTarget.newFile}
+          onClose={() => setCompareTarget(null)}
+        />
+      )}
+      {deletingAddendum && (
+        <div
+          className="fixed inset-0 z-[95] flex items-center justify-center bg-slate-950/50 p-4"
+          onClick={() => !isDeleting && setDeletingAddendum(null)}
+        >
+          <section
+            role="alertdialog"
+            aria-modal="true"
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl space-y-4"
+          >
+            <div>
+              <h3 className="text-base font-bold text-[#111827]">
+                Xác nhận xóa phụ lục bản nháp
+              </h3>
+              <p className="mt-2 text-xs leading-relaxed text-[#4B5563]">
+                Bạn có chắc chắn muốn xóa phụ lục{' '}
+                <strong className="font-mono text-[#111827]">{deletingAddendum.code}</strong>?
+                Toàn bộ tệp đính kèm của bản nháp này cũng sẽ bị xóa.
+              </p>
+            </div>
+            <div className="flex justify-end gap-2 border-t border-[#E5E7EB] pt-4">
+              <button
+                type="button"
+                disabled={isDeleting}
+                onClick={() => setDeletingAddendum(null)}
+                className="rounded-lg border border-[#D1D5DB] px-3.5 py-2 text-xs font-semibold text-[#374151] hover:bg-gray-50 disabled:opacity-60"
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                disabled={isDeleting}
+                onClick={() => void handleConfirmDelete()}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-red-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-60"
+              >
+                {isDeleting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                <span>Xóa phụ lục</span>
+              </button>
+            </div>
+          </section>
         </div>
       )}
     </div>
