@@ -34,15 +34,15 @@ export default function ProfilePage({ user }: { user: UserDto }) {
     <div className="space-y-6 animate-fadeIn">
       {/* Page Title */}
       <div>
-        <div className="flex items-center gap-2 text-xs font-semibold text-[#4B5563] uppercase tracking-wider">
-          <span>TÀI KHOẢN NHÂN SỰ</span>
+        <div className="flex items-center gap-2 text-xs font-semibold text-slate-500 uppercase tracking-[0.04em]">
+          <span>Tài khoản nhân sự</span>
           <span>•</span>
-          <span className="text-[#2563EB]">THÔNG TIN ĐỊNH DANH &amp; PHÂN QUYỀN</span>
+          <span className="text-blue-600">Thông tin định danh &amp; phân quyền</span>
         </div>
-        <h1 className="text-2xl sm:text-3xl font-extrabold text-[#111827] tracking-tight mt-1">
-          Hồ sơ Cá nhân
+        <h1 className="text-2xl font-bold text-slate-900 tracking-tight mt-1">
+          Hồ sơ cá nhân
         </h1>
-        <p className="text-xs sm:text-sm text-[#4B5563] mt-1">
+        <p className="text-sm text-slate-600 mt-1">
           Chi tiết tài khoản, phân bổ tổ chức và các quyền hạn được hệ thống phê duyệt chuẩn RBAC.
         </p>
       </div>

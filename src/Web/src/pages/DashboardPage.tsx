@@ -112,7 +112,7 @@ export default function DashboardPage({
               <span className="text-blue-100 font-normal">{currentDateFormatted}</span>
             </div>
 
-            <h1 className="text-3xl sm:text-4xl lg:text-5xl font-extrabold tracking-tight text-white leading-tight">
+            <h1 className="text-3xl sm:text-4xl font-bold tracking-tight text-white leading-[1.2]">
               Chào buổi sáng, {firstName}!
             </h1>
 
@@ -178,7 +178,7 @@ export default function DashboardPage({
       <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
         <div className="bg-white rounded-xl border border-[#E5E7EB] p-5 shadow-sm hover:border-[#DBEAFE] hover:-translate-y-0.5 transition-all duration-200">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-[#4B5563] uppercase tracking-wider">
+            <span className="text-xs font-semibold text-slate-600 uppercase tracking-[0.03em]">
               Khách hàng đối tác
             </span>
             <span className="w-10 h-10 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center">
@@ -186,7 +186,7 @@ export default function DashboardPage({
             </span>
           </div>
           <div className="mt-4 flex items-baseline justify-between">
-            <span className="text-3xl font-extrabold text-[#111827] tracking-tight">
+            <span className="text-3xl font-bold text-slate-900 tracking-tight tabular-nums">
               86
             </span>
             <span className="inline-flex items-center text-xs font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
@@ -200,7 +200,7 @@ export default function DashboardPage({
 
         <div className="bg-white rounded-xl border border-[#E5E7EB] p-5 shadow-sm hover:border-[#DBEAFE] hover:-translate-y-0.5 transition-all duration-200">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-[#4B5563] uppercase tracking-wider">
+            <span className="text-xs font-semibold text-slate-600 uppercase tracking-[0.03em]">
               Hợp đồng đang thực hiện
             </span>
             <span className="w-10 h-10 rounded-lg bg-blue-50 text-[#2563EB] flex items-center justify-center">
@@ -208,7 +208,7 @@ export default function DashboardPage({
             </span>
           </div>
           <div className="mt-4 flex items-baseline justify-between">
-            <span className="text-3xl font-extrabold text-[#111827] tracking-tight">
+            <span className="text-3xl font-bold text-slate-900 tracking-tight tabular-nums">
               142
             </span>
             <span className="inline-flex items-center text-xs font-semibold text-[#2563EB] bg-[#EFF6FF] px-2 py-0.5 rounded border border-[#DBEAFE]">
@@ -222,7 +222,7 @@ export default function DashboardPage({
 
         <div className="bg-white rounded-xl border border-[#E5E7EB] p-5 shadow-sm hover:border-[#DBEAFE] hover:-translate-y-0.5 transition-all duration-200">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-[#4B5563] uppercase tracking-wider">
+            <span className="text-xs font-semibold text-slate-600 uppercase tracking-[0.03em]">
               Giá trị cam kết
             </span>
             <span className="w-10 h-10 rounded-lg bg-blue-50 text-[#1E3A8A] flex items-center justify-center">
@@ -230,7 +230,7 @@ export default function DashboardPage({
             </span>
           </div>
           <div className="mt-4 flex items-baseline justify-between">
-            <span className="text-3xl font-extrabold text-[#1E3A8A] tracking-tight">
+            <span className="text-3xl font-bold text-[#1E3A8A] tracking-tight tabular-nums">
               48.5 Tỷ
             </span>
             <span className="inline-flex items-center text-xs font-semibold text-[#1E3A8A] bg-blue-50 px-2 py-0.5 rounded border border-blue-200">
@@ -244,7 +244,7 @@ export default function DashboardPage({
 
         <div className="bg-white rounded-xl border border-[#E5E7EB] p-5 shadow-sm hover:border-[#DBEAFE] hover:-translate-y-0.5 transition-all duration-200">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-[#4B5563] uppercase tracking-wider">
+            <span className="text-xs font-semibold text-slate-600 uppercase tracking-[0.03em]">
               Hồ sơ chờ phê duyệt
             </span>
             <span className="w-10 h-10 rounded-lg bg-amber-50 text-[#D97706] flex items-center justify-center">
@@ -252,7 +252,7 @@ export default function DashboardPage({
             </span>
           </div>
           <div className="mt-4 flex items-baseline justify-between">
-            <span className="text-3xl font-extrabold text-[#D97706] tracking-tight">
+            <span className="text-3xl font-bold text-[#D97706] tracking-tight tabular-nums">
               07
             </span>
             <span className="inline-flex items-center text-xs font-semibold text-amber-700 bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
@@ -311,7 +311,7 @@ export default function DashboardPage({
                       />
                     </span>
                     <span
-                      className={`text-[10px] font-bold px-2 py-0.5 rounded border tracking-wider ${config.badgeColor}`}
+                      className={`text-[11px] font-semibold px-2 py-0.5 rounded border ${config.badgeColor}`}
                     >
                       {config.tag}
                     </span>

@@ -43,22 +43,13 @@ interface StatusVisual {
 
 function getPersonLabel(step: WorkflowTimelineStep, phase: StepPhase): string | null {
   if (phase === 'completed') {
-    if (step.approverFullName && step.approverUsername) {
-      return `${step.approverFullName} (${step.approverUsername})`;
-    }
     return step.approverFullName || step.approverUsername || null;
   }
 
   if (phase === 'in_progress') {
-    if (step.assigneeFullName && step.assigneeUsername) {
-      return `${step.assigneeFullName} (${step.assigneeUsername})`;
-    }
     return step.assigneeFullName || step.assigneeUsername || null;
   }
 
-  if (step.plannedAssigneeFullName && step.plannedAssigneeUsername) {
-    return `${step.plannedAssigneeFullName} (${step.plannedAssigneeUsername})`;
-  }
   return step.plannedAssigneeFullName || step.plannedAssigneeUsername || null;
 }
 

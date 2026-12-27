@@ -266,10 +266,10 @@ export default function WorkflowConfigurationPage() {
     <div className="space-y-6 animate-fadeIn">
       <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-wider text-blue-700">Quản trị hệ thống</p>
-          <h1 className="mt-1 text-2xl font-extrabold text-slate-900">Cấu hình quy trình</h1>
+          <p className="text-xs font-semibold uppercase tracking-[0.04em] text-blue-600">Quản trị hệ thống</p>
+          <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-900">Cấu hình quy trình</h1>
         </div>
-        <button type="button" onClick={startCreate} className="rounded-lg bg-blue-800 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-900">+ Tạo quy trình</button>
+        <button type="button" onClick={startCreate} className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700">+ Tạo quy trình</button>
       </header>
 
       {pageError && <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{pageError}</div>}

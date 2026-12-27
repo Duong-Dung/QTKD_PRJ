@@ -13,6 +13,7 @@ import type {
   WorkflowDecisionResultDto,
   WorkflowDefinitionDto,
   WorkflowEntityType,
+  WorkflowHistoryItemDto,
   WorkflowInboxResponse,
   WorkflowTimelineDto,
 } from "../types/workflow";
@@ -329,6 +330,15 @@ export function getWorkflowTimeline(
 ) {
   return apiRequest<WorkflowTimelineDto>(
     `/api/v1/workflow/${entityType}/${entityId}/timeline`,
+  );
+}
+
+export function getWorkflowHistory(
+  entityType: WorkflowEntityType,
+  entityId: string,
+) {
+  return apiRequest<WorkflowHistoryItemDto[]>(
+    `/api/v1/workflow/${entityType}/${entityId}/history`,
   );
 }
 

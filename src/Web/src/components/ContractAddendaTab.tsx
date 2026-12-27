@@ -25,6 +25,7 @@ import { annotationService } from '../services/annotationService';
 import { DocumentAnnotationModal } from './DocumentAnnotationModal';
 import { DocumentCompareModal } from './DocumentCompareModal';
 import { UploadNewVersionModal } from './UploadNewVersionModal';
+import { RichTextEditor, stripHtmlText } from './RichTextEditor';
 import { contractService, mapAttachmentResponseToAttachment } from '../services/contractService';
 import { StatusBadge } from './StatusBadge';
 
@@ -110,7 +111,9 @@ export const ContractAddendaTab: React.FC<ContractAddendaTabProps> = ({
   const [uploadVersionTarget, setUploadVersionTarget] = useState<{ addendumId: string; file: Attachment } | null>(null);
   const [compareTarget, setCompareTarget] = useState<{ addendumId: string; oldFile: Attachment; newFile: Attachment } | null>(null);
   const [uploadingAddendumId, setUploadingAddendumId] = useState<string | null>(null);
+  const [pendingFiles, setPendingFiles] = useState<File[]>([]);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const pendingFileInputRef = useRef<HTMLInputElement | null>(null);
   const uploadTargetIdRef = useRef<string | null>(null);
   const [formApiError, setFormApiError] = useState<ApiErrorBannerState | null>(null);
   const [actionApiError, setActionApiError] = useState<ApiErrorBannerState | null>(null);
@@ -238,6 +241,7 @@ export const ContractAddendaTab: React.FC<ContractAddendaTabProps> = ({
     setNewEffectiveTo('');
     setNewPaymentTerms('');
     setDescription('');
+    setPendingFiles([]);
     setFormApiError(null);
   };
 
@@ -274,6 +278,18 @@ export const ContractAddendaTab: React.FC<ContractAddendaTabProps> = ({
     e.preventDefault();
     if (!canCreateAddendum) return;
     setFormApiError(null);
+
+    if (
+      (changeType === 'PriceChange' || changeType === 'AddService') &&
+      !stripHtmlText(description)
+    ) {
+      setFormApiError({
+        message: 'Vui lòng nhập mô tả chi tiết thay đổi.',
+        details: [],
+      });
+      return;
+    }
+
     setIsSubmitting(true);
 
     const payload = {
@@ -294,9 +310,46 @@ export const ContractAddendaTab: React.FC<ContractAddendaTabProps> = ({
       } else {
         const created = await contractService.createAddendum(contract.id, payload);
         setAddenda((prev) => [created, ...prev]);
+
+        const uploadedAttachments: Attachment[] = [];
+        const failedFiles: string[] = [];
+        for (let idx = 0; idx < pendingFiles.length; idx += 1) {
+          const file = pendingFiles[idx];
+          try {
+            const uploaded = await contractService.uploadAddendumAttachment(
+              contract.id,
+              created.id,
+              file,
+              idx === 0,
+            );
+            uploadedAttachments.push(mapAttachmentResponseToAttachment(uploaded));
+          } catch {
+            failedFiles.push(file.name);
+          }
+        }
+
+        if (uploadedAttachments.length > 0) {
+          setAttachmentsByAddendum((prev) => ({
+            ...prev,
+            [created.id]: uploadedAttachments,
+          }));
+        }
+
         setIsFormOpen(false);
         resetForm();
-        onNotify?.('success', `Đã tạo phụ lục ${created.code} thành công.`);
+
+        if (failedFiles.length > 0) {
+          const msg = `Đã tạo phụ lục ${created.code}, nhưng tải thất bại ${failedFiles.length} tệp (${failedFiles.join(', ')}). Vui lòng mở Chỉnh sửa để tải lại (chỉ hỗ trợ PDF, PNG, JPG tối đa 10 MB).`;
+          setActionApiError({ message: msg, details: [] });
+          onNotify?.('error', msg);
+        } else if (uploadedAttachments.length > 0) {
+          onNotify?.(
+            'success',
+            `Đã tạo phụ lục ${created.code} và đính kèm ${uploadedAttachments.length} tệp thành công.`,
+          );
+        } else {
+          onNotify?.('success', `Đã tạo phụ lục ${created.code} thành công.`);
+        }
       }
     } catch (error) {
       setFormApiError(
@@ -551,11 +604,11 @@ export const ContractAddendaTab: React.FC<ContractAddendaTabProps> = ({
                 <span className="text-red-500">*</span>
               )}
             </label>
-            <textarea
-              rows={3}
-              required={changeType === 'PriceChange' || changeType === 'AddService'}
+            <RichTextEditor
               value={description}
-              onChange={(e) => setDescription(e.target.value)}
+              onChange={setDescription}
+              maxLength={1000}
+              minHeight={140}
               placeholder={
                 changeType === 'PriceChange'
                   ? 'Nhập chi tiết điều chỉnh đơn giá...'
@@ -563,9 +616,73 @@ export const ContractAddendaTab: React.FC<ContractAddendaTabProps> = ({
                     ? 'Nhập danh mục dịch vụ bổ sung...'
                     : 'Ghi chú bổ sung cho phụ lục (nếu có)...'
               }
-              className="w-full rounded-lg border border-[#D1D5DB] bg-white px-3 py-2 text-xs text-[#111827] focus:border-[#2563EB] focus:outline-none"
             />
           </div>
+
+          {!editingAddendum && (
+            <div className="space-y-2">
+              <label className="block text-xs font-semibold text-[#111827]">
+                Tệp đính kèm
+              </label>
+              <input
+                ref={pendingFileInputRef}
+                type="file"
+                multiple
+                accept=".pdf,.png,.jpg,.jpeg"
+                className="hidden"
+                onChange={(e) => {
+                  const picked = e.target.files ? Array.from(e.target.files) : [];
+                  e.target.value = '';
+                  if (picked.length === 0) return;
+                  setPendingFiles((prev) => [...prev, ...picked]);
+                }}
+              />
+              <button
+                type="button"
+                onClick={() => pendingFileInputRef.current?.click()}
+                className="w-full rounded-lg border-2 border-dashed border-blue-200 bg-blue-50/40 px-4 py-4 text-center hover:border-blue-400 hover:bg-blue-50/70 transition-colors"
+              >
+                <Paperclip className="mx-auto mb-1.5 h-5 w-5 text-blue-600" />
+                <p className="text-xs font-semibold text-slate-800">
+                  Bấm để chọn tệp đính kèm cho phụ lục
+                </p>
+                <p className="mt-0.5 text-[11px] text-slate-500">
+                  Hỗ trợ PDF, PNG, JPG (tối đa 10 MB mỗi tệp)
+                </p>
+              </button>
+
+              {pendingFiles.length > 0 && (
+                <div className="space-y-1.5">
+                  {pendingFiles.map((file, idx) => (
+                    <div
+                      key={`${file.name}-${file.lastModified}-${idx}`}
+                      className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate text-xs font-medium text-slate-900">
+                          {file.name}
+                        </p>
+                        <p className="text-[11px] text-slate-500">
+                          {(file.size / (1024 * 1024)).toFixed(2)} MB
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPendingFiles((prev) => prev.filter((_, i) => i !== idx))
+                        }
+                        className="inline-flex items-center gap-1 rounded-md border border-red-200 bg-white px-2 py-1 text-[11px] font-semibold text-red-600 hover:bg-red-50"
+                        title="Bỏ tệp này"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                        <span>Xóa</span>
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
 
           {editingAddendum && (() => {
             const allFiles = attachmentsByAddendum[editingAddendum.id] ?? [];
@@ -861,13 +978,13 @@ export const ContractAddendaTab: React.FC<ContractAddendaTabProps> = ({
                           </div>
                           {item.description && (
                             <div className="text-[11px] text-[#6B7280] line-clamp-1">
-                              {item.description}
+                              {stripHtmlText(item.description)}
                             </div>
                           )}
                         </div>
                       ) : (
                         <span className="line-clamp-2">
-                          {item.description || '—'}
+                          {item.description ? stripHtmlText(item.description) || '—' : '—'}
                         </span>
                       )}
                     </td>
@@ -1035,7 +1152,7 @@ export const ContractAddendaTab: React.FC<ContractAddendaTabProps> = ({
                   onClick={() => handleOpenPreview(attachmentDetailAddendum.id, file)}
                   className="inline-flex items-center gap-1 rounded-md border border-blue-200 bg-blue-50 px-2.5 py-1 text-[11px] font-semibold text-blue-700 hover:bg-blue-100"
                 >
-                  <span>Xem &amp; Ghi chú</span>
+                  <span>Xem tệp</span>
                 </button>
                 {canEditDetail && versionNum >= 2 && !file.isSuperseded && (
                   <button
@@ -1055,7 +1172,7 @@ export const ContractAddendaTab: React.FC<ContractAddendaTabProps> = ({
 
         return (
           <div
-            className="fixed inset-0 z-[94] flex items-center justify-center bg-slate-950/55 p-4"
+            className="fixed inset-0 !m-0 z-[94] flex items-center justify-center bg-slate-950/55 p-4"
             onClick={() => setAttachmentDetailAddendum(null)}
           >
             <section
@@ -1121,7 +1238,7 @@ export const ContractAddendaTab: React.FC<ContractAddendaTabProps> = ({
           file={previewTarget.file}
           currentUserId={user?.id}
           isAdmin={Boolean(user?.roles?.includes('ADMIN'))}
-          canAnnotate
+          canAnnotate={false}
           onClose={() => setPreviewTarget(null)}
           onAnnotationsChanged={(attachmentId, openCount) => {
             const targetAddendumId = previewTarget.addendumId;
@@ -1168,12 +1285,13 @@ export const ContractAddendaTab: React.FC<ContractAddendaTabProps> = ({
           addendumId={compareTarget.addendumId}
           oldFile={compareTarget.oldFile}
           newFile={compareTarget.newFile}
+          allFiles={attachmentsByAddendum[compareTarget.addendumId] ?? []}
           onClose={() => setCompareTarget(null)}
         />
       )}
       {deletingAddendum && (
         <div
-          className="fixed inset-0 z-[95] flex items-center justify-center bg-slate-950/50 p-4"
+          className="fixed inset-0 !m-0 z-[95] flex items-center justify-center bg-slate-950/50 p-4"
           onClick={() => !isDeleting && setDeletingAddendum(null)}
         >
           <section

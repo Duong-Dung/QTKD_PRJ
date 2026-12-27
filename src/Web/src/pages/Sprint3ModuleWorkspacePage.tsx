@@ -2,15 +2,25 @@ import { useEffect, useState } from 'react';
 import { contractService } from '../services/contractService';
 import type { Contract } from '../types/contract';
 import { ContractPricingTab } from '../components/ContractPricingTab';
-import { ContractPeriodsTab } from '../components/ContractPeriodsTab';
-import { ContractPaymentsTab } from '../components/ContractPaymentsTab';
-import { ProductionRecordsTab } from '../components/ProductionRecordsTab';
+import ProductionWorkspacePage from './ProductionWorkspacePage';
+import PaymentWorkspacePage from './PaymentWorkspacePage';
 
 interface Sprint3ModuleWorkspacePageProps {
   mode: 'pricing' | 'production' | 'payments';
 }
 
 export default function Sprint3ModuleWorkspacePage({ mode }: Sprint3ModuleWorkspacePageProps) {
+  if (mode === 'production') {
+    return <ProductionWorkspacePage />;
+  }
+  if (mode === 'payments') {
+    return <PaymentWorkspacePage />;
+  }
+
+  return <PricingWorkspace />;
+}
+
+function PricingWorkspace() {
   const [contracts, setContracts] = useState<Contract[]>([]);
   const [selectedContractId, setSelectedContractId] = useState<string>('');
   const [isLoading, setIsLoading] = useState(true);
@@ -42,12 +52,7 @@ export default function Sprint3ModuleWorkspacePage({ mode }: Sprint3ModuleWorksp
 
   const selectedContract = contracts.find((c) => c.id === selectedContractId) ?? null;
 
-  const title =
-    mode === 'pricing'
-      ? 'Quản lý Biểu giá & Phiên bản'
-      : mode === 'production'
-        ? 'Quản lý Kỳ thanh toán & Chốt kỳ'
-        : 'Quản lý Đối soát & Thanh toán';
+  const title = 'Quản lý Biểu giá & Phiên bản';
 
   return (
     <div className="space-y-4">
@@ -95,38 +100,13 @@ export default function Sprint3ModuleWorkspacePage({ mode }: Sprint3ModuleWorksp
         </div>
       ) : (
         <div className="bg-white rounded-xl border border-[#E5E7EB] p-6 shadow-sm">
-          {mode === 'pricing' && (
-            <ContractPricingTab
-              contractId={selectedContract.id}
-              contractCode={selectedContract.code}
-              contractStatus={selectedContract.status}
-              defaultValidFrom={selectedContract.effectiveFrom.split('T')[0]}
-              defaultValidTo={selectedContract.effectiveTo.split('T')[0]}
-            />
-          )}
-          {mode === 'production' && (
-            <div className="space-y-8">
-              <ProductionRecordsTab
-                contractId={selectedContract.id}
-                contractCode={selectedContract.code}
-                contractStatus={selectedContract.status}
-              />
-              <ContractPeriodsTab
-                contractId={selectedContract.id}
-                contractCode={selectedContract.code}
-                contractStatus={selectedContract.status}
-                contractEffectiveFrom={selectedContract.effectiveFrom.split('T')[0]}
-                contractEffectiveTo={selectedContract.effectiveTo.split('T')[0]}
-              />
-            </div>
-          )}
-          {mode === 'payments' && (
-            <ContractPaymentsTab
-              contractId={selectedContract.id}
-              contractCode={selectedContract.code}
-              paymentOwnerUserId={selectedContract.paymentOwnerUserId}
-            />
-          )}
+          <ContractPricingTab
+            contractId={selectedContract.id}
+            contractCode={selectedContract.code}
+            contractStatus={selectedContract.status}
+            defaultValidFrom={selectedContract.effectiveFrom.split('T')[0]}
+            defaultValidTo={selectedContract.effectiveTo.split('T')[0]}
+          />
         </div>
       )}
     </div>

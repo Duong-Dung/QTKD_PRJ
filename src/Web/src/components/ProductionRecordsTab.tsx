@@ -10,6 +10,8 @@ interface ProductionRecordsTabProps {
   contractId: string;
   contractCode: string;
   contractStatus: string;
+  initialFrom?: string;
+  initialTo?: string;
 }
 
 function currentMonthRange() {
@@ -29,16 +31,29 @@ function readableImportErrors(error: ApiError): string[] {
   );
 }
 
-export function ProductionRecordsTab({ contractId, contractCode, contractStatus }: ProductionRecordsTabProps) {
+export function ProductionRecordsTab({
+  contractId,
+  contractCode,
+  contractStatus,
+  initialFrom,
+  initialTo,
+}: ProductionRecordsTabProps) {
   const initialRange = useMemo(currentMonthRange, []);
-  const [from, setFrom] = useState(initialRange.from);
-  const [to, setTo] = useState(initialRange.to);
+  const [from, setFrom] = useState(initialFrom || initialRange.from);
+  const [to, setTo] = useState(initialTo || initialRange.to);
+
+  useEffect(() => {
+    if (initialFrom) setFrom(initialFrom);
+    if (initialTo) setTo(initialTo);
+    if (initialFrom) setOccurredOn(initialFrom);
+  }, [initialFrom, initialTo]);
   const [records, setRecords] = useState<ProductionRecordDto[]>([]);
   const [totals, setTotals] = useState<ProductionTotalDto[]>([]);
   const [periods, setPeriods] = useState<BillingPeriodDto[]>([]);
   const [periodsLoaded, setPeriodsLoaded] = useState(false);
   const [services, setServices] = useState<ServiceCatalogItemDto[]>([]);
   const [loading, setLoading] = useState(true);
+  const [hasContractPriceListServices, setHasContractPriceListServices] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -51,6 +66,7 @@ export function ProductionRecordsTab({ contractId, contractCode, contractStatus 
   const [importing, setImporting] = useState(false);
   const csvInput = useRef<HTMLInputElement | null>(null);
   const isActiveContract = contractStatus === 'Active';
+  const selectedService = services.find((item) => item.id === serviceId) ?? null;
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -75,18 +91,57 @@ export function ProductionRecordsTab({ contractId, contractCode, contractStatus 
 
   useEffect(() => {
     let active = true;
-    pricingService.getCatalog()
-      .then((catalog) => {
-        if (active) {
-          setServices(catalog.services);
-          setServiceId((current) => current || catalog.services[0]?.id || '');
+    Promise.all([
+      pricingService.getCatalog(),
+      pricingService.getByContract(contractId),
+    ])
+      .then(([catalog, priceListsPaged]) => {
+        if (!active) return;
+        const catalogById = new Map(catalog.services.map((s) => [s.id, s]));
+        const allowedMap = new Map<string, ServiceCatalogItemDto>();
+
+        for (const pl of priceListsPaged.items ?? []) {
+          for (const item of pl.items ?? []) {
+            if (!item.serviceCatalogItemId) continue;
+            if (allowedMap.has(item.serviceCatalogItemId)) continue;
+            const catItem = catalogById.get(item.serviceCatalogItemId);
+            if (catItem) {
+              allowedMap.set(item.serviceCatalogItemId, {
+                ...catItem,
+                unitOfMeasureId: item.unitOfMeasureId || catItem.unitOfMeasureId,
+                defaultUnit: item.unit || catItem.defaultUnit,
+              });
+            } else {
+              allowedMap.set(item.serviceCatalogItemId, {
+                id: item.serviceCatalogItemId,
+                code: item.serviceCode,
+                name: item.serviceName,
+                serviceCategoryId: pl.serviceCategoryId || '',
+                serviceCategoryCode: pl.serviceCategory || '',
+                serviceCategoryName: pl.serviceCategory || '',
+                unitOfMeasureId: item.unitOfMeasureId || '',
+                defaultUnit: item.unit || '',
+                defaultUnitPrice: item.unitPrice,
+                vatRate: item.vatRate,
+              });
+            }
+          }
         }
+
+        const filteredServices = Array.from(allowedMap.values());
+        setHasContractPriceListServices(filteredServices.length > 0);
+        setServices(filteredServices);
+        setServiceId((current) =>
+          filteredServices.some((s) => s.id === current)
+            ? current
+            : (filteredServices[0]?.id ?? ''),
+        );
       })
       .catch((catalogError: unknown) => {
         if (active) setError(catalogError instanceof Error ? catalogError.message : 'Không thể tải danh mục dịch vụ.');
       });
     return () => { active = false; };
-  }, []);
+  }, [contractId]);
 
   useEffect(() => {
     void loadData();
@@ -217,11 +272,30 @@ export function ProductionRecordsTab({ contractId, contractCode, contractStatus 
 
       {error && <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800">{error}</div>}
       {contractStatus !== 'Active' && <div className="flex gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900"><AlertTriangle className="h-4 w-4 shrink-0" />Chỉ hợp đồng đang hiệu lực mới được ghi nhận sản lượng.</div>}
+      {!hasContractPriceListServices && <div className="flex gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900"><AlertTriangle className="h-4 w-4 shrink-0" />Hợp đồng chưa có dịch vụ nào được đăng ký trong bảng giá.</div>}
 
       <form onSubmit={(event) => void save(event)} className="grid gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:grid-cols-[1fr_1.5fr_1fr_2fr_auto] sm:items-end">
         <label className="text-[11px] font-semibold text-slate-600">Ngày phát sinh<input required type="date" value={occurredOn} onChange={(event) => setOccurredOn(event.target.value)} className="mt-1 h-9 w-full rounded-lg border border-slate-300 px-2 text-xs" /></label>
         <label className="text-[11px] font-semibold text-slate-600">Dịch vụ<select required value={serviceId} onChange={(event) => setServiceId(event.target.value)} className="mt-1 h-9 w-full rounded-lg border border-slate-300 px-2 text-xs"><option value="">Chọn dịch vụ</option>{services.map((service) => <option key={service.id} value={service.id}>{service.code} — {service.name}</option>)}</select></label>
-        <label className="text-[11px] font-semibold text-slate-600">Sản lượng<input required type="number" min="0" step="0.0001" value={quantity} onChange={(event) => setQuantity(event.target.value)} className="mt-1 h-9 w-full rounded-lg border border-slate-300 px-2 text-xs" /></label>
+        <label className="text-[11px] font-semibold text-slate-600">
+          Sản lượng
+          <div className="relative mt-1">
+            <input
+              required
+              type="number"
+              min="0"
+              step="0.0001"
+              value={quantity}
+              onChange={(event) => setQuantity(event.target.value)}
+              className={`h-9 w-full rounded-lg border border-slate-300 px-2 text-xs tabular-nums ${selectedService?.defaultUnit ? 'pr-20' : ''}`}
+            />
+            {selectedService?.defaultUnit && (
+              <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-[11px] font-medium text-slate-500">
+                {selectedService.defaultUnit}
+              </span>
+            )}
+          </div>
+        </label>
         <label className="text-[11px] font-semibold text-slate-600">Ghi chú<input maxLength={1000} value={note} onChange={(event) => setNote(event.target.value)} className="mt-1 h-9 w-full rounded-lg border border-slate-300 px-2 text-xs" /></label>
         <div className="flex gap-2">
           <button type="submit" disabled={!isActiveContract || !periodsLoaded || busy || !serviceId || !!closedPeriodFor(occurredOn)} className="inline-flex h-9 items-center gap-1 rounded-lg bg-blue-700 px-3 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-40">{editingId ? <Pencil className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}{editingId ? 'Cập nhật' : 'Thêm'}</button>
@@ -257,7 +331,7 @@ export function ProductionRecordsTab({ contractId, contractCode, contractStatus 
             {loading ? <tr><td colSpan={6} className="px-3 py-8 text-center text-slate-500">Đang tải sản lượng…</td></tr> : records.length === 0 ? <tr><td colSpan={6} className="px-3 py-8 text-center text-slate-500">Không có sản lượng trong khoảng ngày này.</td></tr> : records.map((record) => {
               const closedPeriod = closedPeriodFor(record.occurredOn);
               return <tr key={record.id}>
-                <td className="px-3 py-2">{record.occurredOn}</td><td className="px-3 py-2"><strong>{record.serviceCode}</strong> · {record.unit}</td><td className="px-3 py-2">{formatQuantity(record.quantity)}</td><td className="px-3 py-2">{record.note || '—'}</td>
+                <td className="px-3 py-2">{record.occurredOn}</td><td className="px-3 py-2"><strong>{record.serviceCode}</strong></td><td className="px-3 py-2 font-semibold tabular-nums">{formatQuantity(record.quantity)} <span className="font-normal text-slate-500">{record.unit}</span></td><td className="px-3 py-2">{record.note || '—'}</td>
                 <td className="px-3 py-2">{closedPeriod ? <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-1 text-amber-800"><Lock className="h-3 w-3" />Đã chốt</span> : <span className="text-emerald-700">Đang mở</span>}</td>
                 <td className="px-3 py-2"><div className="flex gap-1"><button type="button" disabled={!periodsLoaded || !!closedPeriod || busy} onClick={() => beginEdit(record)} aria-label={`Sửa sản lượng ${record.serviceCode} ngày ${record.occurredOn}`} className="rounded p-1 text-blue-700 disabled:cursor-not-allowed disabled:opacity-30"><Pencil className="h-3.5 w-3.5" /></button><button type="button" disabled={!periodsLoaded || !!closedPeriod || busy} onClick={() => void remove(record)} aria-label={`Xóa sản lượng ${record.serviceCode} ngày ${record.occurredOn}`} className="rounded p-1 text-rose-700 disabled:cursor-not-allowed disabled:opacity-30"><Trash2 className="h-3.5 w-3.5" /></button></div></td>
               </tr>;

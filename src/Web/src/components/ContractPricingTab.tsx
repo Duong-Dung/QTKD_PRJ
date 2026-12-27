@@ -11,18 +11,15 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { Link } from 'react-router-dom';
 import { pricingService } from '../services/pricingService';
-import { ApiError, getWorkflowTimeline } from '../services/api';
+import { ApiError } from '../services/api';
 import type {
   PriceItemRequest,
   PriceListDto,
   PriceListOverlapResult,
   PricingCatalogDto,
 } from '../types/pricing';
-import type { WorkflowTimelineDto } from '../types/workflow';
 import { StatusBadge } from './StatusBadge';
-import { WorkflowApprovalStepper } from './WorkflowApprovalStepper';
 
 interface ContractPricingTabProps {
   contractId: string;
@@ -48,8 +45,6 @@ export const ContractPricingTab: React.FC<ContractPricingTabProps> = ({
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [isLoading, setIsLoading] = useState(false);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
-  const [workflowTimelines, setWorkflowTimelines] = useState<Record<string, WorkflowTimelineDto | null>>({});
-  const [workflowErrors, setWorkflowErrors] = useState<Record<string, string>>({});
 
   // Version history state (TASK-73)
   const [selectedForVersions, setSelectedForVersions] = useState<PriceListDto | null>(null);
@@ -81,25 +76,6 @@ export const ContractPricingTab: React.FC<ContractPricingTabProps> = ({
       ]);
       setCatalog(cat);
       setPriceLists(paged.items);
-      setWorkflowErrors({});
-      const workflowResults = await Promise.all(
-        paged.items
-          .filter((priceList) => ['Submitted', 'Approved', 'Rejected'].includes(priceList.statusName))
-          .map(async (priceList) => {
-            try {
-              return [priceList.id, await getWorkflowTimeline('PriceList', priceList.id)] as const;
-            } catch (workflowError) {
-              setWorkflowErrors((current) => ({
-                ...current,
-                [priceList.id]: workflowError instanceof Error
-                  ? workflowError.message
-                  : 'Không thể tải tiến độ phê duyệt.',
-              }));
-              return [priceList.id, null] as const;
-            }
-          }),
-      );
-      setWorkflowTimelines(Object.fromEntries(workflowResults));
     } catch (err) {
       setErrorBanner(err instanceof Error ? err.message : 'Không thể tải danh sách bảng giá.');
     } finally {
@@ -395,11 +371,6 @@ export const ContractPricingTab: React.FC<ContractPricingTabProps> = ({
                         </span>
                       )}
                     </div>
-                    <p className="text-xs font-semibold text-[#111827]">{pl.name}</p>
-                    <p className="text-[11px] text-[#4B5563]">
-                      Nhóm: <strong>{pl.serviceCategory}</strong> • Hiệu lực:{' '}
-                      <strong>{pl.validFrom}</strong> → <strong>{pl.validTo}</strong>
-                    </p>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
@@ -454,31 +425,6 @@ export const ContractPricingTab: React.FC<ContractPricingTabProps> = ({
 
                   </div>
                 </div>
-
-                {['Submitted', 'Approved', 'Rejected'].includes(pl.statusName) && (
-                  <div className="space-y-2 border-t border-slate-100 pt-3">
-                    <WorkflowApprovalStepper
-                      timeline={workflowTimelines[pl.id] ?? null}
-                      isLoading={isLoading}
-                      error={workflowErrors[pl.id] ?? null}
-                      fallbackReason={pl.rejectionReason}
-                      variant="stepper"
-                    />
-                    {workflowTimelines[pl.id]?.workflowInstanceId &&
-                      workflowTimelines[pl.id]?.inProgressSteps[0]?.stepInstanceId && (
-                        <Link
-                          to={`/approvals/PriceList/${pl.id}?${new URLSearchParams({
-                            workflowInstanceId: workflowTimelines[pl.id]!.workflowInstanceId!,
-                            stepInstanceId: workflowTimelines[pl.id]!.inProgressSteps[0].stepInstanceId!,
-                            contractId,
-                          }).toString()}`}
-                          className="inline-flex rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-800 hover:bg-blue-100"
-                        >
-                          Mở trang duyệt
-                        </Link>
-                      )}
-                  </div>
-                )}
 
                 {pl.items.length > 0 && (
                   <div className="overflow-x-auto border border-[#E5E7EB] rounded-lg">

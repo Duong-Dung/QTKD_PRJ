@@ -55,9 +55,28 @@ public sealed class WorkflowRemainingStepDto
     public string Status { get; set; } = nameof(WorkflowStepStatus.Waiting);
 }
 
+public sealed class WorkflowHistoryItemDto
+{
+    public Guid Id { get; set; }
+    public Guid WorkflowInstanceId { get; set; }
+    public int RoundNumber { get; set; }
+    public Guid? StepInstanceId { get; set; }
+    public int? StepOrder { get; set; }
+    public string? StepName { get; set; }
+    public string Action { get; set; } = string.Empty;
+    public Guid ActorUserId { get; set; }
+    public string? ActorUsername { get; set; }
+    public string? ActorFullName { get; set; }
+    public string? FromStatus { get; set; }
+    public string? ToStatus { get; set; }
+    public string? Comment { get; set; }
+    public DateTimeOffset OccurredAt { get; set; }
+}
+
 public interface IWorkflowTimelineService
 {
     Task<WorkflowTimelineDto> GetTimelineAsync(string entityType, Guid entityId, CancellationToken ct = default);
+    Task<IReadOnlyList<WorkflowHistoryItemDto>> GetHistoryAsync(string entityType, Guid entityId, CancellationToken ct = default);
 }
 
 public sealed class WorkflowTimelineService : IWorkflowTimelineService
@@ -263,5 +282,78 @@ public sealed class WorkflowTimelineService : IWorkflowTimelineService
             InProgressSteps = inProgress,
             RemainingSteps = remaining.OrderBy(r => r.StepOrder).ToList()
         };
+    }
+
+    public async Task<IReadOnlyList<WorkflowHistoryItemDto>> GetHistoryAsync(
+        string entityType,
+        Guid entityId,
+        CancellationToken ct = default)
+    {
+        var parsedEntityType = WorkflowEntityTypeParser.Parse(entityType);
+
+        var instances = await _dbContext.WorkflowInstances
+            .AsNoTracking()
+            .Where(i => i.EntityType == parsedEntityType && i.EntityId == entityId)
+            .OrderBy(i => i.StartedAt)
+            .ThenBy(i => i.CreatedAt)
+            .ThenBy(i => i.Id)
+            .Select(i => new { i.Id })
+            .ToListAsync(ct);
+
+        if (instances.Count == 0)
+        {
+            return [];
+        }
+
+        var roundByInstanceId = instances
+            .Select((item, idx) => new { item.Id, Round = idx + 1 })
+            .ToDictionary(x => x.Id, x => x.Round);
+        var instanceIds = instances.Select(i => i.Id).ToList();
+
+        var records = await _dbContext.WorkflowHistory
+            .AsNoTracking()
+            .Include(h => h.StepInstance!)
+                .ThenInclude(s => s.StepDefinition)
+            .Where(h => instanceIds.Contains(h.InstanceId))
+            .OrderByDescending(h => h.OccurredAt)
+            .ThenByDescending(h => h.Id)
+            .ToListAsync(ct);
+
+        if (records.Count == 0)
+        {
+            return [];
+        }
+
+        var actorIds = records
+            .Select(r => r.ActorUserId)
+            .Where(id => id != Guid.Empty)
+            .Distinct()
+            .ToList();
+
+        var usersById = actorIds.Count > 0 && _userDirectoryLookup != null
+            ? await _userDirectoryLookup.GetUsersByIdsAsync(actorIds, ct)
+            : new Dictionary<Guid, DirectoryUserSummary>();
+
+        return records.Select(h =>
+        {
+            usersById.TryGetValue(h.ActorUserId, out var actor);
+            return new WorkflowHistoryItemDto
+            {
+                Id = h.Id,
+                WorkflowInstanceId = h.InstanceId,
+                RoundNumber = roundByInstanceId.GetValueOrDefault(h.InstanceId, 1),
+                StepInstanceId = h.StepInstanceId,
+                StepOrder = h.StepInstance?.StepOrder,
+                StepName = h.StepInstance?.StepDefinition?.Name,
+                Action = h.Action.ToString(),
+                ActorUserId = h.ActorUserId,
+                ActorUsername = actor?.Username,
+                ActorFullName = actor?.FullName,
+                FromStatus = h.FromStatus,
+                ToStatus = h.ToStatus,
+                Comment = h.Comment,
+                OccurredAt = h.OccurredAt
+            };
+        }).ToList();
     }
 }

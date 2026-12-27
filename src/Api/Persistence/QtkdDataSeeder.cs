@@ -57,6 +57,7 @@ public static class QtkdDataSeeder
         public static readonly Guid WorkflowStepGiamDocApprove = Guid.Parse("019318a0-0902-7000-8000-000000000902");
         public static readonly Guid WorkflowAddendumApproval = Guid.Parse("019318a0-0910-7000-8000-000000000910");
         public static readonly Guid WorkflowPriceListApproval = Guid.Parse("019318a0-0920-7000-8000-000000000920");
+        public static readonly Guid WorkflowPriceListChiefAccountant = Guid.Parse("019318a0-0923-7000-8000-000000000923");
         public static readonly Guid WorkflowPriceListSales = Guid.Parse("019318a0-0921-7000-8000-000000000921");
         public static readonly Guid WorkflowPriceListDirector = Guid.Parse("019318a0-0922-7000-8000-000000000922");
         public static readonly Guid WorkflowAddendumStepPhapCheReview = Guid.Parse("019318a0-0911-7000-8000-000000000911");
@@ -731,41 +732,66 @@ public static class QtkdDataSeeder
             await context.SaveChangesAsync();
         }
 
-        var hasPriceListWorkflow = await context.WorkflowDefinitions.AnyAsync(w =>
-            w.Id == Ids.WorkflowPriceListApproval
-            || (w.EntityType == WorkflowEntityType.PriceList && w.IsActive)
-            || (w.Code == "PRICELIST_APPROVAL" && w.Version == 1));
-        if (!hasPriceListWorkflow)
+        const string priceListWorkflowName = "Quy trình phê duyệt bảng giá hợp đồng";
+        var existingPriceListWorkflows = await context.WorkflowDefinitions
+            .Include(w => w.Steps)
+            .Where(w => w.EntityType == WorkflowEntityType.PriceList || w.Code == "PRICELIST_APPROVAL")
+            .ToListAsync();
+
+        var hasTargetPriceListWorkflow = existingPriceListWorkflows.Any(w =>
+            w.EntityType == WorkflowEntityType.PriceList
+            && w.IsActive
+            && w.Name == priceListWorkflowName
+            && w.Steps.Count == 1
+            && w.Steps.All(s =>
+                s.StepOrder == 1
+                && s.AssigneeType == AssigneeType.RoleInDepartment
+                && s.AssigneeRoleId == managerRoleId
+                && s.AssigneeDepartmentId == keToanDeptId));
+
+        if (!hasTargetPriceListWorkflow)
         {
+            var activeOldPriceListWorkflows = existingPriceListWorkflows
+                .Where(w => w.EntityType == WorkflowEntityType.PriceList && w.IsActive)
+                .ToList();
+            if (activeOldPriceListWorkflows.Count > 0)
+            {
+                foreach (var oldDef in activeOldPriceListWorkflows)
+                {
+                    oldDef.IsActive = false;
+                }
+                // Deactivate before inserting the replacement to satisfy the partial unique active index.
+                await context.SaveChangesAsync();
+            }
+
+            var nextPriceListVersion = existingPriceListWorkflows
+                .Where(w => w.Code == "PRICELIST_APPROVAL")
+                .Select(w => w.Version)
+                .DefaultIfEmpty(0)
+                .Max() + 1;
+
+            var useSeedId = nextPriceListVersion == 1
+                && !existingPriceListWorkflows.Any(w => w.Id == Ids.WorkflowPriceListApproval);
+
             context.WorkflowDefinitions.Add(new WorkflowDefinition
             {
-                Id = Ids.WorkflowPriceListApproval,
+                Id = useSeedId ? Ids.WorkflowPriceListApproval : Guid.CreateVersion7(),
                 Code = "PRICELIST_APPROVAL",
                 EntityType = WorkflowEntityType.PriceList,
-                Name = "Quy trình duyệt bảng giá",
-                Version = 1,
+                Name = priceListWorkflowName,
+                Version = nextPriceListVersion,
                 IsActive = true,
                 Steps =
                 [
                     new()
                     {
-                        Id = Ids.WorkflowPriceListSales,
+                        Id = useSeedId ? Ids.WorkflowPriceListChiefAccountant : Guid.CreateVersion7(),
                         StepOrder = 1,
-                        Name = "Quản lý Kinh doanh",
+                        Name = "Kế toán trưởng phê duyệt bảng giá",
                         AssigneeType = AssigneeType.RoleInDepartment,
                         AssigneeRoleId = managerRoleId,
-                        AssigneeDepartmentId = kinhDoanhDeptId,
+                        AssigneeDepartmentId = keToanDeptId,
                         OnReject = OnRejectAction.RevisionRequested
-                    },
-                    new()
-                    {
-                        Id = Ids.WorkflowPriceListDirector,
-                        StepOrder = 2,
-                        Name = "Ban Giám đốc",
-                        AssigneeType = AssigneeType.RoleInDepartment,
-                        AssigneeRoleId = directorRoleId,
-                        AssigneeDepartmentId = banGiamDocDeptId,
-                        OnReject = OnRejectAction.Rejected
                     }
                 ]
             });

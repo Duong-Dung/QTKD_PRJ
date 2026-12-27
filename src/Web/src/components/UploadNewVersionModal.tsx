@@ -57,7 +57,7 @@ export const UploadNewVersionModal: React.FC<UploadNewVersionModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-[96] flex items-center justify-center bg-slate-950/60 p-4"
+      className="fixed inset-0 !m-0 z-[96] flex items-center justify-center bg-slate-950/60 p-4"
       onClick={onClose}
     >
       <form

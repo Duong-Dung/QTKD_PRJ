@@ -81,6 +81,21 @@ public class WorkflowController : ControllerBase
         return Ok(timeline);
     }
 
+    /// <summary>
+    /// Lấy toàn bộ lịch sử thao tác duyệt qua tất cả các vòng trình duyệt của hồ sơ.
+    /// </summary>
+    [HttpGet("{entityType}/{id:guid}/history")]
+    [ProducesResponseType(typeof(IReadOnlyList<WorkflowHistoryItemDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    public async Task<IActionResult> GetHistory(
+        [FromRoute] string entityType,
+        [FromRoute] Guid id,
+        CancellationToken ct)
+    {
+        var history = await _timelineService.GetHistoryAsync(entityType, id, ct);
+        return Ok(history);
+    }
+
     [Authorize(Policy = "WorkflowConfigure")]
     [HttpGet("definitions")]
     [ProducesResponseType(typeof(IReadOnlyList<WorkflowDefinitionDto>), StatusCodes.Status200OK)]
@@ -130,6 +145,7 @@ public class WorkflowController : ControllerBase
                 "POST /api/v1/workflow/{id}/reject",
                 "POST /api/v1/workflow/{id}/request-revision",
                 "GET /api/v1/workflow/{entityType}/{id}/timeline",
+                "GET /api/v1/workflow/{entityType}/{id}/history",
                 "GET /api/v1/workflow/definitions",
                 "GET /api/v1/workflow/definitions/{id}",
                 "POST /api/v1/workflow/definitions",

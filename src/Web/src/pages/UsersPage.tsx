@@ -224,10 +224,10 @@ export default function UsersPage() {
     <div className="space-y-6 animate-fadeIn">
       <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-wider text-blue-700">
+          <p className="text-xs font-semibold uppercase tracking-[0.04em] text-blue-600">
             Quản trị hệ thống
           </p>
-          <h1 className="mt-1 text-2xl font-extrabold text-slate-900">Người dùng</h1>
+          <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-900">Người dùng</h1>
           <p className="mt-1 text-sm text-slate-600">
             Tìm kiếm, phân phòng ban, quản lý vai trò và trạng thái tài khoản.
           </p>
@@ -235,7 +235,7 @@ export default function UsersPage() {
         <button
           type="button"
           onClick={openCreateForm}
-          className="rounded-lg bg-blue-800 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-900"
+          className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700"
         >
           + Tạo người dùng
         </button>
@@ -277,7 +277,7 @@ export default function UsersPage() {
       <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
         <div className="overflow-x-auto">
           <table className="w-full min-w-[850px] text-left text-sm">
-            <thead className="bg-blue-900 text-xs uppercase tracking-wide text-white">
+            <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold uppercase tracking-[0.03em] text-slate-600">
               <tr>
                 <th className="px-5 py-3">Người dùng</th>
                 <th className="px-4 py-3">Tên đăng nhập</th>

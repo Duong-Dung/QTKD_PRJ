@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Qtkd.BuildingBlocks.Contracts;
 using Qtkd.BuildingBlocks.Events;
 using Qtkd.BuildingBlocks.Persistence;
+using Qtkd.BuildingBlocks.Scheduling;
 using Qtkd.BuildingBlocks.Workflow;
 using Qtkd.Modules.Contracts.Persistence;
 using Qtkd.Modules.Contracts.Services;
@@ -33,6 +34,7 @@ public static class ContractsModuleExtensions
         services.AddScoped<IContractLookupService, ContractLookupService>();
         services.AddScoped<IAddendumService, AddendumService>();
         services.AddScoped<IContractStatusSyncService, ContractStatusSyncService>();
+        services.AddScoped<IDailyStatusTransitionHandler, ContractStatusTransitionHandler>();
         services.AddScoped<ContractAccountantAccess>();
         services.AddScoped<ContractAccountantService>();
         services.TryAddSingleton<TimeProvider>(TimeProvider.System);

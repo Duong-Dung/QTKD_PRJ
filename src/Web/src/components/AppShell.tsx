@@ -14,6 +14,7 @@ import WorkflowInboxPage from "../pages/WorkflowInboxPage";
 import WorkflowReviewPage from "../pages/WorkflowReviewPage";
 import { getWorkflowInbox } from "../services/api";
 import { contractService } from "../services/contractService";
+import { productionService } from "../services/productionService";
 
 interface NotificationItem {
   id: string;
@@ -36,6 +37,7 @@ export default function AppShell() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [inboxCount, setInboxCount] = useState<number | null>(null);
   const [hasUnassignedAccountant, setHasUnassignedAccountant] = useState(false);
+  const [hasContractsNeedingPeriod, setHasContractsNeedingPeriod] = useState(false);
 
   const refreshInboxCount = useCallback(async () => {
     try {
@@ -47,25 +49,72 @@ export default function AppShell() {
   }, []);
 
   const refreshUnassignedAccountant = useCallback(async () => {
-    if (!hasPermission("contract.assign_accountant")) {
+    const canAssign = hasPermission("contract.assign_accountant");
+    const isOperations =
+      user?.department?.code?.toUpperCase() === "KT" && hasPermission("production.manage");
+
+    if (!canAssign && !isOperations) {
       setHasUnassignedAccountant(false);
+      setHasContractsNeedingPeriod(false);
       return;
     }
+
     try {
       const paged = await contractService.getContracts({ pageSize: 100 });
-      const hasPending = (paged.items ?? []).some(
-        (c) => (c.status === "Approved" || c.status === "Active") && !c.paymentOwnerUserId,
-      );
-      setHasUnassignedAccountant(hasPending);
+      const items = paged.items ?? [];
+
+      if (canAssign) {
+        setHasUnassignedAccountant(
+          items.some(
+            (c) => (c.status === "Approved" || c.status === "Active") && !c.paymentOwnerUserId,
+          ),
+        );
+      } else {
+        setHasUnassignedAccountant(false);
+      }
+
+      if (isOperations) {
+        const now = new Date();
+        const todayStr = new Date(now.getTime() - now.getTimezoneOffset() * 60_000)
+          .toISOString()
+          .slice(0, 10);
+        const activeContracts = items.filter(
+          (c) =>
+            (c.status === "Approved" || c.status === "Active") &&
+            (!c.effectiveTo || c.effectiveTo.slice(0, 10) >= todayStr),
+        );
+        if (activeContracts.length === 0) {
+          setHasContractsNeedingPeriod(false);
+        } else {
+          const results = await Promise.allSettled(
+            activeContracts.map((c) => productionService.getPeriodsByContract(c.id)),
+          );
+          const needsAny = results.some((res) => {
+            if (res.status !== "fulfilled") return false;
+            const periods = res.value ?? [];
+            if (periods.length === 0) return true;
+            const latestTo = periods.reduce<string | null>(
+              (max, p) => (!max || p.toDate > max ? p.toDate : max),
+              null,
+            );
+            return Boolean(latestTo && latestTo < todayStr);
+          });
+          setHasContractsNeedingPeriod(needsAny);
+        }
+      } else {
+        setHasContractsNeedingPeriod(false);
+      }
     } catch {
       setHasUnassignedAccountant(false);
+      setHasContractsNeedingPeriod(false);
     }
-  }, [hasPermission]);
+  }, [hasPermission, user?.department?.code]);
 
   useEffect(() => {
     if (!user) {
       setInboxCount(null);
       setHasUnassignedAccountant(false);
+      setHasContractsNeedingPeriod(false);
       return;
     }
     void refreshInboxCount();
@@ -159,7 +208,7 @@ export default function AppShell() {
     .toUpperCase();
 
   return (
-    <div className="min-h-screen bg-[#F3F4F6] text-[#111827] flex font-sans antialiased">
+    <div className="min-h-screen bg-[#F4F6F9] text-slate-900 flex font-sans antialiased">
       {/* Mobile Backdrop */}
       {sidebarOpen && (
         <div
@@ -199,29 +248,13 @@ export default function AppShell() {
                 </span>
               </div>
             </a>
-
-            {/* Current Department / User Pill */}
-            <div className="mt-3.5 p-2 rounded-lg bg-[#EFF6FF] border border-[#DBEAFE] flex items-center gap-2.5">
-              <span className="w-6 h-6 rounded-md bg-[#1E3A8A] text-white text-[11px] font-bold flex items-center justify-center shrink-0">
-                {initials}
-              </span>
-              <div className="min-w-0 flex-1">
-                <p className="text-xs font-semibold text-[#1E3A8A] truncate leading-tight">
-                  {user.department?.name ?? "Phòng Kinh doanh"}
-                </p>
-                <p className="text-[10px] text-[#4B5563] truncate">
-                  {roleLabels[role] ?? role}
-                </p>
-              </div>
-              <span className="w-2 h-2 rounded-full bg-[#16A34A]" title="Trực tuyến" />
-            </div>
           </div>
 
           {/* Navigation Items List */}
           <nav className="flex-1 overflow-y-auto p-3 space-y-5" aria-label="Menu chính">
             {sections.map((section) => (
               <div key={section} className="space-y-1">
-                <span className="block px-3 text-[10px] font-bold text-[#9CA3AF] uppercase tracking-wider">
+                <span className="block px-3 text-[11px] font-semibold text-slate-400 uppercase tracking-[0.04em]">
                   {section}
                 </span>
 
@@ -260,6 +293,15 @@ export default function AppShell() {
                               className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-red-600 text-[11px] font-bold text-white"
                               aria-label="Có hợp đồng cần gán Kế toán phụ trách"
                               title="Có hợp đồng đã duyệt chưa gán Kế toán phụ trách"
+                            >
+                              !
+                            </span>
+                          )}
+                          {item.id === "production" && hasContractsNeedingPeriod && (
+                            <span
+                              className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-red-600 text-[11px] font-bold text-white"
+                              aria-label="Có hợp đồng cần tạo kỳ thanh toán sản lượng"
+                              title="Có hợp đồng đang hoạt động chưa có hoặc đã hết hạn kỳ thanh toán"
                             >
                               !
                             </span>
@@ -528,7 +570,7 @@ export default function AppShell() {
         </header>
 
         {/* 3. MAIN ROUTE VIEW - use available workspace width */}
-        <main className="flex-1 min-w-0 w-full p-4 sm:p-5 lg:p-6">
+        <main className="flex-1 min-w-0 w-full px-4 py-3.5 sm:px-5 sm:py-4 lg:px-6 lg:py-4">
           <Routes>
             <Route path="/" element={<Navigate to="/overview" replace />} />
             <Route

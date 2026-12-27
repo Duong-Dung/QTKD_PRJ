@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import {
@@ -474,9 +475,21 @@ export const DocumentAnnotationModal: React.FC<DocumentAnnotationModalProps> = (
       }
     : null;
 
-  return (
+  // Khóa cuộn nền khi đang mở trình xem tệp
+  useEffect(() => {
+    const prevBodyOverflow = document.body.style.overflow;
+    const prevHtmlOverflow = document.documentElement.style.overflow;
+    document.body.style.overflow = 'hidden';
+    document.documentElement.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevBodyOverflow;
+      document.documentElement.style.overflow = prevHtmlOverflow;
+    };
+  }, []);
+
+  return createPortal(
     <div
-      className="fixed inset-0 z-[95] flex items-center justify-center bg-slate-950/70 p-2 sm:p-4"
+      className="fixed inset-0 !m-0 z-[95] flex items-center justify-center bg-slate-950/70 p-2 sm:p-4"
       onClick={onClose}
     >
       <section
@@ -856,7 +869,9 @@ export const DocumentAnnotationModal: React.FC<DocumentAnnotationModalProps> = (
               ) : filteredAnnotations.length === 0 ? (
                 <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50 p-6 text-center text-xs text-slate-500">
                   {annotations.length === 0
-                    ? 'Chưa có ghi chú nào. Bấm trực tiếp lên trang tài liệu để đánh dấu vị trí cần chỉnh sửa.'
+                    ? canAnnotate
+                      ? 'Chưa có ghi chú nào. Bấm trực tiếp lên trang tài liệu để đánh dấu vị trí cần chỉnh sửa.'
+                      : 'Chưa có ghi chú nào trên tệp này.'
                     : 'Không có ghi chú phù hợp bộ lọc hiện tại.'}
                 </div>
               ) : (
@@ -971,6 +986,7 @@ export const DocumentAnnotationModal: React.FC<DocumentAnnotationModalProps> = (
           </aside>
         </div>
       </section>
-    </div>
+    </div>,
+    document.body,
   );
 };

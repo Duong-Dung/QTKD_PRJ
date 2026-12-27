@@ -162,3 +162,20 @@ export interface WorkflowSubmissionResultDto {
   status: string;
   isIdempotentReplay: boolean;
 }
+
+export interface WorkflowHistoryItemDto {
+  id: string;
+  workflowInstanceId: string;
+  roundNumber: number;
+  stepInstanceId: string | null;
+  stepOrder: number | null;
+  stepName: string | null;
+  action: string;
+  actorUserId: string;
+  actorUsername: string | null;
+  actorFullName: string | null;
+  fromStatus: string | null;
+  toStatus: string | null;
+  comment: string | null;
+  occurredAt: string;
+}

@@ -17,13 +17,16 @@ public class ContractStatusSyncService : IContractStatusSyncService
     private const int MaxSyncReasonLength = 1000;
     private readonly ContractsDbContext _dbContext;
     private readonly IDomainEventPublisher _eventPublisher;
+    private readonly TimeProvider _timeProvider;
 
     public ContractStatusSyncService(
         ContractsDbContext dbContext,
-        IDomainEventPublisher? eventPublisher = null)
+        IDomainEventPublisher? eventPublisher = null,
+        TimeProvider? timeProvider = null)
     {
         _dbContext = dbContext;
         _eventPublisher = eventPublisher ?? NoOpDomainEventPublisher.Instance;
+        _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
     public async Task SyncStatusAsync(WorkflowOutcomeSyncRequest request, CancellationToken ct = default)
@@ -90,6 +93,14 @@ public class ContractStatusSyncService : IContractStatusSyncService
         {
             contract.CancelledReason = null;
             contract.CancelledAt = null;
+
+            // Nếu đã đến ngày bắt đầu hiệu lực (theo giờ Việt Nam), chuyển ngay Approved -> Active
+            var businessNow = _timeProvider.GetUtcNow().ToOffset(TimeSpan.FromHours(7));
+            var today = DateOnly.FromDateTime(businessNow.DateTime);
+            if (contract.EffectiveFrom <= today && contract.EffectiveTo >= today)
+            {
+                ContractStateMachine.Transition(contract, ContractStatus.Active);
+            }
         }
         else if (targetStatus == ContractStatus.Rejected)
         {
