@@ -21,6 +21,7 @@ public class AddendumService : IAddendumService
     private readonly IWorkflowSubmissionClient? _workflowSubmissionClient;
     private readonly IDomainEventPublisher _eventPublisher;
     private readonly IUserDirectoryLookup? _userDirectoryLookup;
+    private readonly TimeProvider _timeProvider;
 
     public AddendumService(
         ContractsDbContext dbContext,
@@ -28,7 +29,8 @@ public class AddendumService : IAddendumService
         IWorkflowSubmissionClient? workflowSubmissionClient = null,
         IDomainEventPublisher? eventPublisher = null,
         IUserDirectoryLookup? userDirectoryLookup = null,
-        IValidator<UpdateAddendumRequest>? updateValidator = null)
+        IValidator<UpdateAddendumRequest>? updateValidator = null,
+        TimeProvider? timeProvider = null)
     {
         _dbContext = dbContext;
         _createValidator = createValidator ?? new CreateAddendumValidator();
@@ -36,6 +38,7 @@ public class AddendumService : IAddendumService
         _workflowSubmissionClient = workflowSubmissionClient;
         _eventPublisher = eventPublisher ?? NoOpDomainEventPublisher.Instance;
         _userDirectoryLookup = userDirectoryLookup;
+        _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
     public async Task<IReadOnlyList<ContractAddendumDto>> GetByContractIdAsync(Guid contractId, CancellationToken ct = default)
@@ -48,6 +51,7 @@ public class AddendumService : IAddendumService
 
         var addenda = await _dbContext.ContractAddenda
             .AsNoTracking()
+            .Include(a => a.PriceItems)
             .Where(a => a.ContractId == contractId)
             .OrderBy(a => a.EffectiveFrom)
             .ThenBy(a => a.CreatedAt)
@@ -66,6 +70,7 @@ public class AddendumService : IAddendumService
 
         var addendum = await _dbContext.ContractAddenda
             .AsNoTracking()
+            .Include(a => a.PriceItems)
             .FirstOrDefaultAsync(a => a.Id == addendumId && a.ContractId == contractId, ct)
             ?? throw new NotFoundException("Phụ lục hợp đồng", addendumId);
 
@@ -117,7 +122,8 @@ public class AddendumService : IAddendumService
                 NewPaymentTerms = request.ChangeType == AddendumChangeType.PaymentTerms ? request.NewPaymentTerms?.Trim() : null,
                 Status = ContractStatus.Draft,
                 CreatedAt = DateTimeOffset.UtcNow,
-                CreatedBy = actorUserId
+                CreatedBy = actorUserId,
+                PriceItems = BuildAddendumPriceItems(request.ChangeType, request.PriceItems)
             };
 
             _dbContext.ContractAddenda.Add(addendum);
@@ -155,6 +161,7 @@ public class AddendumService : IAddendumService
         ContractStateMachine.EnsureCanCreateAddendum(contract.Status);
 
         var addendum = await _dbContext.ContractAddenda
+            .Include(a => a.PriceItems)
             .FirstOrDefaultAsync(a => a.Id == addendumId && a.ContractId == contractId, ct)
             ?? throw new NotFoundException("Phụ lục hợp đồng", addendumId);
 
@@ -178,6 +185,18 @@ public class AddendumService : IAddendumService
         addendum.NewEffectiveTo = request.ChangeType == AddendumChangeType.ExtendTerm ? request.NewEffectiveTo : null;
         addendum.NewPaymentTerms = request.ChangeType == AddendumChangeType.PaymentTerms ? request.NewPaymentTerms?.Trim() : null;
         addendum.UpdatedBy = actorUserId;
+
+        if (addendum.PriceItems.Count > 0)
+        {
+            _dbContext.Set<ContractAddendumPriceItem>().RemoveRange(addendum.PriceItems);
+            addendum.PriceItems.Clear();
+        }
+        foreach (var item in BuildAddendumPriceItems(request.ChangeType, request.PriceItems))
+        {
+            item.AddendumId = addendum.Id;
+            _dbContext.Set<ContractAddendumPriceItem>().Add(item);
+            addendum.PriceItems.Add(item);
+        }
 
         try
         {
@@ -348,6 +367,7 @@ public class AddendumService : IAddendumService
 
         var effectiveAddenda = await _dbContext.ContractAddenda
             .AsNoTracking()
+            .Include(a => a.PriceItems)
             .Where(a => a.ContractId == contractId
                         && (a.Status == ContractStatus.Approved || a.Status == ContractStatus.Active))
             .OrderBy(a => a.EffectiveFrom)
@@ -654,6 +674,48 @@ public class AddendumService : IAddendumService
         return ex.Message.Contains("uq_contract_addenda_code", StringComparison.OrdinalIgnoreCase);
     }
 
+    private static List<ContractAddendumPriceItem> BuildAddendumPriceItems(
+        AddendumChangeType changeType,
+        IReadOnlyList<CreateAddendumPriceItemRequest>? items)
+    {
+        if (changeType != AddendumChangeType.PriceChange || items is null || items.Count == 0)
+        {
+            return [];
+        }
+
+        var result = new List<ContractAddendumPriceItem>(items.Count);
+        var seenCodes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        for (var idx = 0; idx < items.Count; idx++)
+        {
+            var item = items[idx];
+            var normalizedCode = item.ServiceCode?.Trim().ToUpperInvariant() ?? string.Empty;
+            if (string.IsNullOrWhiteSpace(normalizedCode))
+            {
+                throw new ValidationAppException($"PriceItems[{idx}].ServiceCode", $"Dòng giá {idx + 1}: Mã dịch vụ không được để trống.");
+            }
+            if (!seenCodes.Add(normalizedCode))
+            {
+                throw new ValidationAppException($"PriceItems[{idx}].ServiceCode", $"Mã dịch vụ '{normalizedCode}' bị trùng trong phụ lục.");
+            }
+            if (item.NewUnitPrice < 0)
+            {
+                throw new ValidationAppException($"PriceItems[{idx}].NewUnitPrice", $"Dịch vụ '{normalizedCode}': đơn giá mới không được âm.");
+            }
+
+            result.Add(new ContractAddendumPriceItem
+            {
+                Id = Guid.CreateVersion7(),
+                ServiceCode = normalizedCode,
+                ServiceName = string.IsNullOrWhiteSpace(item.ServiceName) ? normalizedCode : item.ServiceName.Trim(),
+                Unit = string.IsNullOrWhiteSpace(item.Unit) ? string.Empty : item.Unit.Trim(),
+                NewUnitPrice = item.NewUnitPrice,
+                CreatedAt = DateTimeOffset.UtcNow
+            });
+        }
+
+        return result;
+    }
+
     internal static ContractAddendumDto MapToDto(ContractAddendum a) => new()
     {
         Id = a.Id,
@@ -666,7 +728,20 @@ public class AddendumService : IAddendumService
         NewEffectiveTo = a.NewEffectiveTo,
         NewPaymentTerms = a.NewPaymentTerms,
         Status = a.Status,
+        IsApplied = a.IsApplied,
+        AppliedAt = a.AppliedAt,
         CreatedAt = a.CreatedAt,
-        UpdatedAt = a.UpdatedAt
+        UpdatedAt = a.UpdatedAt,
+        PriceItems = a.PriceItems
+            .OrderBy(p => p.ServiceCode)
+            .Select(p => new AddendumPriceItemDto
+            {
+                Id = p.Id,
+                ServiceCode = p.ServiceCode,
+                ServiceName = p.ServiceName,
+                Unit = p.Unit,
+                NewUnitPrice = p.NewUnitPrice
+            })
+            .ToList()
     };
 }

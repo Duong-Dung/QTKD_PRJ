@@ -55,6 +55,7 @@ public class PaymentStatement : AuditableEntity
     /// </summary>
     public bool IsAdjustment { get; set; } = false;
     public Guid? OriginalStatementId { get; set; }
+    public string? AdjustmentReason { get; set; }
 
     public ICollection<PaymentLine> Lines { get; set; } = new List<PaymentLine>();
 }

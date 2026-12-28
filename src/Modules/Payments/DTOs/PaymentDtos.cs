@@ -18,6 +18,10 @@ public sealed record ReconcilePaymentStatementRequest(string ConfirmationNote);
 
 public sealed record CancelPaymentStatementRequest(string Reason);
 
+public sealed record CreatePaymentAdjustmentRequest(
+    string Reason,
+    IReadOnlyList<CreatePaymentLineRequest>? Lines = null);
+
 public sealed record SubmitPaymentStatementRequest(string? Comment = null);
 
 public sealed record PaymentLineDto(
@@ -55,7 +59,11 @@ public sealed record PaymentStatementDto(
     string? CancelledByName,
     Guid? WorkflowInstanceId,
     DateTimeOffset CreatedAt,
-    IReadOnlyList<PaymentLineDto> Lines);
+    IReadOnlyList<PaymentLineDto> Lines,
+    bool IsAdjustment = false,
+    Guid? OriginalStatementId = null,
+    string? OriginalStatementNumber = null,
+    string? AdjustmentReason = null);
 
 public sealed record PaymentCalculationPreviewDto(
     Guid PeriodId,

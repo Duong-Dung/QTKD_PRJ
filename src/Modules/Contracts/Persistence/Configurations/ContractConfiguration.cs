@@ -24,6 +24,7 @@ public class ContractConfiguration : IEntityTypeConfiguration<Contract>
         builder.Property(x => x.Currency).HasColumnType("char(3)").IsRequired().HasDefaultValue("VND");
         builder.Property(x => x.Status).HasConversion<string>().HasMaxLength(30).IsRequired();
         builder.Property(x => x.CancelledReason).HasMaxLength(500);
+        builder.Property(x => x.ExtendedReason).HasMaxLength(500);
 
         builder.HasOne(x => x.RevisionOfContract)
             .WithMany(x => x.Revisions)

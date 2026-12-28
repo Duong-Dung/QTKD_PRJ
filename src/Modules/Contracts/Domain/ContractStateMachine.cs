@@ -15,10 +15,10 @@ public static class ContractStateMachine
             [ContractStatus.RevisionRequested] = [ContractStatus.Submitted],
             [ContractStatus.Submitted] = [ContractStatus.UnderReview],
             [ContractStatus.UnderReview] = [ContractStatus.Approved, ContractStatus.Rejected, ContractStatus.RevisionRequested],
-            [ContractStatus.Approved] = [ContractStatus.Active, ContractStatus.Cancelled],
+            [ContractStatus.Approved] = [ContractStatus.Active, ContractStatus.Expired, ContractStatus.Cancelled],
             [ContractStatus.Active] = [ContractStatus.Expired, ContractStatus.Cancelled],
             [ContractStatus.Rejected] = [],
-            [ContractStatus.Expired] = [],
+            [ContractStatus.Expired] = [ContractStatus.Active],
             [ContractStatus.Cancelled] = []
         };
 
@@ -33,6 +33,12 @@ public static class ContractStateMachine
 
     public static bool CanSubmit(ContractStatus status) =>
         status is ContractStatus.Draft or ContractStatus.RevisionRequested;
+
+    public static bool CanExtend(ContractStatus status) =>
+        status is ContractStatus.Approved or ContractStatus.Active or ContractStatus.Expired;
+
+    public static bool CanCancel(ContractStatus status) =>
+        status is ContractStatus.Approved or ContractStatus.Active;
 
     public static bool CanTransition(ContractStatus from, ContractStatus to) =>
         AllowedTransitions.TryGetValue(from, out var targets) && targets.Contains(to);
@@ -100,6 +106,28 @@ public static class ContractStateMachine
 
         throw new ConflictException(
             $"Chỉ được tạo phụ lục cho hợp đồng ở trạng thái Approved hoặc Active (CTR-07). Trạng thái hiện tại của hợp đồng: {contractStatus}.");
+    }
+
+    public static void EnsureCanExtend(ContractStatus status)
+    {
+        if (CanExtend(status))
+        {
+            return;
+        }
+
+        throw new ConflictException(
+            $"Chỉ được gia hạn hợp đồng ở trạng thái Approved, Active hoặc Expired. Trạng thái hiện tại: {status}.");
+    }
+
+    public static void EnsureCanCancel(ContractStatus status)
+    {
+        if (CanCancel(status))
+        {
+            return;
+        }
+
+        throw new ConflictException(
+            $"Chỉ được hủy hợp đồng ở trạng thái Approved hoặc Active theo CTR-06. Trạng thái hiện tại: {status}.");
     }
 
     public static void EnsureCanTransition(ContractStatus from, ContractStatus to, string entityLabel = "Hợp đồng")

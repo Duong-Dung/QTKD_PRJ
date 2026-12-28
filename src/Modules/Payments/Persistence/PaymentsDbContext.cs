@@ -31,8 +31,10 @@ public class PaymentsDbContext : ModuleDbContext
             entity.HasIndex(s => s.StatementNumber).IsUnique();
             entity.HasIndex(s => new { s.ContractId, s.PeriodId })
                 .IsUnique()
-                .HasFilter("status <> 'Cancelled'")
+                .HasFilter("status <> 'Cancelled' AND is_adjustment = false")
                 .HasDatabaseName("ix_payment_statements_active_contract_period");
+            entity.HasIndex(s => s.OriginalStatementId)
+                .HasDatabaseName("ix_payment_statements_original_statement_id");
             entity.HasIndex(s => new { s.Status, s.CreatedAt })
                 .HasDatabaseName("ix_payment_statements_status_created_at");
             entity.HasIndex(s => new { s.ContractId, s.CreatedAt })
@@ -49,6 +51,7 @@ public class PaymentsDbContext : ModuleDbContext
             entity.Property(s => s.CustomerConfirmationNote).HasMaxLength(1000);
             entity.Property(s => s.CancelReason).HasMaxLength(1000);
             entity.Property(s => s.CancelledByName).HasMaxLength(150);
+            entity.Property(s => s.AdjustmentReason).HasMaxLength(1000);
 
             entity.HasMany(s => s.Lines)
                 .WithOne(l => l.Statement)

@@ -21,6 +21,13 @@ public class ContractAddendumConfiguration : IEntityTypeConfiguration<ContractAd
         builder.Property(x => x.Code).HasMaxLength(30).IsRequired();
         builder.Property(x => x.ChangeType).HasConversion<string>().HasMaxLength(30).IsRequired();
         builder.Property(x => x.Status).HasConversion<string>().HasMaxLength(30).IsRequired();
+        builder.Property(x => x.IsApplied).IsRequired().HasDefaultValue(false);
+
+        builder.HasMany(x => x.PriceItems)
+            .WithOne(p => p.Addendum)
+            .HasForeignKey(p => p.AddendumId)
+            .OnDelete(DeleteBehavior.Cascade)
+            .HasConstraintName("fk_contract_addendum_price_items_addendum_id");
 
         builder.HasIndex(x => x.Code).IsUnique().HasDatabaseName("uq_contract_addenda_code");
         builder.HasIndex(x => x.ContractId).HasDatabaseName("ix_contract_addenda_contract_id");

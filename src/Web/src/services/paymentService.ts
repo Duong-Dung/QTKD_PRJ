@@ -1,5 +1,6 @@
 import { apiRequest, getWorkflowTimeline } from './api';
 import type {
+  CreatePaymentAdjustmentRequest,
   CreatePaymentStatementRequest,
   PaymentCalculationPreviewDto,
   PaymentStatementDto,
@@ -52,6 +53,13 @@ export const paymentService = {
     return apiRequest<PaymentStatementDto>(`/api/v1/payments/${id}/cancel`, {
       method: 'POST',
       body: JSON.stringify({ reason }),
+    });
+  },
+
+  async createAdjustment(id: string, payload: CreatePaymentAdjustmentRequest): Promise<PaymentStatementDto> {
+    return apiRequest<PaymentStatementDto>(`/api/v1/payments/${id}/adjustments`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
     });
   },
 

@@ -40,6 +40,7 @@ public static class ContractsModuleExtensions
         services.AddScoped<IContractService, ContractService>();
         services.AddScoped<IContractLookupService, ContractLookupService>();
         services.AddScoped<IAddendumService, AddendumService>();
+        services.AddScoped<IAddendumApplicationService, AddendumApplicationService>();
         services.AddScoped<IContractStatusSyncService, ContractStatusSyncService>();
         services.AddScoped<IDailyStatusTransitionHandler, ContractStatusTransitionHandler>();
         services.AddScoped<ContractAccountantAccess>();

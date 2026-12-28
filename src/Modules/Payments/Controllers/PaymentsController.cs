@@ -126,6 +126,23 @@ public class PaymentsController : ControllerBase
         return Ok(await _paymentService.CancelAsync(id, request.Reason, actorId, actorName, ct));
     }
 
+    [HttpPost("{id:guid}/adjustments")]
+    [Authorize]
+    [ProducesResponseType(typeof(PaymentStatementDto), StatusCodes.Status201Created)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> CreateAdjustment(
+        [FromRoute] Guid id,
+        [FromBody] CreatePaymentAdjustmentRequest request,
+        CancellationToken ct)
+    {
+        var actorId = GetActorId() ?? Guid.Empty;
+        var actorName = GetActorName() ?? "Kế toán";
+        var created = await _paymentService.CreateAdjustmentAsync(id, request, actorId, actorName, ct);
+        return CreatedAtAction(nameof(GetById), new { id = created.Id }, created);
+    }
+
     private void EnsureCanReconcile()
     {
         if (User.IsInRole("ADMIN") || HasPermission("payment.reconcile"))

@@ -87,6 +87,8 @@ public class ContractDto
     public Guid? RevisionOfContractId { get; set; }
     public string? CancelledReason { get; set; }
     public DateTimeOffset? CancelledAt { get; set; }
+    public string? ExtendedReason { get; set; }
+    public DateTimeOffset? ExtendedAt { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset? UpdatedAt { get; set; }
     public Guid? CreatedBy { get; set; }
@@ -125,6 +127,23 @@ public class UpdateContractRequest
 }
 
 /// <summary>
+/// DTO yêu cầu gia hạn hợp đồng (TASK-105 - CTR-05/CTR-06).
+/// </summary>
+public class ExtendContractRequest
+{
+    public DateOnly NewEffectiveTo { get; set; }
+    public string Reason { get; set; } = string.Empty;
+}
+
+/// <summary>
+/// DTO yêu cầu hủy hợp đồng có lý do bắt buộc (TASK-105 - CTR-06).
+/// </summary>
+public class CancelContractRequest
+{
+    public string Reason { get; set; } = string.Empty;
+}
+
+/// <summary>
 /// DTO gửi trình duyệt hợp đồng / phụ lục (TASK-47).
 /// </summary>
 public class SubmitContractRequest
@@ -145,6 +164,23 @@ public class ContractSubmitResultDto
     public bool IsIdempotentReplay { get; set; }
 }
 
+public class CreateAddendumPriceItemRequest
+{
+    public string ServiceCode { get; set; } = string.Empty;
+    public string? ServiceName { get; set; }
+    public string? Unit { get; set; }
+    public decimal NewUnitPrice { get; set; }
+}
+
+public class AddendumPriceItemDto
+{
+    public Guid Id { get; set; }
+    public string ServiceCode { get; set; } = string.Empty;
+    public string ServiceName { get; set; } = string.Empty;
+    public string Unit { get; set; } = string.Empty;
+    public decimal NewUnitPrice { get; set; }
+}
+
 /// <summary>
 /// DTO tạo phụ lục hợp đồng (TASK-64 - CTR-07).
 /// </summary>
@@ -156,6 +192,7 @@ public class CreateAddendumRequest
     public DateOnly? NewEffectiveTo { get; set; }
     public string? NewPaymentTerms { get; set; }
     public Guid? OwnerUserId { get; set; }
+    public List<CreateAddendumPriceItemRequest>? PriceItems { get; set; }
 }
 
 /// <summary>
@@ -168,6 +205,7 @@ public class UpdateAddendumRequest
     public DateOnly EffectiveFrom { get; set; }
     public DateOnly? NewEffectiveTo { get; set; }
     public string? NewPaymentTerms { get; set; }
+    public List<CreateAddendumPriceItemRequest>? PriceItems { get; set; }
 }
 
 /// <summary>
@@ -187,8 +225,11 @@ public class ContractAddendumDto
     public string? NewPaymentTerms { get; set; }
     public ContractStatus Status { get; set; }
     public string StatusName => Status.ToString();
+    public bool IsApplied { get; set; }
+    public DateTimeOffset? AppliedAt { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset? UpdatedAt { get; set; }
+    public List<AddendumPriceItemDto> PriceItems { get; set; } = [];
 }
 
 /// <summary>

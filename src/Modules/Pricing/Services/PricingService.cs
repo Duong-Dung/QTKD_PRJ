@@ -31,7 +31,7 @@ public interface IPricingService
     Task<PriceListDto> RejectAsync(Guid id, string reason, string? actor = null, CancellationToken ct = default);
 }
 
-public sealed class PricingService : IPricingService, IPricingUsageTracker
+public sealed class PricingService : IPricingService, IPricingUsageTracker, IPricingAddendumApplier
 {
     private readonly PricingDbContext _dbContext;
     private readonly IContractLookupService _contractLookup;
@@ -736,6 +736,210 @@ public sealed class PricingService : IPricingService, IPricingUsageTracker
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// TASK-107: Áp dụng điều chỉnh đơn giá từ Phụ lục hợp đồng đã duyệt khi đến ngày hiệu lực.
+    /// Tách mốc thời gian trên bảng giá đang hiệu lực (ValidTo = effectiveFrom - 1) và tạo phiên bản Effective mới từ effectiveFrom..contractEffectiveTo
+    /// để không làm sai lệch snapshot/giá kỳ trước và không chồng lấn hiệu lực bảng giá.
+    /// </summary>
+    public async Task ApplyAddendumPriceChangesAsync(
+        Guid contractId,
+        string addendumCode,
+        DateOnly effectiveFrom,
+        DateOnly contractEffectiveTo,
+        IReadOnlyList<AddendumPriceItemChange> priceChanges,
+        CancellationToken ct = default)
+    {
+        if (priceChanges is null || priceChanges.Count == 0)
+        {
+            return;
+        }
+
+        var changeMap = priceChanges
+            .GroupBy(c => c.ServiceCode.Trim().ToUpperInvariant(), StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.Last(), StringComparer.OrdinalIgnoreCase);
+
+        var activeLists = await _dbContext.PriceLists
+            .Include(p => p.Items)
+            .Where(p => p.ContractId == contractId
+                        && (p.Status == PriceListStatus.Effective || p.Status == PriceListStatus.Approved)
+                        && p.ValidFrom <= effectiveFrom
+                        && p.ValidTo >= effectiveFrom)
+            .OrderByDescending(p => p.Version)
+            .ToListAsync(ct);
+
+        if (activeLists.Count == 0)
+        {
+            return;
+        }
+
+        var catalogByCode = await _dbContext.ServiceCatalogItems
+            .AsNoTracking()
+            .Where(s => s.IsActive)
+            .ToDictionaryAsync(s => s.Code.ToUpperInvariant(), s => s, ct);
+
+        var activeUnits = await _dbContext.UnitsOfMeasure
+            .AsNoTracking()
+            .Where(u => u.IsActive)
+            .ToListAsync(ct);
+
+        var matchedAny = false;
+        var now = DateTimeOffset.UtcNow;
+
+        foreach (var source in activeLists)
+        {
+            var hasMatchingService = source.Items.Any(i => changeMap.ContainsKey(i.ServiceCode));
+            if (!hasMatchingService && matchedAny)
+            {
+                continue;
+            }
+
+            if (!hasMatchingService)
+            {
+                // Fallback: nếu bảng giá có ServiceCategory trùng với service trong catalog thì vẫn áp dụng vào bảng giá đầu tiên
+                var matchesCategory = changeMap.Keys.Any(code =>
+                    catalogByCode.TryGetValue(code, out var catItem)
+                    && source.ServiceCategoryId.HasValue
+                    && catItem.ServiceCategoryId == source.ServiceCategoryId.Value);
+                if (!matchesCategory)
+                {
+                    continue;
+                }
+            }
+
+            matchedAny = true;
+            var originalValidTo = source.ValidTo > contractEffectiveTo ? source.ValidTo : contractEffectiveTo;
+            if (originalValidTo < effectiveFrom)
+            {
+                originalValidTo = effectiveFrom;
+            }
+
+            if (effectiveFrom > source.ValidFrom)
+            {
+                source.ValidTo = effectiveFrom.AddDays(-1);
+                source.UpdatedAt = now;
+            }
+            else
+            {
+                source.Status = PriceListStatus.Expired;
+                source.UpdatedAt = now;
+            }
+
+            var currentMaxVersion = await _dbContext.PriceLists
+                .Where(p => p.Code == source.Code)
+                .MaxAsync(p => p.Version, ct);
+
+            var nextItems = new List<PriceItem>();
+            var handledCodes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (var existingItem in source.Items)
+            {
+                handledCodes.Add(existingItem.ServiceCode);
+                var unitPrice = existingItem.UnitPrice;
+                var unit = existingItem.Unit;
+                var unitOfMeasureId = existingItem.UnitOfMeasureId;
+                var note = existingItem.Note;
+
+                if (changeMap.TryGetValue(existingItem.ServiceCode, out var change))
+                {
+                    unitPrice = change.NewUnitPrice;
+                    note = string.IsNullOrWhiteSpace(note)
+                        ? $"Điều chỉnh theo {addendumCode}"
+                        : $"{note} | {addendumCode}";
+                    if (!string.IsNullOrWhiteSpace(change.Unit))
+                    {
+                        var matchedUnit = activeUnits.FirstOrDefault(u =>
+                            string.Equals(u.Code, change.Unit.Trim(), StringComparison.OrdinalIgnoreCase)
+                            || string.Equals(u.Name, change.Unit.Trim(), StringComparison.OrdinalIgnoreCase));
+                        if (matchedUnit is not null)
+                        {
+                            unit = matchedUnit.Name;
+                            unitOfMeasureId = matchedUnit.Id;
+                        }
+                    }
+                }
+
+                nextItems.Add(new PriceItem
+                {
+                    Id = Guid.CreateVersion7(),
+                    ServiceCatalogItemId = existingItem.ServiceCatalogItemId,
+                    UnitOfMeasureId = unitOfMeasureId,
+                    ServiceCode = existingItem.ServiceCode,
+                    ServiceName = existingItem.ServiceName,
+                    Unit = unit,
+                    UnitPrice = unitPrice,
+                    VatRate = existingItem.VatRate,
+                    MinQuantity = existingItem.MinQuantity,
+                    Note = note
+                });
+            }
+
+            foreach (var kvp in changeMap)
+            {
+                if (handledCodes.Contains(kvp.Key) || !catalogByCode.TryGetValue(kvp.Key, out var catItem))
+                {
+                    continue;
+                }
+
+                if (source.ServiceCategoryId.HasValue && catItem.ServiceCategoryId != source.ServiceCategoryId.Value)
+                {
+                    continue;
+                }
+
+                var unitName = string.IsNullOrWhiteSpace(kvp.Value.Unit) ? catItem.DefaultUnit : kvp.Value.Unit.Trim();
+                var unitEntity = activeUnits.FirstOrDefault(u =>
+                    string.Equals(u.Code, unitName, StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(u.Name, unitName, StringComparison.OrdinalIgnoreCase))
+                    ?? activeUnits.FirstOrDefault(u =>
+                        string.Equals(u.Code, catItem.DefaultUnit, StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(u.Name, catItem.DefaultUnit, StringComparison.OrdinalIgnoreCase));
+
+                nextItems.Add(new PriceItem
+                {
+                    Id = Guid.CreateVersion7(),
+                    ServiceCatalogItemId = catItem.Id,
+                    UnitOfMeasureId = unitEntity?.Id,
+                    ServiceCode = catItem.Code,
+                    ServiceName = catItem.Name,
+                    Unit = unitEntity?.Name ?? unitName,
+                    UnitPrice = kvp.Value.NewUnitPrice,
+                    VatRate = catItem.VatRate,
+                    Note = $"Bổ sung theo {addendumCode}"
+                });
+            }
+
+            var updatedPriceList = new PriceList
+            {
+                Id = Guid.CreateVersion7(),
+                Code = source.Code,
+                Name = source.Name.Contains($"({addendumCode})", StringComparison.OrdinalIgnoreCase)
+                    ? source.Name
+                    : $"{source.Name} ({addendumCode})",
+                Scope = source.Scope,
+                ContractId = source.ContractId,
+                CustomerId = source.CustomerId,
+                ServiceCategoryId = source.ServiceCategoryId,
+                ServiceCategory = source.ServiceCategory,
+                ValidFrom = effectiveFrom,
+                ValidTo = originalValidTo,
+                Currency = source.Currency,
+                Version = currentMaxVersion + 1,
+                PreviousVersionId = source.Id,
+                Status = PriceListStatus.Effective,
+                IsUsed = false,
+                Description = $"Áp dụng đơn giá từ phụ lục {addendumCode} (hiệu lực {effectiveFrom:dd/MM/yyyy}).",
+                CreatedAt = now,
+                Items = nextItems
+            };
+
+            _dbContext.PriceLists.Add(updatedPriceList);
+        }
+
+        if (matchedAny)
+        {
+            await _dbContext.SaveChangesAsync(ct);
+        }
     }
 
     private async Task<string> GenerateUniqueCodeAsync(string contractCode, CancellationToken ct)

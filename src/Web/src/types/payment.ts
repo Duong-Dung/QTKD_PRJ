@@ -48,6 +48,15 @@ export interface PaymentStatementDto {
   workflowInstanceId?: string | null;
   createdAt: string;
   lines: PaymentLineDto[];
+  isAdjustment?: boolean;
+  originalStatementId?: string | null;
+  originalStatementNumber?: string | null;
+  adjustmentReason?: string | null;
+}
+
+export interface CreatePaymentAdjustmentRequest {
+  reason: string;
+  lines?: CreatePaymentLineRequest[];
 }
 
 export interface PaymentCalculationPreviewDto {

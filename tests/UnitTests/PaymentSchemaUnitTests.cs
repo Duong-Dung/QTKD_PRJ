@@ -32,7 +32,7 @@ public class PaymentSchemaUnitTests
         Assert.NotNull(activeIndex);
         Assert.True(activeIndex!.IsUnique);
         Assert.Equal(["ContractId", "PeriodId"], activeIndex.Properties.Select(p => p.Name).ToArray());
-        Assert.Equal("status <> 'Cancelled'", activeIndex.GetFilter());
+        Assert.Equal("status <> 'Cancelled' AND is_adjustment = false", activeIndex.GetFilter());
 
         var statementChecks = statementEntity.GetCheckConstraints().Select(c => c.Name).ToHashSet();
         Assert.Contains("ck_payment_statements_status", statementChecks);

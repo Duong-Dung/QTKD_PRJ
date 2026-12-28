@@ -40,7 +40,8 @@ public sealed class EfPaymentWorkflowStore(
             statement.Id,
             statement.Status,
             statement.RowVersion,
-            confirmation);
+            confirmation,
+            statement.IsAdjustment);
     }
 
     public async Task SaveAsync(

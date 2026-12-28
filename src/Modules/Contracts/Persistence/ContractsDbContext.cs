@@ -14,6 +14,7 @@ public class ContractsDbContext : ModuleDbContext
     public DbSet<ContractAttachment> ContractAttachments => Set<ContractAttachment>();
     public DbSet<AttachmentAnnotation> AttachmentAnnotations => Set<AttachmentAnnotation>();
     public DbSet<ContractAddendum> ContractAddenda => Set<ContractAddendum>();
+    public DbSet<ContractAddendumPriceItem> ContractAddendumPriceItems => Set<ContractAddendumPriceItem>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

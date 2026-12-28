@@ -6,7 +6,7 @@ namespace Qtkd.Modules.Payments.Reconciliation;
 public sealed record PaymentConfirmation(Guid ReconciledBy, DateTimeOffset ReconciledAt, string CustomerConfirmationNote);
 
 public sealed record PaymentWorkflowState(Guid Id, PaymentStatementStatus Status, uint RowVersion,
-    PaymentConfirmation? Confirmation = null);
+    PaymentConfirmation? Confirmation = null, bool IsAdjustment = false);
 
 /// <summary>
 /// Adapter TASK-87/88. Read and write in the caller's workflow transaction. Compare status and

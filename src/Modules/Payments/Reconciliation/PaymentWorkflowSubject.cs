@@ -38,9 +38,19 @@ public sealed class PaymentWorkflowSubject(IPaymentWorkflowStore store) : IWorkf
     internal async Task MarkSubmittedAsync(PaymentWorkflowState state, Guid actorUserId, CancellationToken ct)
     {
         if (actorUserId == Guid.Empty) throw new UnauthorizedException();
-        RequireConfirmation(state);
-        if (state.Status != PaymentStatementStatus.Reconciled)
-            throw new ConflictException("Chỉ được gửi duyệt bảng thanh toán Reconciled.");
+        if (!state.IsAdjustment)
+        {
+            RequireConfirmation(state);
+            if (state.Status != PaymentStatementStatus.Reconciled)
+                throw new ConflictException("Chỉ được gửi duyệt bảng thanh toán Reconciled.");
+        }
+        else if (state.Status is not (PaymentStatementStatus.Draft
+            or PaymentStatementStatus.Calculated
+            or PaymentStatementStatus.Reconciled
+            or PaymentStatementStatus.RevisionRequested))
+        {
+            throw new ConflictException($"Không thể gửi duyệt hồ sơ điều chỉnh ở trạng thái {state.Status}.");
+        }
         await store.SaveAsync(state, PaymentStatementStatus.Submitted, actorUserId, state.Confirmation, ct);
     }
 
@@ -60,7 +70,10 @@ public sealed class PaymentWorkflowSubject(IPaymentWorkflowStore store) : IWorkf
         var state = await LoadAsync(request.EntityId, ct);
         if (state.Status != PaymentStatementStatus.Submitted)
             throw new ConflictException("Bảng thanh toán không còn ở trạng thái Submitted.");
-        RequireConfirmation(state);
+        if (!state.IsAdjustment)
+        {
+            RequireConfirmation(state);
+        }
         await store.SaveAsync(state, next, request.ActorUserId, state.Confirmation, ct);
     }
 }
