@@ -218,6 +218,7 @@ export default function PaymentWorkspacePage() {
             contractId={c.id}
             contractCode={c.code}
             paymentOwnerUserId={c.paymentOwnerUserId}
+            paymentOwnerName={c.paymentOwnerName}
           />
         </div>
       </div>

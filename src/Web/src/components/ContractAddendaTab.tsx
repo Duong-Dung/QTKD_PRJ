@@ -19,7 +19,6 @@ import type {
   Contract,
   ContractAddendum,
   CreateAddendumPriceItemPayload,
-  EffectiveContractTermsDto,
 } from '../types/contract';
 import { ApiError } from '../services/api';
 import { useAuth } from '../auth/AuthContext';
@@ -34,6 +33,7 @@ import { StatusBadge } from './StatusBadge';
 interface ContractAddendaTabProps {
   contract: Contract;
   onNotify?: (type: 'success' | 'error' | 'info', message: string) => void;
+  autoOpenExtendSignal?: number;
 }
 
 const CHANGE_TYPE_META: Record<
@@ -87,9 +87,9 @@ function parseApiError(error: unknown, fallbackMessage: string): ApiErrorBannerS
 export const ContractAddendaTab: React.FC<ContractAddendaTabProps> = ({
   contract,
   onNotify,
+  autoOpenExtendSignal = 0,
 }) => {
   const [addenda, setAddenda] = useState<ContractAddendum[]>([]);
-  const [effectiveTerms, setEffectiveTerms] = useState<EffectiveContractTermsDto | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string>('');
 
@@ -129,12 +129,8 @@ export const ContractAddendaTab: React.FC<ContractAddendaTabProps> = ({
     setIsLoading(true);
     setLoadError('');
     try {
-      const [items, terms] = await Promise.all([
-        contractService.getAddenda(contract.id),
-        contractService.getEffectiveTerms(contract.id).catch(() => null),
-      ]);
+      const items = await contractService.getAddenda(contract.id);
       setAddenda(items);
-      setEffectiveTerms(terms);
       const [attachmentEntries, countEntries] = await Promise.all([
         Promise.all(
           items.map(async (item) => {
@@ -242,6 +238,23 @@ export const ContractAddendaTab: React.FC<ContractAddendaTabProps> = ({
     void loadAddenda();
   }, [contract.id]);
 
+  useEffect(() => {
+    if (!autoOpenExtendSignal || !canCreateAddendum) return;
+    resetForm();
+    setChangeType('ExtendTerm');
+    const now = new Date();
+    const todayStr = new Date(now.getTime() - now.getTimezoneOffset() * 60_000)
+      .toISOString()
+      .slice(0, 10);
+    const minFrom = (contract.effectiveFrom || '').slice(0, 10);
+    const maxTo = (contract.effectiveTo || '').slice(0, 10);
+    let defaultEffectiveFrom = todayStr;
+    if (minFrom && defaultEffectiveFrom < minFrom) defaultEffectiveFrom = minFrom;
+    if (maxTo && defaultEffectiveFrom > maxTo) defaultEffectiveFrom = maxTo;
+    setEffectiveFrom(defaultEffectiveFrom);
+    setIsFormOpen(true);
+  }, [autoOpenExtendSignal, canCreateAddendum, contract.effectiveFrom, contract.effectiveTo]);
+
   const resetForm = () => {
     setEditingAddendum(null);
     setChangeType('PriceChange');
@@ -332,7 +345,6 @@ export const ContractAddendaTab: React.FC<ContractAddendaTabProps> = ({
         setIsFormOpen(false);
         resetForm();
         onNotify?.('success', `Đã cập nhật phụ lục ${updated.code} thành công.`);
-        void contractService.getEffectiveTerms(contract.id).then(setEffectiveTerms).catch(() => {});
       } else {
         const created = await contractService.createAddendum(contract.id, payload);
         setAddenda((prev) => [created, ...prev]);
@@ -363,7 +375,6 @@ export const ContractAddendaTab: React.FC<ContractAddendaTabProps> = ({
 
         setIsFormOpen(false);
         resetForm();
-        void contractService.getEffectiveTerms(contract.id).then(setEffectiveTerms).catch(() => {});
 
         if (failedFiles.length > 0) {
           const msg = `Đã tạo phụ lục ${created.code}, nhưng tải thất bại ${failedFiles.length} tệp (${failedFiles.join(', ')}). Vui lòng mở Chỉnh sửa để tải lại (chỉ hỗ trợ PDF, PNG, JPG tối đa 10 MB).`;
@@ -1025,25 +1036,6 @@ export const ContractAddendaTab: React.FC<ContractAddendaTabProps> = ({
             </button>
           </div>
         </form>
-      )}
-
-      {/* Effective Terms Summary (TASK-107) */}
-      {effectiveTerms && effectiveTerms.appliedAddendumCodes.length > 0 && (
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-4 text-xs text-emerald-950 space-y-1">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="font-bold">
-              Điều khoản hiệu lực tổng hợp (đã áp dụng {effectiveTerms.appliedAddendumCodes.length} phụ lục)
-            </span>
-            <span className="font-mono text-[11px] font-semibold">
-              Hạn hiệu lực: {effectiveTerms.effectiveFrom} → {effectiveTerms.effectiveTo}
-            </span>
-          </div>
-          {effectiveTerms.paymentTerms && (
-            <p className="text-[11px] text-emerald-900">
-              Điều khoản thanh toán hiện hành: <strong>{effectiveTerms.paymentTerms}</strong>
-            </p>
-          )}
-        </div>
       )}
 
       {/* Addenda List (hidden while editing a specific addendum) */}

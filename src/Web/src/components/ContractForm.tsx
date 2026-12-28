@@ -14,7 +14,6 @@ import {
   ShieldCheck,
   UserCheck,
   FileEdit,
-  FilePlus2,
   Printer,
   Calendar,
   DollarSign,
@@ -208,10 +207,7 @@ export const ContractForm: React.FC<ContractFormProps> = ({
   const [showDeleteConfirmModal, setShowDeleteConfirmModal] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
-  const [showExtendModal, setShowExtendModal] = useState(false);
-  const [extendNewTo, setExtendNewTo] = useState('');
-  const [extendReason, setExtendReason] = useState('');
-  const [extendError, setExtendError] = useState<string | null>(null);
+  const [extendAddendumSignal, setExtendAddendumSignal] = useState(0);
   const [showCancelContractModal, setShowCancelContractModal] = useState(false);
   const [cancelContractReason, setCancelContractReason] = useState('');
   const [cancelContractError, setCancelContractError] = useState<string | null>(null);
@@ -1550,33 +1546,6 @@ export const ContractForm: React.FC<ContractFormProps> = ({
     </>
   );
 
-  const handleConfirmExtend = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!contract || isLifecycleBusy) return;
-    if (!extendNewTo || !extendReason.trim()) {
-      setExtendError('Vui lòng chọn ngày hết hạn mới và nhập lý do gia hạn.');
-      return;
-    }
-    setExtendError(null);
-    setIsLifecycleBusy(true);
-    try {
-      const updated = await contractService.extendContract(contract.id, {
-        newEffectiveTo: extendNewTo,
-        reason: extendReason.trim(),
-      });
-      const merged: Contract = { ...updated, attachments: contract.attachments };
-      setLocalContract(merged);
-      setEffectiveTo(merged.effectiveTo);
-      setShowExtendModal(false);
-      setExtendReason('');
-      onContractUpdated?.(merged);
-    } catch (error) {
-      setExtendError(error instanceof Error ? error.message : 'Không thể gia hạn hợp đồng.');
-    } finally {
-      setIsLifecycleBusy(false);
-    }
-  };
-
   const handleConfirmCancelContract = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!contract || isLifecycleBusy) return;
@@ -1598,96 +1567,6 @@ export const ContractForm: React.FC<ContractFormProps> = ({
     } finally {
       setIsLifecycleBusy(false);
     }
-  };
-
-  const renderExtendModal = () => {
-    if (!showExtendModal || !contract) return null;
-    return (
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="extend-contract-title"
-        className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4 animate-fadeIn"
-      >
-        <form
-          onSubmit={(e) => void handleConfirmExtend(e)}
-          className="bg-white rounded-xl max-w-md w-full p-6 shadow-2xl border border-[#E5E7EB] space-y-4"
-        >
-          <div className="flex items-center justify-between">
-            <h3 id="extend-contract-title" className="text-sm font-bold text-[#111827]">
-              Gia hạn hợp đồng — {contract.code}
-            </h3>
-            <button
-              type="button"
-              disabled={isLifecycleBusy}
-              onClick={() => setShowExtendModal(false)}
-              className="p-1 text-[#9CA3AF] hover:text-[#111827]"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-
-          {extendError && (
-            <div role="alert" className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-700">
-              {extendError}
-            </div>
-          )}
-
-          <div className="text-xs space-y-3">
-            <p className="text-[#4B5563]">
-              Ngày hết hạn hiện tại: <strong className="text-[#111827]">{contract.effectiveTo}</strong>
-            </p>
-            <div>
-              <label htmlFor="extend-effective-to" className="block font-semibold text-[#374151] mb-1">
-                Ngày hết hạn mới <span className="text-rose-600">*</span>
-              </label>
-              <input
-                id="extend-effective-to"
-                type="date"
-                required
-                min={contract.effectiveTo}
-                value={extendNewTo}
-                onChange={(e) => setExtendNewTo(e.target.value)}
-                className="w-full h-9 px-3 rounded-lg border border-[#D1D5DB] text-xs"
-              />
-            </div>
-            <div>
-              <label htmlFor="extend-reason" className="block font-semibold text-[#374151] mb-1">
-                Lý do gia hạn <span className="text-rose-600">*</span>
-              </label>
-              <textarea
-                id="extend-reason"
-                rows={3}
-                required
-                value={extendReason}
-                onChange={(e) => setExtendReason(e.target.value)}
-                placeholder="Nhập lý do gia hạn hợp đồng..."
-                className="w-full p-2.5 rounded-lg border border-[#D1D5DB] text-xs"
-              />
-            </div>
-          </div>
-
-          <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#E5E7EB]">
-            <button
-              type="button"
-              disabled={isLifecycleBusy}
-              onClick={() => setShowExtendModal(false)}
-              className="px-4 py-2 text-xs font-semibold text-[#4B5563] border border-[#D1D5DB] rounded-lg hover:bg-[#F9FAFB]"
-            >
-              Đóng
-            </button>
-            <button
-              type="submit"
-              disabled={isLifecycleBusy || !extendNewTo || !extendReason.trim()}
-              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#2563EB] hover:bg-blue-700 disabled:opacity-50 rounded-lg"
-            >
-              {isLifecycleBusy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-              <span>Xác nhận gia hạn</span>
-            </button>
-          </div>
-        </form>
-      </div>
-    );
   };
 
   const renderCancelContractModal = () => {
@@ -1771,7 +1650,20 @@ export const ContractForm: React.FC<ContractFormProps> = ({
     const isDraft = contract.status === 'Draft';
     const isRevision = contract.status === 'RevisionRequested';
     const isApproved = contract.status === 'Approved' || contract.status === 'Active';
-    const canExtend = contract.status === 'Approved' || contract.status === 'Active' || contract.status === 'Expired';
+    const daysUntilExpiry = (() => {
+      if (!contract.effectiveTo) return null;
+      const datePart = contract.effectiveTo.slice(0, 10);
+      const parts = datePart.split('-').map(Number);
+      if (parts.length !== 3 || parts.some(Number.isNaN)) return null;
+      const endDate = new Date(parts[0], parts[1] - 1, parts[2]);
+      const now = new Date();
+      const todayDate = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+      return Math.round((endDate.getTime() - todayDate.getTime()) / 86_400_000);
+    })();
+    const isEligibleForExpiryAlert =
+      isApproved && daysUntilExpiry !== null && daysUntilExpiry <= 5;
+    const isPastDue = isEligibleForExpiryAlert && daysUntilExpiry < 0;
+    const canExtend = isEligibleForExpiryAlert;
     const canCancelContract =
       contract.status === 'Draft' ||
       contract.status === 'RevisionRequested' ||
@@ -1827,6 +1719,22 @@ export const ContractForm: React.FC<ContractFormProps> = ({
                   {contract.title || contract.code}
                 </h1>
                 <StatusBadge status={contract.status} />
+                {isEligibleForExpiryAlert && (
+                  <span
+                    className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
+                      isPastDue
+                        ? 'border-rose-200 bg-rose-50 text-rose-700'
+                        : 'border-amber-300 bg-amber-50 text-amber-800'
+                    }`}
+                  >
+                    <AlertCircle className="w-3.5 h-3.5" />
+                    {isPastDue
+                      ? 'Quá hạn hiệu lực'
+                      : daysUntilExpiry === 0
+                      ? 'Hết hạn hôm nay'
+                      : `Sắp hết hạn (còn ${daysUntilExpiry} ngày)`}
+                  </span>
+                )}
               </div>
             </div>
 
@@ -1875,34 +1783,22 @@ export const ContractForm: React.FC<ContractFormProps> = ({
               )}
 
               {isApproved && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => setDetailTab('annexes')}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#2563EB] hover:bg-blue-700 text-xs font-semibold text-white shadow-sm transition-all"
-                  >
-                    <FilePlus2 className="w-3.5 h-3.5" />
-                    <span>Tạo phụ lục</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => window.print()}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#E5E7EB] bg-white text-xs font-semibold text-[#4B5563] hover:bg-[#F3F4F6] transition-colors"
-                  >
-                    <Printer className="w-3.5 h-3.5" />
-                    <span>In / Xuất PDF</span>
-                  </button>
-                </>
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#E5E7EB] bg-white text-xs font-semibold text-[#4B5563] hover:bg-[#F3F4F6] transition-colors"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  <span>In / Xuất PDF</span>
+                </button>
               )}
 
               {canExtend && (
                 <button
                   type="button"
                   onClick={() => {
-                    setExtendNewTo('');
-                    setExtendReason('');
-                    setExtendError(null);
-                    setShowExtendModal(true);
+                    setDetailTab('annexes');
+                    setExtendAddendumSignal((prev) => prev + 1);
                   }}
                   className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-blue-200 bg-blue-50 text-xs font-semibold text-[#1E40AF] hover:bg-blue-100 transition-colors"
                 >
@@ -1929,7 +1825,6 @@ export const ContractForm: React.FC<ContractFormProps> = ({
           </div>
         </div>
 
-        {renderExtendModal()}
         {renderCancelContractModal()}
 
         {(isDraft || isRevision) &&
@@ -2202,7 +2097,10 @@ export const ContractForm: React.FC<ContractFormProps> = ({
 
             {/* Tab 3: Phụ lục hợp đồng */}
             {detailTab === 'annexes' && contract && (
-              <ContractAddendaTab contract={contract} />
+              <ContractAddendaTab
+                contract={contract}
+                autoOpenExtendSignal={extendAddendumSignal}
+              />
             )}
 
             {/* Tab 3b: Bảng giá */}
@@ -2233,6 +2131,7 @@ export const ContractForm: React.FC<ContractFormProps> = ({
                 contractId={contract.id}
                 contractCode={contract.code}
                 paymentOwnerUserId={paymentOwnerUserId}
+                paymentOwnerName={contract.paymentOwnerName}
               />
             )}
 

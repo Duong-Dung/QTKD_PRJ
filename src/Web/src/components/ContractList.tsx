@@ -341,6 +341,36 @@ export const ContractList: React.FC<ContractListProps> = ({
                       <td className="py-3.5 px-4 text-center whitespace-nowrap">
                         <div className="inline-flex flex-col items-center gap-1">
                           <StatusBadge status={contract.status} />
+                          {(() => {
+                            if (
+                              (contract.status !== 'Approved' && contract.status !== 'Active') ||
+                              !contract.effectiveTo
+                            ) {
+                              return null;
+                            }
+                            const parts = contract.effectiveTo.slice(0, 10).split('-').map(Number);
+                            if (parts.length !== 3 || parts.some(Number.isNaN)) return null;
+                            const endDate = new Date(parts[0], parts[1] - 1, parts[2]);
+                            const now = new Date();
+                            const todayDate = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+                            const daysLeft = Math.round((endDate.getTime() - todayDate.getTime()) / 86_400_000);
+                            if (daysLeft > 5) return null;
+                            return (
+                              <span
+                                className={`inline-flex items-center px-2 py-0.5 rounded text-[10px] font-semibold border ${
+                                  daysLeft < 0
+                                    ? 'bg-rose-50 text-rose-700 border-rose-200'
+                                    : 'bg-amber-50 text-amber-800 border-amber-200'
+                                }`}
+                              >
+                                {daysLeft < 0
+                                  ? 'Quá hạn'
+                                  : daysLeft === 0
+                                  ? 'Hết hạn hôm nay'
+                                  : `Còn ${daysLeft} ngày`}
+                              </span>
+                            );
+                          })()}
                           {(contract.status === 'Approved' || contract.status === 'Active') &&
                             !contract.paymentOwnerUserId && (
                               <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">

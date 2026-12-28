@@ -26,6 +26,7 @@ interface ContractPaymentsTabProps {
   contractId: string;
   contractCode: string;
   paymentOwnerUserId?: string | null;
+  paymentOwnerName?: string | null;
   onNotify?: (title: string, desc: string) => void;
 }
 
@@ -42,6 +43,7 @@ export const ContractPaymentsTab: React.FC<ContractPaymentsTabProps> = ({
   contractId,
   contractCode,
   paymentOwnerUserId,
+  paymentOwnerName,
   onNotify,
 }) => {
   const { user } = useAuth();
@@ -126,8 +128,8 @@ export const ContractPaymentsTab: React.FC<ContractPaymentsTabProps> = ({
   const accountantLabel = !paymentOwnerUserId
     ? 'Chưa phân công'
     : isPaymentOwner
-      ? `${user?.fullName ?? 'Bạn'} (bạn)`
-      : `Mã tài khoản ${paymentOwnerUserId}`;
+      ? `${user?.fullName ?? paymentOwnerName ?? 'Bạn'} (bạn)`
+      : paymentOwnerName?.trim() || 'Đã phân công';
 
   const handlePreview = async () => {
     if (!selectedPeriodId || !isPaymentOwner) return;
