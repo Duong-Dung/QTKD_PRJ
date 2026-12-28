@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Qtkd.BuildingBlocks.Auditing;
 using Qtkd.BuildingBlocks.Contracts;
 using Qtkd.BuildingBlocks.Persistence;
 using Qtkd.BuildingBlocks.Scheduling;
@@ -17,8 +18,14 @@ public static class PricingModuleExtensions
         var connectionString = configuration.GetConnectionString("DefaultConnection")
             ?? PostgresDbContextOptions.FallbackConnectionString;
 
-        services.AddDbContext<PricingDbContext>(options =>
-            PostgresDbContextOptions.Configure(options, connectionString, "public"));
+        services.AddDbContext<PricingDbContext>((sp, options) =>
+        {
+            PostgresDbContextOptions.Configure(options, connectionString, "public");
+            if (sp.GetService<AuditSaveChangesInterceptor>() is { } auditInterceptor)
+            {
+                options.AddInterceptors(auditInterceptor);
+            }
+        });
 
         services.AddScoped<PricingService>();
         services.AddScoped<IPricingService>(sp => sp.GetRequiredService<PricingService>());

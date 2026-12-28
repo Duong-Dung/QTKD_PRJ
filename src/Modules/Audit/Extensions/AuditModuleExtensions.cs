@@ -1,5 +1,7 @@
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Qtkd.BuildingBlocks.Auditing;
 using Qtkd.BuildingBlocks.Persistence;
 using Qtkd.Modules.Audit.Persistence;
 
@@ -11,6 +13,9 @@ public static class AuditModuleExtensions
     {
         var connectionString = configuration.GetConnectionString("DefaultConnection")
             ?? PostgresDbContextOptions.FallbackConnectionString;
+
+        services.AddHttpContextAccessor();
+        services.TryAddSingleton<AuditSaveChangesInterceptor>();
 
         services.AddDbContext<AuditDbContext>(options =>
             PostgresDbContextOptions.Configure(options, connectionString, "audit"));

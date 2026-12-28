@@ -33,6 +33,10 @@ public class PaymentsDbContext : ModuleDbContext
                 .IsUnique()
                 .HasFilter("status <> 'Cancelled'")
                 .HasDatabaseName("ix_payment_statements_active_contract_period");
+            entity.HasIndex(s => new { s.Status, s.CreatedAt })
+                .HasDatabaseName("ix_payment_statements_status_created_at");
+            entity.HasIndex(s => new { s.ContractId, s.CreatedAt })
+                .HasDatabaseName("ix_payment_statements_contract_id_created_at");
 
             entity.Property(s => s.StatementNumber).HasMaxLength(100).IsRequired();
             entity.Property(s => s.PeriodCode).HasMaxLength(50);

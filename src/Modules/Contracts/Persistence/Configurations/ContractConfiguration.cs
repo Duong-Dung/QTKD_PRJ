@@ -48,5 +48,9 @@ public class ContractConfiguration : IEntityTypeConfiguration<Contract>
         builder.HasIndex(x => x.OwnerUserId).HasDatabaseName("ix_contracts_owner_user_id");
         builder.HasIndex(x => x.PaymentOwnerUserId).HasDatabaseName("ix_contracts_payment_owner_user_id");
         builder.HasIndex(x => x.RevisionOfContractId).HasDatabaseName("ix_contracts_revision_of_contract_id");
+        builder.HasIndex(x => new { x.Status, x.EffectiveFrom, x.EffectiveTo })
+            .HasDatabaseName("ix_contracts_status_effective_dates");
+        builder.HasIndex(x => new { x.Status, x.CreatedAt })
+            .HasDatabaseName("ix_contracts_status_created_at");
     }
 }

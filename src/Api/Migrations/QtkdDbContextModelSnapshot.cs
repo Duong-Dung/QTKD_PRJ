@@ -147,6 +147,12 @@ namespace Qtkd.Api.Migrations
                     b.HasIndex("RevisionOfContractId")
                         .HasDatabaseName("ix_contracts_revision_of_contract_id");
 
+                    b.HasIndex("Status", "CreatedAt")
+                        .HasDatabaseName("ix_contracts_status_created_at");
+
+                    b.HasIndex("Status", "EffectiveFrom", "EffectiveTo")
+                        .HasDatabaseName("ix_contracts_status_effective_dates");
+
                     b.ToTable("contracts", "public", t =>
                         {
                             t.HasCheckConstraint("ck_contracts_effective_dates", "effective_from <= effective_to");
@@ -1163,6 +1169,9 @@ namespace Qtkd.Api.Migrations
 
                     b.HasIndex("Scope", "Status", "ValidFrom", "ValidTo")
                         .HasDatabaseName("ix_price_lists_scope_status_dates");
+
+                    b.HasIndex("ContractId", "ServiceCategory", "Status", "ValidFrom", "ValidTo")
+                        .HasDatabaseName("ix_price_lists_contract_service_status_dates");
 
                     b.ToTable("price_lists", "public", t =>
                         {

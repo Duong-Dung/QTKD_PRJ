@@ -1,7 +1,9 @@
 using Microsoft.EntityFrameworkCore;
 using Qtkd.Api.Persistence;
+using Qtkd.BuildingBlocks.Auditing;
 using Qtkd.BuildingBlocks.Persistence;
 using Qtkd.BuildingBlocks.Workflow;
+using Qtkd.Modules.Audit.Persistence;
 using Qtkd.Modules.Payments.Persistence;
 using Qtkd.Modules.Production.Persistence;
 
@@ -14,8 +16,14 @@ public static class PersistenceExtensions
         var connectionString = configuration.GetConnectionString("DefaultConnection")
             ?? PostgresDbContextOptions.FallbackConnectionString;
 
-        services.AddDbContext<QtkdDbContext>(options =>
-            PostgresDbContextOptions.Configure(options, connectionString, "public"));
+        services.AddDbContext<QtkdDbContext>((sp, options) =>
+        {
+            PostgresDbContextOptions.Configure(options, connectionString, "public");
+            if (sp.GetService<AuditSaveChangesInterceptor>() is { } auditInterceptor)
+            {
+                options.AddInterceptors(auditInterceptor);
+            }
+        });
         services.AddScoped<IWorkflowDocumentSummaryLookup, WorkflowDocumentSummaryLookup>();
         services.AddScoped<IWorkflowDecisionUnitOfWork, WorkflowDecisionUnitOfWork>();
 
@@ -34,6 +42,7 @@ public static class PersistenceExtensions
 
         using var scope = app.Services.CreateScope();
         scope.ServiceProvider.GetRequiredService<QtkdDbContext>().Database.Migrate();
+        scope.ServiceProvider.GetRequiredService<AuditDbContext>().Database.Migrate();
         scope.ServiceProvider.GetRequiredService<ProductionDbContext>().Database.Migrate();
         scope.ServiceProvider.GetRequiredService<PaymentsDbContext>().Database.Migrate();
 

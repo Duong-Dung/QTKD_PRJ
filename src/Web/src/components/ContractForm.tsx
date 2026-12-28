@@ -36,7 +36,10 @@ import {
 } from 'lucide-react';
 import type { Contract, Customer, Attachment } from '../types/contract';
 import type { WorkflowHistoryItemDto, WorkflowTimelineDto } from '../types/workflow';
+import type { AuditLogDto } from '../types/audit';
 import { ApiError, downloadWorkflowAttachment, getWorkflowHistory, getWorkflowTimeline } from '../services/api';
+import { auditService } from '../services/auditService';
+import { AuditDiffViewer } from './AuditDiffViewer';
 import { useAuth } from '../auth/AuthContext';
 import { annotationService } from '../services/annotationService';
 import { DocumentAnnotationModal } from './DocumentAnnotationModal';
@@ -216,6 +219,8 @@ export const ContractForm: React.FC<ContractFormProps> = ({
   const [timeline, setTimeline] = useState<WorkflowTimelineDto | null>(null);
   const [isLoadingTimeline, setIsLoadingTimeline] = useState(false);
   const [workflowHistory, setWorkflowHistory] = useState<WorkflowHistoryItemDto[]>([]);
+  const [auditLogs, setAuditLogs] = useState<AuditLogDto[]>([]);
+  const [expandedAuditId, setExpandedAuditId] = useState<string | null>(null);
   const [isLoadingHistory, setIsLoadingHistory] = useState(false);
   const [historyError, setHistoryError] = useState<string | null>(null);
 
@@ -371,6 +376,8 @@ export const ContractForm: React.FC<ContractFormProps> = ({
 
     if (mode !== 'detail' || isEditing || !contractId || !isUuid) {
       setWorkflowHistory([]);
+      setAuditLogs([]);
+      setExpandedAuditId(null);
       setHistoryError(null);
       return;
     }
@@ -378,12 +385,37 @@ export const ContractForm: React.FC<ContractFormProps> = ({
     setIsLoadingHistory(true);
     setHistoryError(null);
     try {
-      const items = await getWorkflowHistory('Contract', contractId);
-      setWorkflowHistory(items);
-    } catch (err) {
-      setHistoryError(
-        err instanceof Error ? err.message : 'Không thể tải lịch sử thay đổi hợp đồng.'
-      );
+      const [wfResult, auditResult] = await Promise.allSettled([
+        getWorkflowHistory('Contract', contractId),
+        auditService.getEntityLogs('Contract', contractId),
+      ]);
+
+      const errors: string[] = [];
+      if (wfResult.status === 'fulfilled') {
+        setWorkflowHistory(wfResult.value);
+      } else {
+        setWorkflowHistory([]);
+        errors.push(
+          wfResult.reason instanceof Error
+            ? wfResult.reason.message
+            : 'Không thể tải lịch sử phê duyệt.'
+        );
+      }
+
+      if (auditResult.status === 'fulfilled') {
+        setAuditLogs(auditResult.value);
+      } else {
+        setAuditLogs([]);
+        errors.push(
+          auditResult.reason instanceof Error
+            ? auditResult.reason.message
+            : 'Không thể tải nhật ký thay đổi (Audit).'
+        );
+      }
+
+      if (errors.length > 0) {
+        setHistoryError(errors.join(' '));
+      }
     } finally {
       setIsLoadingHistory(false);
     }
@@ -421,7 +453,9 @@ export const ContractForm: React.FC<ContractFormProps> = ({
       roundNumber?: number;
       stepLabel?: string | null;
       comment?: string | null;
-      kind: 'create' | 'submit' | 'approve' | 'revision' | 'reject' | 'file';
+      badgeLabel?: string | null;
+      auditLog?: AuditLogDto;
+      kind: 'create' | 'submit' | 'approve' | 'revision' | 'reject' | 'file' | 'audit';
     };
 
     const parseTime = (raw?: string | null) => {
@@ -436,8 +470,11 @@ export const ContractForm: React.FC<ContractFormProps> = ({
     };
 
     const entries: ChangeEntry[] = [];
+    const hasAuditCreate = auditLogs.some(
+      (log) => log.action?.toLowerCase() === 'create'
+    );
 
-    if (contract?.createdAt) {
+    if (contract?.createdAt && !hasAuditCreate) {
       entries.push({
         id: `contract-created-${contract.id}`,
         sortTime: parseTime(contract.createdAt),
@@ -445,6 +482,47 @@ export const ContractForm: React.FC<ContractFormProps> = ({
         title: 'Khởi tạo hồ sơ hợp đồng',
         actor: contract.ownerName || 'Cán bộ phụ trách',
         kind: 'create',
+      });
+    }
+
+    for (const log of auditLogs) {
+      const actionKey = (log.action || '').toLowerCase();
+      let title = `Thao tác hệ thống: ${log.action}`;
+      let kind: ChangeEntry['kind'] = 'audit';
+
+      if (actionKey === 'create') {
+        title = 'Khởi tạo hồ sơ hợp đồng';
+        kind = 'create';
+      } else if (actionKey === 'update') {
+        title = 'Cập nhật thông tin hợp đồng';
+        kind = 'audit';
+      } else if (actionKey === 'delete') {
+        title = 'Xóa hồ sơ hợp đồng';
+        kind = 'reject';
+      } else if (actionKey === 'approve') {
+        title = 'Phê duyệt hợp đồng';
+        kind = 'approve';
+      } else if (actionKey === 'reject') {
+        title = 'Từ chối hợp đồng';
+        kind = 'reject';
+      } else if (actionKey === 'transition') {
+        title = 'Chuyển trạng thái hợp đồng';
+        kind = 'audit';
+      } else if (actionKey === 'assignaccountant') {
+        title = 'Phân công kế toán phụ trách';
+        kind = 'audit';
+      }
+
+      entries.push({
+        id: `audit-${log.id}`,
+        sortTime: parseTime(log.timestamp),
+        occurredAtLabel: formatHistoryDateTime(log.timestamp),
+        title,
+        actor: log.actor || 'Hệ thống',
+        comment: log.note?.trim() || null,
+        badgeLabel: 'Audit',
+        auditLog: log,
+        kind,
       });
     }
 
@@ -500,7 +578,7 @@ export const ContractForm: React.FC<ContractFormProps> = ({
     }
 
     return entries.sort((a, b) => b.sortTime - a.sortTime);
-  }, [attachments, contract?.createdAt, contract?.id, contract?.ownerName, workflowHistory]);
+  }, [attachments, auditLogs, contract?.createdAt, contract?.id, contract?.ownerName, workflowHistory]);
 
   // Tìm yêu cầu chỉnh sửa mới nhất từ lịch sử phê duyệt
   const latestRevisionRequest = useMemo(() => {
@@ -1875,7 +1953,7 @@ export const ContractForm: React.FC<ContractFormProps> = ({
                   </div>
                 )}
 
-                {isLoadingHistory && workflowHistory.length === 0 ? (
+                {isLoadingHistory && workflowHistory.length === 0 && auditLogs.length === 0 ? (
                   <div className="flex items-center justify-center gap-2 rounded-lg border border-[#E5E7EB] bg-[#F8FAFC] py-8 text-xs text-slate-500">
                     <Loader2 className="h-4 w-4 animate-spin text-[#2563EB]" />
                     <span>Đang tải lịch sử thay đổi...</span>
@@ -1918,7 +1996,18 @@ export const ContractForm: React.FC<ContractFormProps> = ({
                           border: 'border-slate-200 bg-white',
                           icon: <FileUp className="w-4 h-4" />,
                         },
+                        audit: {
+                          bg: 'bg-violet-50 text-violet-600',
+                          border: 'border-violet-200/70 bg-violet-50/20',
+                          icon: <FileEdit className="w-4 h-4" />,
+                        },
                       }[entry.kind];
+
+                      const hasDiff = Boolean(
+                        entry.auditLog &&
+                          (entry.auditLog.beforeJson || entry.auditLog.afterJson)
+                      );
+                      const isExpanded = expandedAuditId === entry.id;
 
                       return (
                         <div
@@ -1939,6 +2028,11 @@ export const ContractForm: React.FC<ContractFormProps> = ({
                                     Vòng {entry.roundNumber}
                                   </span>
                                 )}
+                                {entry.badgeLabel && (
+                                  <span className="rounded-full bg-violet-100 px-2 py-0.5 text-[10px] font-semibold text-violet-700">
+                                    {entry.badgeLabel}
+                                  </span>
+                                )}
                               </div>
                               <span className="text-[11px] text-slate-500 tabular-nums">
                                 {entry.occurredAtLabel}
@@ -1957,6 +2051,40 @@ export const ContractForm: React.FC<ContractFormProps> = ({
                               <p className="mt-1.5 rounded-lg border border-slate-200/80 bg-white/90 px-2.5 py-1.5 text-[11px] text-slate-700 whitespace-pre-wrap">
                                 {entry.comment}
                               </p>
+                            )}
+
+                            {hasDiff && entry.auditLog && (
+                              <div className="mt-2">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setExpandedAuditId((prev) =>
+                                      prev === entry.id ? null : entry.id
+                                    )
+                                  }
+                                  className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-[#2563EB] hover:bg-blue-50/60"
+                                >
+                                  <span>{isExpanded ? 'Ẩn thay đổi' : 'Xem thay đổi'}</span>
+                                  <ChevronDown
+                                    className={`h-3.5 w-3.5 transition-transform ${
+                                      isExpanded ? 'rotate-180' : ''
+                                    }`}
+                                  />
+                                </button>
+                                {isExpanded && (
+                                  <div className="mt-2 space-y-1.5">
+                                    <AuditDiffViewer
+                                      beforeJson={entry.auditLog.beforeJson}
+                                      afterJson={entry.auditLog.afterJson}
+                                    />
+                                    {entry.auditLog.correlationId && (
+                                      <p className="text-[10px] text-slate-400 font-mono">
+                                        CorrelationId: {entry.auditLog.correlationId}
+                                      </p>
+                                    )}
+                                  </div>
+                                )}
+                              </div>
                             )}
                           </div>
                         </div>

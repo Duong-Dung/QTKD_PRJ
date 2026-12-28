@@ -75,5 +75,8 @@ public class PriceListConfiguration : IEntityTypeConfiguration<PriceList>
 
         builder.HasIndex(x => new { x.Scope, x.Status, x.ValidFrom, x.ValidTo })
             .HasDatabaseName("ix_price_lists_scope_status_dates");
+
+        builder.HasIndex(x => new { x.ContractId, x.ServiceCategory, x.Status, x.ValidFrom, x.ValidTo })
+            .HasDatabaseName("ix_price_lists_contract_service_status_dates");
     }
 }

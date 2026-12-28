@@ -99,30 +99,6 @@ public sealed class EfContractAccountantStore(
             await using var tx = await connection.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
             try
             {
-                // Đảm bảo bảng audit.audit_logs tồn tại trên DB mới hoặc cũ (idempotent)
-                await using (var ensureAudit = connection.CreateCommand())
-                {
-                    ensureAudit.Transaction = tx;
-                    ensureAudit.CommandText = """
-                        CREATE SCHEMA IF NOT EXISTS audit;
-                        CREATE TABLE IF NOT EXISTS audit.audit_logs (
-                            id uuid PRIMARY KEY,
-                            entity_type character varying(100) NOT NULL,
-                            entity_id character varying(100) NOT NULL,
-                            action character varying(50) NOT NULL,
-                            actor character varying(150) NOT NULL,
-                            timestamp timestamp with time zone NOT NULL,
-                            before_json jsonb NULL,
-                            after_json jsonb NULL,
-                            note character varying(1000) NULL,
-                            correlation_id character varying(100) NULL,
-                            created_at timestamp with time zone NOT NULL,
-                            updated_at timestamp with time zone NULL
-                        );
-                        """;
-                    await ensureAudit.ExecuteNonQueryAsync(ct);
-                }
-
                 // 1. Cập nhật payment_owner_user_id kèm kiểm tra optimistic concurrency (xmin)
                 await using (var updateCmd = connection.CreateCommand())
                 {

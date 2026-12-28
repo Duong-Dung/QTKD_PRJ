@@ -2,6 +2,7 @@ using FluentValidation;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Qtkd.BuildingBlocks.Auditing;
 using Qtkd.BuildingBlocks.Contracts;
 using Qtkd.BuildingBlocks.Events;
 using Qtkd.BuildingBlocks.Persistence;
@@ -21,8 +22,14 @@ public static class ContractsModuleExtensions
         var connectionString = configuration.GetConnectionString("DefaultConnection")
             ?? PostgresDbContextOptions.FallbackConnectionString;
 
-        services.AddDbContext<ContractsDbContext>(options =>
-            PostgresDbContextOptions.Configure(options, connectionString));
+        services.AddDbContext<ContractsDbContext>((sp, options) =>
+        {
+            PostgresDbContextOptions.Configure(options, connectionString);
+            if (sp.GetService<AuditSaveChangesInterceptor>() is { } auditInterceptor)
+            {
+                options.AddInterceptors(auditInterceptor);
+            }
+        });
 
         // Đăng ký FluentValidation & Domain Event Publisher
         services.AddValidatorsFromAssemblyContaining<CreateContractValidator>();

@@ -7,6 +7,7 @@ import DashboardPage from "../pages/DashboardPage";
 import CustomersPage from "../pages/CustomersPage";
 import UsersPage from "../pages/UsersPage";
 import WorkflowConfigurationPage from "../pages/WorkflowConfigurationPage";
+import AuditLogsPage from "../pages/AuditLogsPage";
 import ProfilePage from "../pages/ProfilePage";
 import ContractsPage from "../pages/ContractsPage";
 import Sprint3ModuleWorkspacePage from "../pages/Sprint3ModuleWorkspacePage";
@@ -362,7 +363,7 @@ export default function AppShell() {
                 <Icon name="search" size={16} className="text-[#9CA3AF]" />
                 <input
                   type="text"
-                  placeholder="Tìm kiếm phân hệ... (Ctrl + K)"
+                  placeholder="Tìm kiếm phân hệ..."
                   value={search}
                   onFocus={() => setSearchOpen(true)}
                   onChange={(e) => {
@@ -610,6 +611,16 @@ export default function AppShell() {
               path="/workflows"
               element={<WorkflowConfigurationPage />}
             />
+            <Route
+              path="/audit"
+              element={
+                user.roles.includes("ADMIN") ? (
+                  <AuditLogsPage />
+                ) : (
+                  <Navigate to="/overview" replace />
+                )
+              }
+            />
             {visibleMenu
               .filter(
                 (item) =>
@@ -623,6 +634,7 @@ export default function AppShell() {
                     "approvals",
                     "users",
                     "workflows",
+                    "audit",
                   ].includes(item.id),
               )
               .map((item) => (
