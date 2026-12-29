@@ -2,6 +2,7 @@ using Microsoft.OpenApi;
 using Serilog;
 using Qtkd.Api.Extensions;
 using Qtkd.BuildingBlocks.Middleware;
+using Qtkd.BuildingBlocks.Outbox;
 using Qtkd.BuildingBlocks.Scheduling;
 using Qtkd.Modules.Identity.Extensions;
 using Qtkd.Modules.Customers.Extensions;
@@ -84,8 +85,9 @@ try
         });
     });
 
-    // 7. DbContext thống nhất Sprint 1 + các Module độc lập
+    // 7. DbContext thống nhất Sprint 1 + Outbox Pattern (TASK-99) + các Module độc lập
     builder.Services.AddQtkdPersistence(builder.Configuration);
+    builder.Services.AddQtkdOutbox(builder.Configuration);
     builder.Services.AddIdentityModule(builder.Configuration);
     builder.Services.AddCustomersModule(builder.Configuration);
     builder.Services.AddContractsModule(builder.Configuration);

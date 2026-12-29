@@ -31,6 +31,7 @@ public static class PaymentsModuleExtensions
         services.AddScoped<PaymentStatementService>();
         services.AddScoped<IPaymentStatementService>(sp => sp.GetRequiredService<PaymentStatementService>());
         services.AddScoped<IPaymentPeriodUsageChecker, PaymentPeriodUsageChecker>();
+        services.AddScoped<IPaymentSigningLookupService, PaymentSigningLookupService>();
         services.AddScoped<IWorkflowEntityStatusSyncHandler>(sp => sp.GetRequiredService<PaymentStatementService>());
 
         services.TryAddSingleton<TimeProvider>(TimeProvider.System);

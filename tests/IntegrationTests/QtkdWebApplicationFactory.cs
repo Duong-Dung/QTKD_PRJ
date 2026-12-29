@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Qtkd.Api.Persistence;
+using Qtkd.BuildingBlocks.Outbox;
 using Qtkd.Modules.Audit.Persistence;
 using Qtkd.Modules.Contracts.Persistence;
 using Qtkd.Modules.Customers.Persistence;
@@ -26,6 +27,7 @@ public class QtkdWebApplicationFactory : WebApplicationFactory<Program>
     {
         builder.UseSetting("Database:MigrateOnStartup", "false");
         builder.UseSetting("DailyStatusTransition:Enabled", "false");
+        builder.UseSetting("Outbox:Enabled", "false");
         builder.UseEnvironment("Development");
         builder.ConfigureTestServices(services =>
         {
@@ -75,6 +77,10 @@ public class QtkdWebApplicationFactory : WebApplicationFactory<Program>
 
             services.RemoveAll<DbContextOptions<NotificationDbContext>>();
             services.AddDbContext<NotificationDbContext>(options =>
+                options.UseInMemoryDatabase(_dbName).UseInternalServiceProvider(inMemoryServiceProvider));
+
+            services.RemoveAll<DbContextOptions<OutboxDbContext>>();
+            services.AddDbContext<OutboxDbContext>(options =>
                 options.UseInMemoryDatabase(_dbName).UseInternalServiceProvider(inMemoryServiceProvider));
         });
     }

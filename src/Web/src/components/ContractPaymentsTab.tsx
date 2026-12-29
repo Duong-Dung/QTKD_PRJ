@@ -20,6 +20,7 @@ import type { CreatePaymentLineRequest, PaymentStatementDto } from '../types/pay
 import type { WorkflowTimelineDto } from '../types/workflow';
 import { StatusBadge } from './StatusBadge';
 import { WorkflowApprovalStepper } from './WorkflowApprovalStepper';
+import { PaymentESignPanel } from './PaymentESignPanel';
 import { useAuth } from '../auth/AuthContext';
 
 interface ContractPaymentsTabProps {
@@ -731,6 +732,15 @@ export const ContractPaymentsTab: React.FC<ContractPaymentsTabProps> = ({
                   <span>{formatMoney(selectedStatement.grandTotal)}</span>
                 </div>
               </div>
+
+              {/* E-Sign Panel (TASK-98 / PAY-06) */}
+              <PaymentESignPanel
+                statementId={selectedStatement.id}
+                statementNumber={selectedStatement.statementNumber}
+                statementStatus={selectedStatement.statusName}
+                onStatementUpdated={loadAll}
+                onNotify={onNotify}
+              />
 
               {/* Workflow Progress Stepper (TASK-93) */}
               <div className="border-t border-[#E5E7EB] pt-4 space-y-3">

@@ -1,9 +1,11 @@
 using Microsoft.EntityFrameworkCore;
 using Qtkd.Api.Persistence;
 using Qtkd.BuildingBlocks.Auditing;
+using Qtkd.BuildingBlocks.Outbox;
 using Qtkd.BuildingBlocks.Persistence;
 using Qtkd.BuildingBlocks.Workflow;
 using Qtkd.Modules.Audit.Persistence;
+using Qtkd.Modules.ESign.Persistence;
 using Qtkd.Modules.Payments.Persistence;
 using Qtkd.Modules.Production.Persistence;
 
@@ -45,6 +47,8 @@ public static class PersistenceExtensions
         scope.ServiceProvider.GetRequiredService<AuditDbContext>().Database.Migrate();
         scope.ServiceProvider.GetRequiredService<ProductionDbContext>().Database.Migrate();
         scope.ServiceProvider.GetRequiredService<PaymentsDbContext>().Database.Migrate();
+        scope.ServiceProvider.GetRequiredService<ESignDbContext>().Database.Migrate();
+        scope.ServiceProvider.GetRequiredService<OutboxDbContext>().Database.Migrate();
 
         return app;
     }

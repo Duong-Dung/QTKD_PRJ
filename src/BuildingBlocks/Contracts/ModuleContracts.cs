@@ -137,3 +137,21 @@ public interface IPricingAddendumApplier
         IReadOnlyList<AddendumPriceItemChange> priceChanges,
         CancellationToken ct = default);
 }
+
+public sealed record PaymentSigningInfoDto(
+    Guid Id,
+    string StatementNumber,
+    Guid ContractId,
+    Guid CustomerId,
+    string Status,
+    decimal GrandTotal,
+    string DocumentHashPayload);
+
+/// <summary>
+/// Tra cứu và đồng bộ kết quả ký điện tử cho Bảng thanh toán giữa module ESign và Payments (TASK-96, TASK-97).
+/// </summary>
+public interface IPaymentSigningLookupService
+{
+    Task<PaymentSigningInfoDto?> GetPaymentForSigningAsync(Guid paymentStatementId, CancellationToken ct = default);
+    Task MarkSignedAsync(Guid paymentStatementId, DateTimeOffset signedAt, Guid? actorUserId, CancellationToken ct = default);
+}
