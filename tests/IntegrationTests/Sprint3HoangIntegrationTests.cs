@@ -52,8 +52,9 @@ public class Sprint3HoangIntegrationTests : IClassFixture<QtkdWebApplicationFact
             EffectiveTo = new DateOnly(2026, 12, 31),
             ContractValue = 1_000_000_000m,
             Currency = "VND",
-            Status = ContractStatus.Approved,
+            Status = ContractStatus.Active,
             OwnerUserId = QtkdDataSeeder.Ids.UserNvKinhDoanh,
+            PaymentOwnerUserId = QtkdDataSeeder.Ids.UserAdmin,
             CreatedAt = DateTimeOffset.UtcNow
         };
         contractsDb.Contracts.Add(contract);
@@ -143,6 +144,20 @@ public class Sprint3HoangIntegrationTests : IClassFixture<QtkdWebApplicationFact
         var overlapPeriodRes = await _client.PostAsJsonAsync("/api/v1/production/periods", new CreateBillingPeriodRequest(
             contractId, "2026-01-B", "Kỳ chồng", new DateOnly(2026, 1, 15), new DateOnly(2026, 2, 15)));
         Assert.Equal(HttpStatusCode.Conflict, overlapPeriodRes.StatusCode);
+
+        // Ghi nhận sản lượng thực tế trong kỳ (nhân viên Khai thác) để tính tiền bảng thanh toán (TASK-91)
+        _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", staffToken);
+        var createRecordRes = await _client.PostAsJsonAsync("/api/v1/production/records", new SaveProductionRecordRequest
+        {
+            ContractId = contractId,
+            ServiceCatalogItemId = QtkdDataSeeder.Ids.ServiceBxCont20,
+            UnitOfMeasureId = QtkdDataSeeder.Ids.UomContainer,
+            OccurredOn = new DateOnly(2026, 1, 15),
+            Quantity = 5m,
+            Note = "Sản lượng kiểm thử Sprint 3"
+        });
+        Assert.Equal(HttpStatusCode.Created, createRecordRes.StatusCode);
+        _client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", adminToken);
 
         var closePeriodRes = await _client.PostAsync($"/api/v1/production/periods/{period!.Id}/close", null);
         Assert.Equal(HttpStatusCode.OK, closePeriodRes.StatusCode);

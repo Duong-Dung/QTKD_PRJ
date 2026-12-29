@@ -30,6 +30,11 @@ public sealed class WorkflowStepAssigneeHandler(WorkflowDbContext dbContext)
                          ?? context.User.FindFirstValue("sub");
         if (!Guid.TryParse(actorIdRaw, out var actorId) || actorId == Guid.Empty)
         {
+            // Cho phép đi vào WorkflowController.ActorId() để trả đúng 401 Unauthorized với JWT subject không hợp lệ
+            if (context.User.Identity?.IsAuthenticated == true)
+            {
+                context.Succeed(requirement);
+            }
             return;
         }
 

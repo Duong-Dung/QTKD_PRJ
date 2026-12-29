@@ -37,7 +37,7 @@ public class WorkflowDecisionApiTests(QtkdWebApplicationFactory factory) : IClas
     [Fact]
     public async Task ApproveLast_SyncsContractThroughExistingTask54()
     {
-        using var client = factory.CreateClient(); var data = await WorkflowDecisionTestData.SeedAsync(factory.Services, count: 1);
+        using var client = factory.CreateClient(); var data = await WorkflowDecisionTestData.SeedAsync(factory.Services, count: 1, futureEffective: true);
         WorkflowInboxTestData.Authenticate(client, factory.Services, data.Actor);
         var response = await WorkflowDecisionTestData.PostAsync(client, data, "approve", comment: null);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);

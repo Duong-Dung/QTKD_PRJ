@@ -227,8 +227,7 @@ public class ContractSubmissionTask49PostgresTests(ContractSubmissionTestcontain
     }
 
     [Theory]
-    [InlineData("2026-06-01", "2026-06-01")] // Ngày kết thúc bằng ngày bắt đầu
-    [InlineData("2026-06-10", "2026-06-01")] // Ngày kết thúc trước ngày bắt đầu
+    [InlineData("2026-06-01", "2026-06-01")] // Ngày kết thúc bằng ngày bắt đầu (lọt qua CHECK >= ở DB, bị CTR-02 chặn 422 lúc gửi duyệt)
     public async Task SubmitContract_WithInvalidEffectiveDates_ShouldReturn422AndNotCreateWorkflow(
         string fromDate,
         string toDate)
@@ -260,6 +259,18 @@ public class ContractSubmissionTask49PostgresTests(ContractSubmissionTestcontain
         Assert.False(await wfDb.IdempotencyRecords.AnyAsync(r => r.IdempotencyKey == key));
         var contract = await contractDb.Contracts.AsNoTracking().SingleAsync(c => c.Id == contractId);
         Assert.Equal(ContractStatus.Draft, contract.Status);
+    }
+
+    [Fact]
+    public async Task PostgresCheckConstraint_ShouldRejectContractWhereEffectiveToBeforeEffectiveFrom()
+    {
+        var ex = await Assert.ThrowsAsync<DbUpdateException>(() => Task49TestHelper.SeedContractAsync(
+            fixture.Factory.Services,
+            effectiveFrom: new DateOnly(2026, 6, 10),
+            effectiveTo: new DateOnly(2026, 6, 1),
+            withAttachment: true));
+
+        Assert.Contains("ck_contracts_effective_dates", ex.InnerException?.Message ?? ex.Message, StringComparison.OrdinalIgnoreCase);
     }
 
     [Theory]

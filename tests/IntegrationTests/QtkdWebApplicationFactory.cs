@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Qtkd.Api.Persistence;
@@ -35,53 +36,30 @@ public class QtkdWebApplicationFactory : WebApplicationFactory<Program>
                 .AddEntityFrameworkInMemoryDatabase()
                 .BuildServiceProvider();
 
-            services.RemoveAll<DbContextOptions<CustomersDbContext>>();
-            services.AddDbContext<CustomersDbContext>(options =>
-                options.UseInMemoryDatabase(_dbName).UseInternalServiceProvider(inMemoryServiceProvider));
-
-            services.RemoveAll<DbContextOptions<QtkdDbContext>>();
-            services.AddDbContext<QtkdDbContext>(options =>
-                options.UseInMemoryDatabase(_dbName).UseInternalServiceProvider(inMemoryServiceProvider));
-
-            services.RemoveAll<DbContextOptions<IdentityDbContext>>();
-            services.AddDbContext<IdentityDbContext>(options =>
-                options.UseInMemoryDatabase(_dbName).UseInternalServiceProvider(inMemoryServiceProvider));
-
-            services.RemoveAll<DbContextOptions<ContractsDbContext>>();
-            services.AddDbContext<ContractsDbContext>(options =>
-                options.UseInMemoryDatabase(_dbName).UseInternalServiceProvider(inMemoryServiceProvider));
-
-            services.RemoveAll<DbContextOptions<WorkflowDbContext>>();
-            services.AddDbContext<WorkflowDbContext>(options =>
-                options.UseInMemoryDatabase(_dbName).UseInternalServiceProvider(inMemoryServiceProvider));
-
-            services.RemoveAll<DbContextOptions<PricingDbContext>>();
-            services.AddDbContext<PricingDbContext>(options =>
-                options.UseInMemoryDatabase(_dbName).UseInternalServiceProvider(inMemoryServiceProvider));
-
-            services.RemoveAll<DbContextOptions<ProductionDbContext>>();
-            services.AddDbContext<ProductionDbContext>(options =>
-                options.UseInMemoryDatabase(_dbName).UseInternalServiceProvider(inMemoryServiceProvider));
-
-            services.RemoveAll<DbContextOptions<PaymentsDbContext>>();
-            services.AddDbContext<PaymentsDbContext>(options =>
-                options.UseInMemoryDatabase(_dbName).UseInternalServiceProvider(inMemoryServiceProvider));
-
-            services.RemoveAll<DbContextOptions<AuditDbContext>>();
-            services.AddDbContext<AuditDbContext>(options =>
-                options.UseInMemoryDatabase(_dbName).UseInternalServiceProvider(inMemoryServiceProvider));
-
-            services.RemoveAll<DbContextOptions<ESignDbContext>>();
-            services.AddDbContext<ESignDbContext>(options =>
-                options.UseInMemoryDatabase(_dbName).UseInternalServiceProvider(inMemoryServiceProvider));
-
-            services.RemoveAll<DbContextOptions<NotificationDbContext>>();
-            services.AddDbContext<NotificationDbContext>(options =>
-                options.UseInMemoryDatabase(_dbName).UseInternalServiceProvider(inMemoryServiceProvider));
-
-            services.RemoveAll<DbContextOptions<OutboxDbContext>>();
-            services.AddDbContext<OutboxDbContext>(options =>
-                options.UseInMemoryDatabase(_dbName).UseInternalServiceProvider(inMemoryServiceProvider));
+            ReplaceWithInMemory<CustomersDbContext>(services, _dbName, inMemoryServiceProvider);
+            ReplaceWithInMemory<QtkdDbContext>(services, _dbName, inMemoryServiceProvider);
+            ReplaceWithInMemory<IdentityDbContext>(services, _dbName, inMemoryServiceProvider);
+            ReplaceWithInMemory<ContractsDbContext>(services, _dbName, inMemoryServiceProvider);
+            ReplaceWithInMemory<WorkflowDbContext>(services, _dbName, inMemoryServiceProvider);
+            ReplaceWithInMemory<PricingDbContext>(services, _dbName, inMemoryServiceProvider);
+            ReplaceWithInMemory<ProductionDbContext>(services, _dbName, inMemoryServiceProvider);
+            ReplaceWithInMemory<PaymentsDbContext>(services, _dbName, inMemoryServiceProvider);
+            ReplaceWithInMemory<AuditDbContext>(services, _dbName, inMemoryServiceProvider);
+            ReplaceWithInMemory<ESignDbContext>(services, _dbName, inMemoryServiceProvider);
+            ReplaceWithInMemory<NotificationDbContext>(services, _dbName, inMemoryServiceProvider);
+            ReplaceWithInMemory<OutboxDbContext>(services, _dbName, inMemoryServiceProvider);
         });
+    }
+
+    private static void ReplaceWithInMemory<TContext>(
+        IServiceCollection services,
+        string dbName,
+        IServiceProvider inMemoryServiceProvider)
+        where TContext : DbContext
+    {
+        services.RemoveAll<DbContextOptions<TContext>>();
+        services.RemoveAll<IDbContextOptionsConfiguration<TContext>>();
+        services.AddDbContext<TContext>(options =>
+            options.UseInMemoryDatabase(dbName).UseInternalServiceProvider(inMemoryServiceProvider));
     }
 }

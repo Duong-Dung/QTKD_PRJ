@@ -11,13 +11,15 @@ internal sealed record DecisionData(Guid InstanceId, Guid EntityId, Guid Definit
 
 internal static class WorkflowDecisionTestData
 {
-    public static async Task<DecisionData> SeedAsync(IServiceProvider services, int count = 3, bool sameActorNext = false, bool addendum = false)
+    public static async Task<DecisionData> SeedAsync(IServiceProvider services, int count = 3, bool sameActorNext = false, bool addendum = false, bool futureEffective = false)
     {
         using var scope = services.CreateScope(); var db = scope.ServiceProvider.GetRequiredService<QtkdDbContext>();
         var actor = QtkdDataSeeder.Ids.UserTpKinhDoanh; var next = sameActorNext ? actor : QtkdDataSeeder.Ids.UserTpKinhDoanh2;
+        var effectiveFrom = futureEffective ? DateOnly.FromDateTime(DateTime.UtcNow.AddDays(10)) : new DateOnly(2026, 1, 1);
+        var effectiveTo = futureEffective ? effectiveFrom.AddDays(90) : new DateOnly(2027, 1, 1);
         var contract = new Contract { Code = "T53-" + Guid.NewGuid().ToString("N")[..18], Title = "Decision test",
             CustomerId = QtkdDataSeeder.Ids.CustomerBienDong, OwnerUserId = QtkdDataSeeder.Ids.UserNvKinhDoanh,
-            EffectiveFrom = new DateOnly(2026, 1, 1), EffectiveTo = new DateOnly(2027, 1, 1), ContractValue = 1000,
+            EffectiveFrom = effectiveFrom, EffectiveTo = effectiveTo, ContractValue = 1000,
             Status = addendum ? ContractStatus.Active : ContractStatus.UnderReview };
         db.Contracts.Add(contract);
         ContractAddendum? appendix = null;

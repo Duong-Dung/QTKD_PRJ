@@ -427,8 +427,10 @@ public class ContractSprint2UnitTests
         await Assert.ThrowsAsync<ConflictException>(() =>
             syncService.SyncStatusAsync(new WorkflowOutcomeSyncRequest("Contract", draftContract.Id, "Approved", actorId)));
 
-        // 2. UnderReview -> Approved thành công + phát event
-        var reviewingContract = SeedContract(contractsDb, Guid.NewGuid(), ContractStatus.UnderReview);
+        // 2. UnderReview -> Approved thành công + phát event (dùng ngày hiệu lực tương lai để không tự chuyển Active theo TASK-105)
+        var futureFrom = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(10));
+        var futureTo = futureFrom.AddDays(60);
+        var reviewingContract = SeedContract(contractsDb, Guid.NewGuid(), ContractStatus.UnderReview, futureFrom, futureTo);
         await syncService.SyncStatusAsync(new WorkflowOutcomeSyncRequest("Contract", reviewingContract.Id, "Approved", actorId));
         Assert.Equal(ContractStatus.Approved, (await contractsDb.Contracts.FindAsync(reviewingContract.Id))!.Status);
 

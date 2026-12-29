@@ -1,20 +1,74 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Qtkd.Api.Persistence;
 using Qtkd.Modules.Identity.DTOs;
 using Qtkd.Modules.Identity.Entities;
+using Qtkd.Modules.Identity.Persistence;
 using Qtkd.Modules.Identity.Services;
 
 namespace Qtkd.IntegrationTests;
 
 /// <summary>
+/// Factory riêng cho TASK-39: seed dữ liệu Identity trực tiếp bằng <see cref="IdentityDbContext"/>
+/// để tránh xung đột composite key <see cref="UserRole"/> giữa 2 DbContext trên EF Core 10 InMemory.
+/// </summary>
+public sealed class Task39IdentityWebApplicationFactory : QtkdWebApplicationFactory
+{
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
+        base.ConfigureWebHost(builder);
+        builder.UseSetting("Database:SeedOnStartup", "false");
+    }
+
+    public async Task EnsureIdentitySeededAsync()
+    {
+        using var scope = Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+        if (await db.Users.AnyAsync(u => u.Username == "admin"))
+        {
+            return;
+        }
+
+        db.Departments.AddRange(
+            new Department { Id = QtkdDataSeeder.Ids.DeptQuanTriHeThong, Code = "QT", Name = "Phòng Quản trị hệ thống", IsActive = true },
+            new Department { Id = QtkdDataSeeder.Ids.DeptKinhDoanh, Code = "KD", Name = "Phòng Kinh doanh", IsActive = true },
+            new Department { Id = QtkdDataSeeder.Ids.DeptPhapChe, Code = "PC", Name = "Phòng Pháp chế", IsActive = true });
+
+        var roleAdmin = new Role { Id = QtkdDataSeeder.Ids.RoleAdmin, Code = "ADMIN", Name = "Quản trị viên hệ thống" };
+        var roleStaff = new Role { Id = QtkdDataSeeder.Ids.RoleStaff, Code = "STAFF", Name = "Nhân viên" };
+        var roleManager = new Role { Id = QtkdDataSeeder.Ids.RoleManager, Code = "MANAGER", Name = "Trưởng phòng" };
+        db.Roles.AddRange(roleAdmin, roleStaff, roleManager);
+
+        var permUserManage = new Permission { Id = Guid.CreateVersion7(), Code = "user.manage", Description = "Quản trị người dùng", Module = "Identity" };
+        db.Permissions.Add(permUserManage);
+        db.RolePermissions.Add(new RolePermission { RoleId = roleAdmin.Id, PermissionId = permUserManage.Id });
+
+        var admin = new User
+        {
+            Id = QtkdDataSeeder.Ids.UserAdmin,
+            Username = "admin",
+            Email = "admin@qtkd.com",
+            FullName = "Nguyễn Quản Trị",
+            PasswordHash = BCrypt.Net.BCrypt.EnhancedHashPassword(QtkdDataSeeder.DefaultPassword, 11),
+            DepartmentId = QtkdDataSeeder.Ids.DeptQuanTriHeThong,
+            IsActive = true
+        };
+        db.Users.Add(admin);
+        db.UserRoles.Add(new UserRole { UserId = admin.Id, RoleId = roleAdmin.Id });
+        await db.SaveChangesAsync();
+    }
+}
+
+/// <summary>
 /// TASK-39: Kiểm thử tích hợp API Quản trị người dùng & Luồng khóa/mở khóa đăng nhập.
 /// </summary>
 [Trait("Task", "39")]
-public class UserManagementTask39ApiTests(QtkdWebApplicationFactory factory)
-    : IClassFixture<QtkdWebApplicationFactory>
+public class UserManagementTask39ApiTests(Task39IdentityWebApplicationFactory factory)
+    : IClassFixture<Task39IdentityWebApplicationFactory>
 {
     private HttpClient CreateClientWithRole(string roleCode, params string[] permissions)
     {
@@ -101,6 +155,8 @@ public class UserManagementTask39ApiTests(QtkdWebApplicationFactory factory)
     [Fact]
     public async Task LockedUser_CannotLoginOrRefresh_AndUnlockedUser_CanLoginAgain()
     {
+        await factory.EnsureIdentitySeededAsync();
+
         // 1. Admin đăng nhập thật để lấy token
         using var adminClient = factory.CreateClient();
         var adminLoginResp = await adminClient.PostAsJsonAsync("/api/v1/identity/login", new LoginRequest
@@ -187,6 +243,8 @@ public class UserManagementTask39ApiTests(QtkdWebApplicationFactory factory)
     [Fact]
     public async Task Admin_SelfLock_ShouldReturn409Conflict()
     {
+        await factory.EnsureIdentitySeededAsync();
+
         using var adminClient = factory.CreateClient();
         var loginResp = await adminClient.PostAsJsonAsync("/api/v1/identity/login", new LoginRequest
         {

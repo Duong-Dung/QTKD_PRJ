@@ -1,4 +1,4 @@
-﻿using FluentValidation;
+using FluentValidation;
 using FluentValidation.Results;
 using Microsoft.EntityFrameworkCore;
 using Qtkd.BuildingBlocks.Common;
@@ -384,17 +384,29 @@ public class ContractService : IContractService
             new WorkflowSubmissionRequest("Contract", contract.Id, effectiveActorId, normalizedKey, normalizedComment),
             ct);
 
+        if (wfResult.IsIdempotentReplay)
+        {
+            var latestContract = await _dbContext.Contracts
+                .AsNoTracking()
+                .FirstOrDefaultAsync(c => c.Id == contract.Id, ct) ?? contract;
+            return new ContractSubmitResultDto
+            {
+                Contract = MapToDto(latestContract, customer),
+                WorkflowInstanceId = wfResult.WorkflowInstanceId,
+                CurrentStepOrder = wfResult.CurrentStepOrder,
+                CurrentAssigneeUserId = wfResult.CurrentAssigneeUserId,
+                IsIdempotentReplay = true
+            };
+        }
+
         try
         {
             await _dbContext.SaveChangesAsync(ct);
         }
         catch (Exception ex)
         {
-            if (!wfResult.IsIdempotentReplay)
-            {
-                await _workflowSubmissionClient.RollbackSubmissionAsync(
-                    wfResult.WorkflowInstanceId, effectiveActorId, normalizedKey, CancellationToken.None);
-            }
+            await _workflowSubmissionClient.RollbackSubmissionAsync(
+                wfResult.WorkflowInstanceId, effectiveActorId, normalizedKey, CancellationToken.None);
 
             if (ex is DbUpdateConcurrencyException)
             {
