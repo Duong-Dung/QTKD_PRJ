@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using Qtkd.BuildingBlocks.Contracts;
 using Qtkd.BuildingBlocks.Exceptions;
+using Qtkd.BuildingBlocks.Outbox;
 using Qtkd.BuildingBlocks.Workflow;
 using Qtkd.Modules.Workflow.DTOs;
 using Qtkd.Modules.Workflow.Entities;
@@ -12,7 +13,8 @@ namespace Qtkd.Modules.Workflow.Services;
 public sealed class WorkflowDecisionService(WorkflowDbContext db, IUserDirectoryLookup users,
     IWorkflowAssigneeResolver resolver, IContractStatusSyncService outcomes, IWorkflowDecisionUnitOfWork unitOfWork,
     IEnumerable<IWorkflowSubject>? subjects = null,
-    IEnumerable<IWorkflowEntityStatusSyncHandler>? entitySyncHandlers = null)
+    IEnumerable<IWorkflowEntityStatusSyncHandler>? entitySyncHandlers = null,
+    IOutboxPublisher? outboxPublisher = null)
 {
     public async Task<WorkflowDecisionResultDto> DecideAsync(Guid instanceId, Guid actorId,
         WorkflowAction action, WorkflowDecisionRequest request, CancellationToken ct = default)
@@ -32,7 +34,7 @@ public sealed class WorkflowDecisionService(WorkflowDbContext db, IUserDirectory
 
         try
         {
-            return await unitOfWork.ExecuteAsync(async token =>
+            var execution = await unitOfWork.ExecuteAsync(async token =>
             {
                 await LockWorkflowForDecisionAsync(instanceId, token);
 
@@ -64,14 +66,17 @@ public sealed class WorkflowDecisionService(WorkflowDbContext db, IUserDirectory
                     || steps.Any(x => x.StepOrder > current.StepOrder && (x.Status != WorkflowStepStatus.Waiting || x.ActedAt.HasValue || x.ActedByUserId.HasValue)))
                     throw new ConflictException("Cấu trúc/trạng thái bước không nhất quán với phiên bản quy trình; không thể duyệt nhảy bước.");
 
+                var currentStepDef = definitions.Single(x => x.Id == current.StepDefinitionId);
                 var next = action == WorkflowAction.Approve ? steps.FirstOrDefault(x => x.StepOrder > current.StepOrder) : null;
+                WorkflowStepDefinition? nextStepDef = null;
                 Guid? nextAssignee = null;
                 if (next != null)
                 {
                     // Re-resolve with TASK-67 at activation, using the frozen definition version.
+                    nextStepDef = definitions.Single(x => x.Id == next.StepDefinitionId);
                     var pendingCounts = await resolver.LoadPendingCountsAsync(token);
                     pendingCounts[actorId] = Math.Max(0, pendingCounts.GetValueOrDefault(actorId) - 1);
-                    nextAssignee = await resolver.ResolveAssigneeUserIdAsync(definitions.Single(x => x.Id == next.StepDefinitionId), pendingCounts, ct: token);
+                    nextAssignee = await resolver.ResolveAssigneeUserIdAsync(nextStepDef, pendingCounts, ct: token);
                 }
                 var now = DateTimeOffset.UtcNow;
                 var previous = current.Status;
@@ -129,9 +134,21 @@ public sealed class WorkflowDecisionService(WorkflowDbContext db, IUserDirectory
                     }
                 }
 
-                return new WorkflowDecisionResultDto(instance.Id, current.Id, history.Id, action.ToString(), current.Status.ToString(), instance.Status.ToString(),
+                var resultDto = new WorkflowDecisionResultDto(instance.Id, current.Id, history.Id, action.ToString(), current.Status.ToString(), instance.Status.ToString(),
                     next?.StepOrder, next?.Id, nextAssignee, now, instance.CompletedAt, cancelled);
+
+                return new DecisionEventEnvelope(
+                    resultDto,
+                    instance.EntityType.ToString(),
+                    instance.EntityId,
+                    instance.StartedByUserId,
+                    current.StepOrder,
+                    currentStepDef.Name,
+                    nextStepDef?.Name);
             }, ct);
+
+            await PublishDecisionOutboxEventAsync(execution, actorId, comment, ct);
+            return execution.Result;
         }
         catch (DbUpdateConcurrencyException)
         {
@@ -187,6 +204,87 @@ public sealed class WorkflowDecisionService(WorkflowDbContext db, IUserDirectory
             _ => new ConflictException(
                 "Dữ liệu workflow hoặc người duyệt đã thay đổi đồng thời. Vui lòng tải lại hồ sơ.")
         };
+
+    private async Task PublishDecisionOutboxEventAsync(
+        DecisionEventEnvelope execution,
+        Guid actorId,
+        string? comment,
+        CancellationToken ct)
+    {
+        if (outboxPublisher is null)
+        {
+            return;
+        }
+
+        var result = execution.Result;
+
+        if (result.CurrentStepInstanceId.HasValue && result.CurrentAssigneeUserId.HasValue)
+        {
+            await outboxPublisher.EnqueueAsync(
+                OutboxEventTypes.WorkflowStepAssigned,
+                new
+                {
+                    workflowInstanceId = result.WorkflowInstanceId,
+                    stepInstanceId = result.CurrentStepInstanceId.Value,
+                    stepOrder = result.CurrentStepOrder ?? (execution.CurrentStepOrder + 1),
+                    stepName = execution.NextStepName,
+                    entityType = execution.EntityType,
+                    entityId = execution.EntityId,
+                    assigneeUserId = result.CurrentAssigneeUserId.Value,
+                    startedByUserId = execution.StartedByUserId,
+                    actorUserId = actorId,
+                    isSubmission = false,
+                    comment,
+                    occurredAt = result.ActedAt
+                },
+                aggregateId: execution.EntityId,
+                idempotencyKey: $"workflow-step-assigned:{result.WorkflowInstanceId:N}:{result.CurrentStepInstanceId.Value:N}",
+                ct: ct);
+            return;
+        }
+
+        var outcomeEventType = result.WorkflowStatus switch
+        {
+            nameof(WorkflowInstanceStatus.Approved) => OutboxEventTypes.WorkflowApproved,
+            nameof(WorkflowInstanceStatus.Rejected) => OutboxEventTypes.WorkflowRejected,
+            nameof(WorkflowInstanceStatus.RevisionRequested) => OutboxEventTypes.WorkflowRevisionRequested,
+            _ => null
+        };
+
+        if (outcomeEventType is null)
+        {
+            return;
+        }
+
+        await outboxPublisher.EnqueueAsync(
+            outcomeEventType,
+            new
+            {
+                workflowInstanceId = result.WorkflowInstanceId,
+                stepInstanceId = result.StepInstanceId,
+                stepOrder = execution.CurrentStepOrder,
+                stepName = execution.CurrentStepName,
+                entityType = execution.EntityType,
+                entityId = execution.EntityId,
+                startedByUserId = execution.StartedByUserId,
+                actorUserId = actorId,
+                outcome = result.WorkflowStatus,
+                comment,
+                occurredAt = result.CompletedAt ?? result.ActedAt
+            },
+            aggregateId: execution.EntityId,
+            idempotencyKey: $"workflow-outcome:{result.WorkflowInstanceId:N}:{result.WorkflowStatus}",
+            ct: ct);
+    }
+
+    private sealed record DecisionEventEnvelope(
+        WorkflowDecisionResultDto Result,
+        string EntityType,
+        Guid EntityId,
+        Guid StartedByUserId,
+        int CurrentStepOrder,
+        string CurrentStepName,
+        string? NextStepName);
 
     private static WorkflowHistory History(WorkflowInstance instance, WorkflowStepInstance step, WorkflowAction action,
         Guid actor, WorkflowStepStatus from, string? comment, DateTimeOffset now) => new()

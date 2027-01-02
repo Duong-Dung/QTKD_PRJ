@@ -376,7 +376,8 @@ public sealed class ESignService(
                     status = session.Status.ToString(),
                     signedAt = session.SignedAt,
                     reason = session.FailureReason,
-                    webhookEventId = eventId
+                    webhookEventId = eventId,
+                    initiatedByUserId = session.CreatedBy
                 },
                 aggregateId: session.DocumentId,
                 idempotencyKey: $"esign-outcome:{session.Id}:{eventId}",

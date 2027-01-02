@@ -1,11 +1,13 @@
 using Microsoft.EntityFrameworkCore;
 using Qtkd.Api.Persistence;
 using Qtkd.BuildingBlocks.Auditing;
+using Qtkd.BuildingBlocks.Contracts;
 using Qtkd.BuildingBlocks.Outbox;
 using Qtkd.BuildingBlocks.Persistence;
 using Qtkd.BuildingBlocks.Workflow;
 using Qtkd.Modules.Audit.Persistence;
 using Qtkd.Modules.ESign.Persistence;
+using Qtkd.Modules.Notification.Persistence;
 using Qtkd.Modules.Payments.Persistence;
 using Qtkd.Modules.Production.Persistence;
 
@@ -28,6 +30,7 @@ public static class PersistenceExtensions
         });
         services.AddScoped<IWorkflowDocumentSummaryLookup, WorkflowDocumentSummaryLookup>();
         services.AddScoped<IWorkflowDecisionUnitOfWork, WorkflowDecisionUnitOfWork>();
+        services.AddScoped<INotificationDocumentLookup, NotificationDocumentLookup>();
 
         return services;
     }
@@ -49,6 +52,7 @@ public static class PersistenceExtensions
         scope.ServiceProvider.GetRequiredService<PaymentsDbContext>().Database.Migrate();
         scope.ServiceProvider.GetRequiredService<ESignDbContext>().Database.Migrate();
         scope.ServiceProvider.GetRequiredService<OutboxDbContext>().Database.Migrate();
+        scope.ServiceProvider.GetRequiredService<NotificationDbContext>().Database.Migrate();
 
         return app;
     }

@@ -16,6 +16,12 @@ public static class OutboxEventTypes
     public const string ESignSessionSigned = "ESign.SessionSigned";
     public const string ESignSessionFailed = "ESign.SessionFailed";
     public const string ESignSessionCancelled = "ESign.SessionCancelled";
+
+    // Workflow & Approval events (TASK-102)
+    public const string WorkflowStepAssigned = "Workflow.StepAssigned";
+    public const string WorkflowApproved = "Workflow.Approved";
+    public const string WorkflowRejected = "Workflow.Rejected";
+    public const string WorkflowRevisionRequested = "Workflow.RevisionRequested";
 }
 
 public interface IOutboxPublisher

@@ -5,6 +5,7 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using Qtkd.BuildingBlocks.Exceptions;
+using Qtkd.BuildingBlocks.Outbox;
 using Qtkd.BuildingBlocks.Workflow;
 using Qtkd.Modules.Workflow.Entities;
 using Qtkd.Modules.Workflow.Persistence;
@@ -24,15 +25,18 @@ public sealed class WorkflowSubmissionService : IWorkflowSubmissionClient
     private readonly WorkflowDbContext _dbContext;
     private readonly IUserDirectoryLookup? _userDirectoryLookup;
     private readonly IWorkflowAssigneeResolver _assigneeResolver;
+    private readonly IOutboxPublisher? _outboxPublisher;
 
     public WorkflowSubmissionService(
         WorkflowDbContext dbContext,
         IUserDirectoryLookup? userDirectoryLookup = null,
-        IWorkflowAssigneeResolver? assigneeResolver = null)
+        IWorkflowAssigneeResolver? assigneeResolver = null,
+        IOutboxPublisher? outboxPublisher = null)
     {
         _dbContext = dbContext;
         _userDirectoryLookup = userDirectoryLookup;
         _assigneeResolver = assigneeResolver ?? new WorkflowAssigneeResolver(dbContext, userDirectoryLookup);
+        _outboxPublisher = outboxPublisher;
     }
 
     public async Task<WorkflowSubmissionResult?> FindByIdempotencyKeyAsync(
@@ -282,6 +286,32 @@ public sealed class WorkflowSubmissionService : IWorkflowSubmissionClient
         {
             await _dbContext.SaveChangesAsync(ct);
             if (transaction != null) await transaction.CommitAsync(ct);
+
+            if (_outboxPublisher is not null)
+            {
+                var firstStepDef = orderedSteps[0];
+                await _outboxPublisher.EnqueueAsync(
+                    OutboxEventTypes.WorkflowStepAssigned,
+                    new
+                    {
+                        workflowInstanceId = instance.Id,
+                        stepInstanceId = firstStep.Id,
+                        stepOrder = firstStep.StepOrder,
+                        stepName = firstStepDef.Name,
+                        entityType = entityType.ToString(),
+                        entityId = request.EntityId,
+                        assigneeUserId = firstStep.AssigneeUserId,
+                        startedByUserId = request.SubmittedByUserId,
+                        actorUserId = request.SubmittedByUserId,
+                        isSubmission = true,
+                        comment = normalizedComment,
+                        occurredAt = now
+                    },
+                    aggregateId: request.EntityId,
+                    idempotencyKey: $"workflow-step-assigned:{instance.Id:N}:{firstStep.Id:N}",
+                    ct: ct);
+            }
+
             return result;
         }
         catch (DbUpdateException ex)

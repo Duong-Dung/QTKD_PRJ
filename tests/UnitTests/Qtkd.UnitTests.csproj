@@ -33,6 +33,7 @@
     <ProjectReference Include="..\..\src\Modules\Production\Qtkd.Modules.Production.csproj" />
     <ProjectReference Include="..\..\src\Modules\Audit\Qtkd.Modules.Audit.csproj" />
     <ProjectReference Include="..\..\src\Modules\ESign\Qtkd.Modules.ESign.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Notification\Qtkd.Modules.Notification.csproj" />
   </ItemGroup>
 
 </Project>
