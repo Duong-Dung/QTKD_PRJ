@@ -34,6 +34,8 @@ public sealed class WorkflowDecisionService(WorkflowDbContext db, IUserDirectory
         {
             return await unitOfWork.ExecuteAsync(async token =>
             {
+                await LockWorkflowForDecisionAsync(instanceId, token);
+
                 var instance = await db.WorkflowInstances.AsSplitQuery().Include(x => x.Definition!).ThenInclude(x => x.Steps)
                     .Include(x => x.Steps).SingleOrDefaultAsync(x => x.Id == instanceId, token)
                     ?? throw new NotFoundException("quy trình duyệt", instanceId);
@@ -44,6 +46,8 @@ public sealed class WorkflowDecisionService(WorkflowDbContext db, IUserDirectory
                 if (instance.Status != WorkflowInstanceStatus.Running || current.Status != WorkflowStepStatus.Pending
                     || current.StepOrder != instance.CurrentStepOrder || current.ActedByUserId.HasValue || current.ActedAt.HasValue)
                     throw new ConflictException("Bước không còn chờ bạn xử lý, đã được xử lý hoặc chưa đến lượt (APR-02). Hãy tải lại hồ sơ.");
+                if (request.ExpectedRowVersion.HasValue && current.RowVersion != request.ExpectedRowVersion.Value)
+                    throw new ConflictException("Dữ liệu bước duyệt đã thay đổi bởi yêu cầu khác (xung đột phiên bản RowVersion/xmin). Hãy tải lại hồ sơ trước khi thao tác.");
                 var matchingHandlers = entitySyncHandlers?
                     .Where(h => string.Equals(h.EntityType, instance.EntityType.ToString(), StringComparison.OrdinalIgnoreCase))
                     .ToList() ?? [];
@@ -77,7 +81,7 @@ public sealed class WorkflowDecisionService(WorkflowDbContext db, IUserDirectory
                     WorkflowAction.Reject => WorkflowStepStatus.Rejected,
                     _ => WorkflowStepStatus.RevisionRequested
                 };
-                current.ActedByUserId = actorId; current.ActedAt = now; current.Comment = comment; current.UpdatedBy = actorId;
+                current.ActedByUserId = actorId; current.ActedAt = now; current.Comment = comment; current.UpdatedBy = actorId; current.UpdatedAt = now;
                 instance.UpdatedBy = actorId; instance.UpdatedAt = now; // Touch xmin even before changing CurrentStepOrder.
                 var cancelled = new List<Guid>();
                 if (action != WorkflowAction.Approve)
@@ -86,7 +90,7 @@ public sealed class WorkflowDecisionService(WorkflowDbContext db, IUserDirectory
                     foreach (var remaining in steps.Where(x => x.StepOrder > current.StepOrder))
                     {
                         var oldStatus = remaining.Status;
-                        remaining.Status = WorkflowStepStatus.Cancelled; remaining.UpdatedBy = actorId;
+                        remaining.Status = WorkflowStepStatus.Cancelled; remaining.UpdatedBy = actorId; remaining.UpdatedAt = now;
                         cancelled.Add(remaining.Id);
                         db.WorkflowHistory.Add(History(instance, remaining, WorkflowAction.Cancel, actorId, oldStatus, comment, now));
                     }
@@ -101,8 +105,8 @@ public sealed class WorkflowDecisionService(WorkflowDbContext db, IUserDirectory
                 await db.SaveChangesAsync(token);
                 if (next != null)
                 {
-                    next.AssigneeUserId = nextAssignee!.Value; next.Status = WorkflowStepStatus.Pending; next.UpdatedBy = actorId;
-                    instance.CurrentStepOrder = next.StepOrder;
+                    next.AssigneeUserId = nextAssignee!.Value; next.Status = WorkflowStepStatus.Pending; next.UpdatedBy = actorId; next.UpdatedAt = now;
+                    instance.CurrentStepOrder = next.StepOrder; instance.UpdatedAt = DateTimeOffset.UtcNow;
                     await db.SaveChangesAsync(token);
                 }
                 if (instance.Status != WorkflowInstanceStatus.Running)
@@ -131,13 +135,58 @@ public sealed class WorkflowDecisionService(WorkflowDbContext db, IUserDirectory
         }
         catch (DbUpdateConcurrencyException)
         {
-            throw new ConflictException("Hồ sơ đã được xử lý/thay đổi bởi yêu cầu khác. Hãy tải lại trước khi thao tác.");
+            throw new ConflictException("Bước duyệt đã được xử lý hoặc dữ liệu đã thay đổi bởi yêu cầu khác (xung đột phiên bản). Vui lòng tải lại hồ sơ trước khi thao tác.");
         }
-        catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation or PostgresErrorCodes.ForeignKeyViolation })
+        catch (PostgresException ex) when (IsConcurrencyPostgresError(ex))
         {
-            throw new ConflictException("Dữ liệu workflow hoặc người duyệt đã thay đổi đồng thời. Hãy tải lại hồ sơ.");
+            throw CreateConcurrencyConflictException(ex);
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException pgEx && IsConcurrencyPostgresError(pgEx))
+        {
+            throw CreateConcurrencyConflictException(pgEx);
         }
     }
+
+    /// <summary>
+    /// TASK-101: Khóa hàng mức transaction trên PostgreSQL theo thứ tự cố định
+    /// (<c>workflow_instances</c> -> <c>workflow_step_instances</c> theo <c>step_order</c>)
+    /// với <c>FOR UPDATE NOWAIT</c> kết hợp optimistic concurrency (<c>xmin</c>/<c>RowVersion</c>)
+    /// để chặn race condition duyệt đồng thời mà không gây deadlock.
+    /// </summary>
+    private async Task LockWorkflowForDecisionAsync(Guid instanceId, CancellationToken token)
+    {
+        if (!string.Equals(db.Database.ProviderName, "Npgsql.EntityFrameworkCore.PostgreSQL", StringComparison.Ordinal)
+            || db.Database.CurrentTransaction is null)
+        {
+            return;
+        }
+
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT 1 FROM public.workflow_instances WHERE id = {instanceId} FOR UPDATE NOWAIT",
+            token);
+
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT 1 FROM public.workflow_step_instances WHERE instance_id = {instanceId} ORDER BY step_order FOR UPDATE NOWAIT",
+            token);
+    }
+
+    private static bool IsConcurrencyPostgresError(PostgresException ex) =>
+        ex.SqlState is PostgresErrorCodes.LockNotAvailable
+            or PostgresErrorCodes.DeadlockDetected
+            or PostgresErrorCodes.SerializationFailure
+            or PostgresErrorCodes.UniqueViolation
+            or PostgresErrorCodes.ForeignKeyViolation;
+
+    private static ConflictException CreateConcurrencyConflictException(PostgresException ex) =>
+        ex.SqlState switch
+        {
+            PostgresErrorCodes.LockNotAvailable => new ConflictException(
+                "Bước duyệt đang được xử lý đồng thời bởi yêu cầu khác. Vui lòng tải lại hồ sơ trước khi thao tác."),
+            PostgresErrorCodes.DeadlockDetected or PostgresErrorCodes.SerializationFailure => new ConflictException(
+                "Xung đột xử lý đồng thời trên bước duyệt. Vui lòng tải lại hồ sơ và kiểm tra trạng thái mới nhất."),
+            _ => new ConflictException(
+                "Dữ liệu workflow hoặc người duyệt đã thay đổi đồng thời. Vui lòng tải lại hồ sơ.")
+        };
 
     private static WorkflowHistory History(WorkflowInstance instance, WorkflowStepInstance step, WorkflowAction action,
         Guid actor, WorkflowStepStatus from, string? comment, DateTimeOffset now) => new()

@@ -21,6 +21,7 @@ public class WorkflowStepInstanceConfiguration : IEntityTypeConfiguration<Workfl
         });
 
         builder.HasKey(x => x.Id);
+        builder.Property(x => x.RowVersion).IsRowVersion();
         builder.Property(x => x.Status).HasConversion<string>().HasMaxLength(30).IsRequired();
         builder.Property(x => x.Comment).HasMaxLength(1000);
 

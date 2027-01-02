@@ -36,18 +36,21 @@ public class WorkflowController : ControllerBase
     [Authorize(Policy = WorkflowStepAssigneeHandler.PolicyName)]
     [HttpPost("{id:guid}/approve")]
     [ProducesResponseType(typeof(WorkflowDecisionResultDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     public async Task<IActionResult> Approve(Guid id, WorkflowDecisionRequest request, CancellationToken ct) =>
         Ok(await _decisions.DecideAsync(id, ActorId(), WorkflowAction.Approve, request, ct));
 
     [Authorize(Policy = WorkflowStepAssigneeHandler.PolicyName)]
     [HttpPost("{id:guid}/reject")]
     [ProducesResponseType(typeof(WorkflowDecisionResultDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     public async Task<IActionResult> Reject(Guid id, WorkflowDecisionRequest request, CancellationToken ct) =>
         Ok(await _decisions.DecideAsync(id, ActorId(), WorkflowAction.Reject, request, ct));
 
     [Authorize(Policy = WorkflowStepAssigneeHandler.PolicyName)]
     [HttpPost("{id:guid}/request-revision")]
     [ProducesResponseType(typeof(WorkflowDecisionResultDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     public async Task<IActionResult> RequestRevision(Guid id, WorkflowDecisionRequest request, CancellationToken ct) =>
         Ok(await _decisions.DecideAsync(id, ActorId(), WorkflowAction.RequestRevision, request, ct));
 

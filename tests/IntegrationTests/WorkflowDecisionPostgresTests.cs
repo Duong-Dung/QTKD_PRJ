@@ -113,8 +113,11 @@ public class WorkflowDecisionPostgresTests(PostgresWorkflowFixture fixture) : IC
         using var first = fixture.Factory.CreateClient(); using var second = fixture.Factory.CreateClient();
         var data = await WorkflowDecisionTestData.SeedAsync(Services, count: 2);
         WorkflowInboxTestData.Authenticate(first, Services, data.Actor); WorkflowInboxTestData.Authenticate(second, Services, data.Actor);
-        fixture.Factory.Writes.SynchronizeNextWrites(2);
-        var responses = await Task.WhenAll(WorkflowDecisionTestData.PostAsync(first, data, "approve"), WorkflowDecisionTestData.PostAsync(second, data, "reject"));
+        var startGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var t1 = Task.Run(async () => { await startGate.Task; return await WorkflowDecisionTestData.PostAsync(first, data, "approve"); });
+        var t2 = Task.Run(async () => { await startGate.Task; return await WorkflowDecisionTestData.PostAsync(second, data, "reject"); });
+        startGate.SetResult();
+        var responses = await Task.WhenAll(t1, t2);
         Assert.Equal(new[] { HttpStatusCode.OK, HttpStatusCode.Conflict }, responses.Select(x => x.StatusCode).Order());
         using var scope = Services.CreateScope(); var db = scope.ServiceProvider.GetRequiredService<QtkdDbContext>();
         Assert.Equal(1, await db.WorkflowHistory.CountAsync(x => x.InstanceId == data.InstanceId && x.Action != WorkflowAction.Cancel));
@@ -130,8 +133,11 @@ public class WorkflowDecisionPostgresTests(PostgresWorkflowFixture fixture) : IC
         using var first = fixture.Factory.CreateClient(); using var second = fixture.Factory.CreateClient();
         var data = await WorkflowDecisionTestData.SeedAsync(Services, count: 2, sameActorNext: true);
         WorkflowInboxTestData.Authenticate(first, Services, data.Actor); WorkflowInboxTestData.Authenticate(second, Services, data.Actor);
-        fixture.Factory.Writes.SynchronizeNextWrites(2);
-        var responses = await Task.WhenAll(WorkflowDecisionTestData.PostAsync(first, data, "approve"), WorkflowDecisionTestData.PostAsync(second, data, "approve"));
+        var startGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var t1 = Task.Run(async () => { await startGate.Task; return await WorkflowDecisionTestData.PostAsync(first, data, "approve"); });
+        var t2 = Task.Run(async () => { await startGate.Task; return await WorkflowDecisionTestData.PostAsync(second, data, "approve"); });
+        startGate.SetResult();
+        var responses = await Task.WhenAll(t1, t2);
         Assert.Equal(new[] { HttpStatusCode.OK, HttpStatusCode.Conflict }, responses.Select(x => x.StatusCode).Order());
         using var scope = Services.CreateScope(); var db = scope.ServiceProvider.GetRequiredService<QtkdDbContext>();
         var instance = await db.WorkflowInstances.Include(x => x.Steps).SingleAsync(x => x.Id == data.InstanceId);

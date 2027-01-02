@@ -8,6 +8,7 @@ public sealed class WorkflowDecisionRequest
 {
     [Required] public Guid? StepInstanceId { get; set; }
     [MaxLength(1000)] public string? Comment { get; set; }
+    public uint? ExpectedRowVersion { get; set; }
 }
 
 public sealed record WorkflowDecisionResultDto(

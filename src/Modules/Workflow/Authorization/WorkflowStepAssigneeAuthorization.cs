@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
@@ -65,6 +66,31 @@ public sealed class WorkflowStepAssigneeHandler(WorkflowDbContext dbContext)
             return;
         }
 
+        // TASK-101: Nếu request chỉ định rõ stepInstanceId trong body JSON và bước đó thuộc quy trình hiện tại,
+        // kiểm tra quyền trên chính bước được yêu cầu để request duyệt trùng/đồng thời sau khi bước đã chuyển sang
+        // người duyệt kế tiếp vẫn đi vào WorkflowDecisionService và nhận đúng 409 Conflict thay vì 403 Forbidden.
+        var requestedStepId = context.Resource is HttpContext httpContext
+            ? await TryGetRequestedStepInstanceIdAsync(httpContext)
+            : null;
+        if (requestedStepId.HasValue)
+        {
+            var requestedStep = instance.Steps.FirstOrDefault(s => s.Id == requestedStepId.Value);
+            if (requestedStep != null)
+            {
+                if (requestedStep.AssigneeUserId == actorId)
+                {
+                    context.Succeed(requirement);
+                }
+                else
+                {
+                    context.Fail(new AuthorizationFailureReason(
+                        this,
+                        "Bạn không phải người được giao xử lý bước duyệt hiện tại (APR-01)."));
+                }
+                return;
+            }
+        }
+
         // Ràng buộc ngữ cảnh APR-01: người gọi phải chính là assignee của bước hiện tại (không bypass theo role).
         if (currentPendingStep.AssigneeUserId == actorId)
         {
@@ -75,6 +101,56 @@ public sealed class WorkflowStepAssigneeHandler(WorkflowDbContext dbContext)
             context.Fail(new AuthorizationFailureReason(
                 this,
                 "Bạn không phải người được giao xử lý bước duyệt hiện tại (APR-01)."));
+        }
+    }
+
+    private static async Task<Guid?> TryGetRequestedStepInstanceIdAsync(HttpContext httpContext)
+    {
+        var request = httpContext.Request;
+        if (!HttpMethods.IsPost(request.Method)
+            || request.ContentType is null
+            || !request.ContentType.Contains("json", StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        request.EnableBuffering();
+        try
+        {
+            if (request.Body.CanSeek)
+            {
+                request.Body.Position = 0;
+            }
+
+            using var document = await JsonDocument.ParseAsync(request.Body, cancellationToken: httpContext.RequestAborted);
+            if (document.RootElement.ValueKind != JsonValueKind.Object)
+            {
+                return null;
+            }
+
+            foreach (var property in document.RootElement.EnumerateObject())
+            {
+                if (string.Equals(property.Name, "stepInstanceId", StringComparison.OrdinalIgnoreCase)
+                    && property.Value.ValueKind == JsonValueKind.String
+                    && Guid.TryParse(property.Value.GetString(), out var stepId)
+                    && stepId != Guid.Empty)
+                {
+                    return stepId;
+                }
+            }
+
+            return null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+        finally
+        {
+            if (request.Body.CanSeek)
+            {
+                request.Body.Position = 0;
+            }
         }
     }
 
